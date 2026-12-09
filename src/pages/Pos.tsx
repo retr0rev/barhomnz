@@ -6,12 +6,13 @@
  * real cart reducer and full ticket/payment controls. The search query is
  * owned by App and shared with the top bar.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { categoriesApi, productsApi, type CategorySummary, type ProductSummary } from '../lib/api'
 import { formatUsdCents } from '../lib/format'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
 import { Badge, Button, IconButton, Icon, type BadgeTone } from '../components/ui'
+import { SalesHistory } from '../components/SalesHistory'
 
 interface PosProps {
   query: string
@@ -49,6 +50,16 @@ export function Pos({ query }: PosProps) {
   const [categoryId, setCategoryId] = useState<number | 'all'>('all')
   const [counts, setCounts] = useState<Record<number, number>>({})
   const [loading, setLoading] = useState(true)
+  const [showHistory, setShowHistory] = useState(false)
+
+  /** Catalog refresh used after a refund restocks products (Task 12/14). */
+  const reloadProducts = useCallback(async () => {
+    try {
+      setProducts(await productsApi.list())
+    } catch {
+      // Keep the current catalog; the history panel surfaced the refund.
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -125,7 +136,17 @@ export function Pos({ query }: PosProps) {
       <section className="min-w-0 space-y-4" aria-label={t.pos.title}>
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h1 className="text-lg font-semibold text-ink">{t.pos.title}</h1>
-          <p className="text-xs uppercase tracking-wide text-slate-400">{t.pos.categories}</p>
+          <div className="flex items-center gap-3">
+            <p className="text-xs uppercase tracking-wide text-slate-400">{t.pos.categories}</p>
+            <Button
+              variant="secondary"
+              onClick={() => setShowHistory(true)}
+              className="px-3 py-1.5 text-xs"
+            >
+              <Icon name="purchases" className="h-4 w-4" />
+              {t.history.title}
+            </Button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -336,6 +357,12 @@ export function Pos({ query }: PosProps) {
           </Button>
         </footer>
       </aside>
+
+      <SalesHistory
+        open={showHistory}
+        onClose={() => setShowHistory(false)}
+        onRefunded={reloadProducts}
+      />
     </div>
   )
 }

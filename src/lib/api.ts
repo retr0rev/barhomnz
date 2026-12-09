@@ -10,9 +10,12 @@
  */
 import type {
   AdjustmentReason,
+  CurrencyCode,
   ErrorEnvelope,
   KpiDto,
+  PaymentMethod,
   ProductUnit,
+  SaleDto,
 } from '../../shared/types'
 
 /** Base path for every Pages Function endpoint. */
@@ -419,6 +422,77 @@ export const purchasesApi = {
 
   async create(input: PurchaseInput): Promise<PurchaseDto> {
     return requestJson<PurchaseDto>('/purchases', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  },
+}
+
+/** `GET /api/sales` filters; dates are inclusive `YYYY-MM-DD` business dates. */
+export interface SalesListParams {
+  from?: string
+  to?: string
+  shiftId?: number
+}
+
+export const salesApi = {
+  /** GET `/api/sales?from=&to=&shiftId=` — full sale DTOs, newest first. */
+  async list(params: SalesListParams = {}): Promise<SaleDto[]> {
+    const search = new URLSearchParams()
+    if (params.from) search.set('from', params.from)
+    if (params.to) search.set('to', params.to)
+    if (params.shiftId !== undefined) search.set('shiftId', String(params.shiftId))
+    const query = search.toString()
+    return requestJson<SaleDto[]>(`/sales${query ? `?${query}` : ''}`)
+  },
+
+  /** GET `/api/sales/:id` — one sale with lines (`404 SALE_NOT_FOUND`). */
+  async get(id: number): Promise<SaleDto> {
+    return requestJson<SaleDto>(`/sales/${id}`)
+  },
+}
+
+/**
+ * A recorded refund (`POST /api/sales/:id/refunds`, Task 14).
+ *
+ * Defined locally because `shared/types.ts` has no `RefundDto` yet; every
+ * field beyond the identity pair is optional so partial/older payloads
+ * still render. Coordinator to move this into `shared/types.ts` once the
+ * refunds route freezes its DTO.
+ */
+export interface RefundDto {
+  id: number
+  saleId: number
+  shiftId?: number
+  paymentMethod?: PaymentMethod
+  paymentCurrency?: CurrencyCode
+  totalDueMinor?: number
+  netUsdCents?: number
+  externalRef?: string | null
+  shamcashSentConfirmed?: boolean
+  actor?: string | null
+  createdAt?: string
+  businessDate?: string
+  /** Only if the route issues one; otherwise the original receipt no. is used. */
+  receiptNo?: string
+}
+
+/** `POST /api/sales/:id/refunds` payload (Task 14). */
+export interface RefundCreateInput {
+  clientRequestId: string
+  shamcashSentConfirmed?: boolean
+  externalRef?: string | null
+}
+
+export const refundsApi = {
+  /**
+   * Refund a full sale. Errors surface as {@link ApiRequestError} so the UI
+   * can branch on `code`: `NO_OPEN_SHIFT` / `SHAMCASH_REFUND_NOT_CONFIRMED` /
+   * `ALREADY_REFUNDED` (422/409). A replay with the same `clientRequestId`
+   * returns the original refund.
+   */
+  async create(saleId: number, input: RefundCreateInput): Promise<RefundDto> {
+    return requestJson<RefundDto>(`/sales/${saleId}/refunds`, {
       method: 'POST',
       body: JSON.stringify(input),
     })
