@@ -1,11 +1,19 @@
 /**
  * Browser API client.
  *
- * Task 5 ships read-only stubs so the POS shell renders before the catalog
- * endpoints exist. Task 6 replaces the bodies with real `GET /api/...` calls
- * — keep these function signatures (`list()`) so call sites don't churn.
+ * Task 6/7: the catalog stubs are real implementations —
+ * `GET/POST/PATCH /api/products`, `GET/POST/PATCH /api/categories`,
+ * `GET /api/inventory/kpis` and `POST /api/products/:id/adjust`.
+ * The exported names and the no-arg `list()` call compatibility are
+ * preserved so the POS shell and Purchases page keep working unchanged.
+ * Task 8's suppliers/purchases sections below are untouched.
  */
-import type { ErrorEnvelope, ProductUnit } from '../../shared/types'
+import type {
+  AdjustmentReason,
+  ErrorEnvelope,
+  KpiDto,
+  ProductUnit,
+} from '../../shared/types'
 
 /** Base path for every Pages Function endpoint. */
 export const API_BASE = '/api'
@@ -17,12 +25,20 @@ export interface ProductSummary {
   /** `null` when only one language is filled in; UI falls back. */
   nameEn: string | null
   nameAr: string | null
+  /**
+   * Backend always sends this; optional so lightweight fixtures (e.g.
+   * cart tests) can build a `ProductSummary` without a cost. Readers
+   * that need it should fall back to `0`.
+   */
+  costUsdCents?: number
   priceUsdCents: number
   onHand: number
   reorderPoint: number
   unit: ProductUnit
   categoryId: number | null
   binLabel: string | null
+  /** Backend always sends this; optional for the same fixture reason as cost. */
+  active?: boolean
 }
 
 /** One category tab (`GET /api/categories`). At least one name is set. */
@@ -30,6 +46,100 @@ export interface CategorySummary {
   id: number
   nameEn: string | null
   nameAr: string | null
+  active: boolean
+}
+
+/** `POST /api/products` payload (mirrors the shared `productCreate` schema). */
+export interface ProductInput {
+  sku: string
+  nameEn?: string | null
+  nameAr?: string | null
+  categoryId?: number | null
+  costUsdCents: number
+  priceUsdCents: number
+  /** Opening stock; recorded server-side as a count-correction movement. */
+  onHand?: number
+  binLabel?: string | null
+  reorderPoint?: number
+  unit?: ProductUnit
+  active?: boolean
+}
+
+/**
+ * `PATCH /api/products/:id` payload. `onHand` is deliberately absent:
+ * quantities change only via purchases, sales/refunds and adjustments.
+ */
+export type ProductPatchInput = Omit<ProductInput, 'sku' | 'onHand' | 'costUsdCents' | 'priceUsdCents'> & {
+  sku?: string
+  costUsdCents?: number
+  priceUsdCents?: number
+}
+
+/** `POST /api/products/:id/adjust` payload (Task 7). */
+export interface AdjustInput {
+  delta: number
+  reason: AdjustmentReason
+  note?: string | null
+}
+
+/** List filters for `GET /api/products`; `active` defaults to `'1'`. */
+export interface ProductListParams {
+  q?: string
+  categoryId?: number | null
+  /** `'1'` (default) / `'0'` / `'all'`, or a boolean for 1/0. */
+  active?: string | boolean
+}
+
+/** `POST /api/categories` payload. */
+export interface CategoryInput {
+  nameEn?: string | null
+  nameAr?: string | null
+  active?: boolean
+}
+
+/** `PATCH /api/categories/:id` payload (partial). */
+export type CategoryPatchInput = Partial<CategoryInput>
+
+function nullableText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function finiteNumber(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function productUnit(value: unknown): ProductUnit {
+  return value === 'box' || value === 'set' ? value : 'piece'
+}
+
+/** Defensive map of a backend product DTO (`null` names stay null). */
+function mapProduct(raw: unknown): ProductSummary {
+  const row = (raw ?? {}) as Record<string, unknown>
+  return {
+    id: finiteNumber(row.id),
+    sku: typeof row.sku === 'string' ? row.sku : '',
+    nameEn: nullableText(row.nameEn),
+    nameAr: nullableText(row.nameAr),
+    costUsdCents: finiteNumber(row.costUsdCents),
+    priceUsdCents: finiteNumber(row.priceUsdCents),
+    onHand: finiteNumber(row.onHand),
+    reorderPoint: finiteNumber(row.reorderPoint),
+    unit: productUnit(row.unit),
+    categoryId: typeof row.categoryId === 'number' ? row.categoryId : null,
+    binLabel: nullableText(row.binLabel),
+    active: row.active !== false,
+  }
+}
+
+/** Defensive map of a backend category DTO; `active` defaults to true. */
+function mapCategory(raw: unknown): CategorySummary {
+  const row = (raw ?? {}) as Record<string, unknown>
+  return {
+    id: finiteNumber(row.id),
+    nameEn: nullableText(row.nameEn),
+    nameAr: nullableText(row.nameAr),
+    active: row.active !== false,
+  }
 }
 
 /**
@@ -47,16 +157,114 @@ export function newClientRequestId(): string {
 }
 
 export const productsApi = {
-  /** Task 6: GET `/api/products?active=1`. */
-  async list(): Promise<ProductSummary[]> {
-    return []
+  /** GET `/api/products?active=1` (+ `q`/`categoryId` passthrough). */
+  async list(params: ProductListParams = {}): Promise<ProductSummary[]> {
+    const search = new URLSearchParams()
+    const active =
+      params.active === undefined
+        ? '1'
+        : typeof params.active === 'boolean'
+          ? params.active
+            ? '1'
+            : '0'
+          : params.active
+    if (active) search.set('active', active)
+    if (params.categoryId !== undefined && params.categoryId !== null) {
+      search.set('categoryId', String(params.categoryId))
+    }
+    const q = params.q?.trim()
+    if (q) search.set('q', q)
+    const query = search.toString()
+    const rows = await requestJson<unknown[]>(`/products${query ? `?${query}` : ''}`)
+    return Array.isArray(rows) ? rows.map(mapProduct) : []
+  },
+
+  async create(input: ProductInput): Promise<ProductSummary> {
+    return mapProduct(
+      await requestJson<unknown>('/products', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+
+  async update(id: number, patch: ProductPatchInput): Promise<ProductSummary> {
+    return mapProduct(
+      await requestJson<unknown>(`/products/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }),
+    )
+  },
+
+  /** Archive = `update(id, { active: false })` (referenced rows are never deleted). */
+  async archive(id: number): Promise<ProductSummary> {
+    return productsApi.update(id, { active: false })
+  },
+
+  /**
+   * `POST /api/products/:id/adjust` (Task 7). Accepts either the bare
+   * product DTO or a `{ product }` wrapper; a below-zero result surfaces
+   * as `ApiRequestError` with code `INSUFFICIENT_STOCK` (422).
+   */
+  async adjust(id: number, input: AdjustInput): Promise<ProductSummary> {
+    const body = await requestJson<unknown>(`/products/${id}/adjust`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    const wrapped = (body ?? {}) as Record<string, unknown>
+    return mapProduct(wrapped.product ?? body)
   },
 }
 
 export const categoriesApi = {
-  /** Task 6: GET `/api/categories`. */
-  async list(): Promise<CategorySummary[]> {
-    return []
+  /**
+   * GET `/api/categories` — active only, unless `includeInactive` is set
+   * (object form, or a bare boolean for convenience).
+   */
+  async list(params: { includeInactive?: boolean } | boolean = {}): Promise<CategorySummary[]> {
+    const includeInactive = typeof params === 'boolean' ? params : params.includeInactive === true
+    const rows = await requestJson<unknown[]>(
+      `/categories${includeInactive ? '?includeInactive=1' : ''}`,
+    )
+    return Array.isArray(rows) ? rows.map(mapCategory) : []
+  },
+
+  async create(input: CategoryInput): Promise<CategorySummary> {
+    return mapCategory(
+      await requestJson<unknown>('/categories', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+
+  async update(id: number, patch: CategoryPatchInput): Promise<CategorySummary> {
+    return mapCategory(
+      await requestJson<unknown>(`/categories/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }),
+    )
+  },
+
+  /** Archive = `update(id, { active: false })`. */
+  async archive(id: number): Promise<CategorySummary> {
+    return categoriesApi.update(id, { active: false })
+  },
+}
+
+export const inventoryApi = {
+  /** GET `/api/inventory/kpis` → {@link KpiDto} (C14 low-stock definition). */
+  async kpis(): Promise<KpiDto> {
+    const row = (await requestJson<unknown>('/inventory/kpis')) as Record<string, unknown>
+    return {
+      totalSkus: finiteNumber(row?.totalSkus),
+      lowStockCount: finiteNumber(row?.lowStockCount),
+      binsInUse: finiteNumber(row?.binsInUse),
+      totalUnits: finiteNumber(row?.totalUnits),
+      stockValueUsdCents: finiteNumber(row?.stockValueUsdCents),
+    }
   },
 }
 

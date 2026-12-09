@@ -21,13 +21,26 @@
  *   strips unknown keys), so a supplied `onHand` is ignored —
  *   quantities change only via purchases, sales/refunds and the
  *   Task 7 adjustment endpoint.
+ * - `POST /api/products/:id/adjust` — Task 7 stock adjustment,
+ *   validated by the shared `adjustmentCreate` schema
+ *   (`{ delta ≠ 0 int, reason, note? }`). Unknown product → 404;
+ *   a resulting `on_hand < 0` → `422 INSUFFICIENT_STOCK` with no
+ *   writes. Otherwise one `db.batch()`: guarded `on_hand += delta`
+ *   (the `>= 0` CHECK stays as backstop) + an `adjustment`
+ *   `inventory_movements` row (actor = `ctx.data.actor.email`,
+ *   reference = the product). Returns the updated product DTO.
  *
  * DTO (camelCase): `{ id, sku, nameEn, nameAr, categoryId,
  * costUsdCents, priceUsdCents, onHand, binLabel, reorderPoint, unit,
  * active }`.
  */
 import { z } from 'zod';
-import { PRODUCT_UNITS, parseBody, productCreate } from '../../shared/validation';
+import {
+  PRODUCT_UNITS,
+  adjustmentCreate,
+  parseBody,
+  productCreate,
+} from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
@@ -374,6 +387,86 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
     return fail('INTERNAL_ERROR', 500, 'Failed to update product', { message });
   }
 
+  if (!row) {
+    return fail('NOT_FOUND', 404, 'Product not found');
+  }
+  return json(toDto(row));
+}
+
+/**
+ * Resolve the `:id` segment of `/api/products/:id/adjust`. Prefers the
+ * Pages `params.id` (the `[id]/adjust` shim populates it) and falls back
+ * to the second-to-last URL path segment — the last segment is
+ * `'adjust'`, so the plain `resourceId` helper above cannot be reused.
+ */
+function adjustResourceId(context: ProductsContext): number | null {
+  const segments = new URL(context.request.url).pathname.split('/').filter(Boolean);
+  const candidate = context.params?.id ?? segments[segments.length - 2];
+  if (candidate === undefined) return null;
+  const id = Number(candidate);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * `POST /api/products/:id/adjust` (Task 7) — reason-logged manual stock
+ * adjustment (C16). The guarded UPDATE (`on_hand + delta >= 0`) plus the
+ * movement insert share one `db.batch()`, and the pre-check below turns
+ * a below-zero result into `422 INSUFFICIENT_STOCK` before anything is
+ * written; the `on_hand >= 0` CHECK remains as a backstop.
+ */
+export async function onRequestAdjust(context: ProductsContext): Promise<Response> {
+  const id = adjustResourceId(context);
+  if (id === null) {
+    return fail('NOT_FOUND', 404, 'Product not found');
+  }
+
+  const parsed = await parseBody(adjustmentCreate, context.request);
+  if (!parsed.ok) return parsed.response;
+  const { delta, reason } = parsed.data;
+
+  const db = dbFromEnv(context.env);
+  const existing = await fetchProduct(db, id);
+  if (!existing) {
+    return fail('NOT_FOUND', 404, 'Product not found');
+  }
+
+  const newOnHand = existing.on_hand + delta;
+  if (newOnHand < 0) {
+    return fail(
+      'INSUFFICIENT_STOCK',
+      422,
+      `Adjustment would make stock negative (current ${existing.on_hand}, delta ${delta})`,
+    );
+  }
+
+  const actorEmail = context.data.actor?.email ?? null;
+  try {
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE products
+              SET on_hand = on_hand + ?,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ? AND on_hand + ? >= 0`,
+        )
+        .bind(delta, id, delta),
+      db
+        .prepare(
+          `INSERT INTO inventory_movements
+             (product_id, qty_delta, type, reason, note, reference_type, reference_id, actor)
+           VALUES (?, ?, 'adjustment', ?, ?, 'product', ?, ?)`,
+        )
+        .bind(id, delta, reason, normalizeText(parsed.data.note), id, actorEmail),
+    ]);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/check constraint/i.test(message)) {
+      return fail('INSUFFICIENT_STOCK', 422, 'Adjustment would make stock negative');
+    }
+    return fail('INTERNAL_ERROR', 500, 'Failed to adjust stock', { message });
+  }
+
+  const row = await fetchProduct(db, id);
   if (!row) {
     return fail('NOT_FOUND', 404, 'Product not found');
   }

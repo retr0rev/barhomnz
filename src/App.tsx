@@ -3,10 +3,12 @@
  * top bar. Catalog screens other than POS are placeholders until their tasks
  * land; Settings is reachable from the sidebar footer.
  */
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Sidebar, type View } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { useI18n } from './i18n'
+import { inventoryApi } from './lib/api'
+import { Inventory } from './pages/Inventory'
 import { Pos } from './pages/Pos'
 import { Purchases } from './pages/Purchases'
 import { Suppliers } from './pages/Suppliers'
@@ -26,15 +28,41 @@ export default function App() {
   const { t } = useI18n()
   const [view, setView] = useState<View>('pos')
   const [query, setQuery] = useState('')
+  const [lowStockCount, setLowStockCount] = useState(0)
+
+  // Sidebar low-stock badge: fetch KPIs on mount and refetch whenever the
+  // user navigates back to POS or Inventory (the Inventory page also
+  // pushes fresh KPIs up via `handleKpisChange` after its own loads).
+  useEffect(() => {
+    if (view !== 'pos' && view !== 'inventory') return
+    let cancelled = false
+    inventoryApi
+      .kpis()
+      .then((kpis) => {
+        if (!cancelled) setLowStockCount(kpis.lowStockCount)
+      })
+      .catch(() => {
+        // Badge stays at its last value; the pages surface load errors.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [view])
+
+  const handleKpisChange = useCallback((kpis: { lowStockCount: number }) => {
+    setLowStockCount(kpis.lowStockCount)
+  }, [])
 
   return (
     <div className="flex h-screen overflow-hidden bg-canvas text-ink">
-      <Sidebar view={view} onNavigate={setView} lowStockCount={0} />
+      <Sidebar view={view} onNavigate={setView} lowStockCount={lowStockCount} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar query={query} onQueryChange={setQuery} />
         <main className="min-h-0 flex-1 overflow-y-auto">
           {view === 'pos' ? (
             <Pos query={query} />
+          ) : view === 'inventory' ? (
+            <Inventory onKpisChange={handleKpisChange} />
           ) : view === 'purchases' ? (
             <Purchases />
           ) : view === 'suppliers' ? (

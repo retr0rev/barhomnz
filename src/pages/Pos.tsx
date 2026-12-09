@@ -62,6 +62,8 @@ export function Pos({ query }: PosProps) {
           setProducts(nextProducts)
           setCategories(nextCategories)
         }
+      } catch {
+        // Keep the empty catalog state; navigating away and back retries.
       } finally {
         if (!cancelled) setLoading(false)
       }
