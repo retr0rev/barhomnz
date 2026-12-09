@@ -1,0 +1,320 @@
+/**
+ * Zod schemas for every API payload (Task 3), shared by the SPA (form
+ * checks) and Pages Functions (authoritative validation).
+ *
+ * Field names align field-for-field with the DTOs in `./types` and the
+ * constraints in `migrations/0001_init.sql`:
+ *
+ * - Money is integer minor units (USD cents / TL minor / SYP whole
+ *   pounds), always `>= 0` and a safe integer — never floats.
+ * - Quantities are positive safe integers.
+ * - `unitsPerUsd` is a canonical decimal TEXT string (regex + positive),
+ *   matching the parser in `./money`.
+ * - `clientRequestId` (non-empty, trimmed) is required on
+ *   `saleCreate`, `purchaseCreate` and `refundCreate` — the idempotency
+ *   key every financial/stock POST carries.
+ * - `shamcashReceiptNo` is intentionally only *permissive* here
+ *   (trimmed string or null, may be omitted/empty): the sale route
+ *   (Task 11) enforces "required iff paymentMethod is shamcash".
+ *   Likewise `refundCreate.shamcashSentConfirmed` stays optional here;
+ *   the refunds route (Task 14) enforces it per original method.
+ *
+ * `parseBody` contract (documented builder choice): it NEVER throws
+ * for malformed JSON or validation failures. It resolves to a
+ * discriminated union — `{ ok: true, data }` on success, or
+ * `{ ok: false, error, response }` where `response` is a ready-to-return
+ * `400 VALIDATION_ERROR` envelope response and `error.details` is the
+ * Zod issues array (`[{ path, message, code, ... }]`; a single-element
+ * path-less issue for malformed JSON). Handlers do:
+ *
+ * ```ts
+ * const parsed = await parseBody(saleCreate, request);
+ * if (!parsed.ok) return parsed.response;
+ * const data = parsed.data;
+ * ```
+ */
+import { z } from 'zod';
+import type {
+  AdjustmentReason,
+  CurrencyCode,
+  ErrorEnvelope,
+  FxRate,
+  PaymentMethod,
+  ProductUnit,
+} from './types';
+
+/* ------------------------------------------------------------------ */
+/* Enum tuples mirroring shared/types.ts (single source of truth).     */
+/* ------------------------------------------------------------------ */
+
+export const CURRENCY_CODES = ['USD', 'TL', 'SYP'] as const satisfies readonly CurrencyCode[];
+export const PAYMENT_METHODS = ['cash', 'shamcash'] as const satisfies readonly PaymentMethod[];
+export const ADJUSTMENT_REASONS = [
+  'count_correction',
+  'damage',
+  'loss',
+  'return_to_supplier',
+] as const satisfies readonly AdjustmentReason[];
+export const PRODUCT_UNITS = ['piece', 'box', 'set'] as const satisfies readonly ProductUnit[];
+export const RATE_CURRENCIES = ['TL', 'SYP'] as const satisfies readonly FxRate['currency'][];
+
+/* ------------------------------------------------------------------ */
+/* Primitive helpers (mirror money.ts / migration CHECK constraints).  */
+/* ------------------------------------------------------------------ */
+
+/** Integer money in minor units / counts that may legitimately be 0. */
+const nonNegativeInt = z
+  .number()
+  .int()
+  .nonnegative()
+  .refine((value) => Number.isSafeInteger(value), 'must be a safe integer');
+
+/** Positive integer ids and quantities (`qty > 0` in the schema). */
+const positiveInt = z
+  .number()
+  .int()
+  .positive()
+  .refine((value) => Number.isSafeInteger(value), 'must be a safe integer');
+
+/** Same decimal grammar as `parseRate` in ./money (canonical TEXT rate). */
+const DECIMAL_STRING_PATTERN = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+/** Decimal-string rate that is also strictly positive (`"0"`, `"0.0"` fail). */
+const positiveDecimalString = z
+  .string()
+  .trim()
+  .regex(DECIMAL_STRING_PATTERN, 'must be a decimal string')
+  .refine((value) => /[1-9]/.test(value), 'must be positive');
+
+/** `YYYY-MM-DD` that is a real calendar date (business dates / effective dates). */
+function isCalendarDate(value: string): boolean {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+const businessDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD')
+  .refine(isCalendarDate, 'must be a valid calendar date');
+
+/** Idempotency key: required, non-empty after trimming. */
+const clientRequestId = z.string().trim().min(1).max(128);
+
+/** Optional free text: trimmed, may be empty/null/absent (route decides). */
+function optionalText(max: number) {
+  return z.string().trim().max(max).nullable().optional();
+}
+
+/** All-three-currencies minor amounts (floats / drawer counts). */
+const currencyMinorRecord = z.object({
+  USD: nonNegativeInt,
+  TL: nonNegativeInt,
+  SYP: nonNegativeInt,
+});
+
+/** Categories and products require at least one localized name (spec §6). */
+function requireNamePair(
+  data: { nameEn?: string | null; nameAr?: string | null },
+  ctx: z.RefinementCtx,
+): void {
+  if (!data.nameEn?.trim() && !data.nameAr?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'at least one of nameEn/nameAr is required',
+      path: ['nameEn'],
+    });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Create/payload schemas (camelCase DTO names from shared/types.ts).  */
+/* ------------------------------------------------------------------ */
+
+/** `POST /api/categories` — at least one of nameEn/nameAr (spec §6 CHECK). */
+export const categoryCreate = z
+  .object({
+    nameEn: optionalText(120),
+    nameAr: optionalText(120),
+    active: z.boolean().optional(),
+  })
+  .superRefine(requireNamePair);
+export type CategoryCreateInput = z.infer<typeof categoryCreate>;
+
+/**
+ * `POST /api/products` — mirrors the `products` table. `onHand` is the
+ * optional opening-stock quantity (spec §11 builder call); the route
+ * records it as a `count_correction` adjustment movement.
+ */
+export const productCreate = z
+  .object({
+    sku: z.string().trim().min(1).max(64),
+    nameEn: optionalText(200),
+    nameAr: optionalText(200),
+    categoryId: positiveInt.nullable().optional(),
+    costUsdCents: nonNegativeInt,
+    priceUsdCents: nonNegativeInt,
+    onHand: nonNegativeInt.optional(),
+    binLabel: optionalText(64),
+    reorderPoint: nonNegativeInt.optional(),
+    unit: z.enum(PRODUCT_UNITS).optional(),
+    active: z.boolean().optional(),
+  })
+  .superRefine(requireNamePair);
+export type ProductCreateInput = z.infer<typeof productCreate>;
+
+/** `POST /api/suppliers` — `name` required non-empty (table CHECK). */
+export const supplierCreate = z.object({
+  name: z.string().trim().min(1).max(200),
+  phone: optionalText(50),
+  notes: optionalText(1000),
+  active: z.boolean().optional(),
+});
+export type SupplierCreateInput = z.infer<typeof supplierCreate>;
+
+/** `POST /api/purchases` — Task 8 payload; server sets `received_at`. */
+export const purchaseCreate = z.object({
+  clientRequestId,
+  supplierId: positiveInt,
+  invoiceRef: optionalText(100),
+  note: optionalText(1000),
+  lines: z
+    .array(
+      z.object({
+        productId: positiveInt,
+        qty: positiveInt,
+        unitCostUsdCents: nonNegativeInt,
+      }),
+    )
+    .min(1),
+});
+export type PurchaseCreateInput = z.infer<typeof purchaseCreate>;
+
+/** `POST /api/rates` — append a revision; USD has no rate row. */
+export const rateCreate = z.object({
+  currency: z.enum(RATE_CURRENCIES),
+  effectiveDate: businessDate,
+  unitsPerUsd: positiveDecimalString,
+});
+export type RateCreateInput = z.infer<typeof rateCreate>;
+
+/** `POST /api/shifts/open` — ShiftOpenDto: explicit float per currency. */
+export const shiftOpen = z.object({
+  floats: currencyMinorRecord,
+  businessDate: businessDate.optional(),
+});
+export type ShiftOpenInput = z.infer<typeof shiftOpen>;
+
+/** `POST /api/shifts/:id/close` — ShiftCloseDto: full physical counts. */
+export const shiftClose = z.object({
+  countedCash: currencyMinorRecord,
+  countedShamCash: currencyMinorRecord,
+  notes: optionalText(1000),
+});
+export type ShiftCloseInput = z.infer<typeof shiftClose>;
+
+/**
+ * `POST /api/sales` — SaleRequest field-for-field (including
+ * `tenderedMinor` / `shamcashReceiptNo` nullable optionals). Per-method
+ * ShamCash rules are enforced by the route (Task 11), not here.
+ */
+export const saleCreate = z.object({
+  clientRequestId,
+  lines: z
+    .array(
+      z.object({
+        productId: positiveInt,
+        qty: positiveInt,
+      }),
+    )
+    .min(1),
+  discountPaymentMinor: nonNegativeInt.optional(),
+  paymentMethod: z.enum(PAYMENT_METHODS),
+  paymentCurrency: z.enum(CURRENCY_CODES),
+  tenderedMinor: nonNegativeInt.nullable().optional(),
+  shamcashReceiptNo: z.string().trim().max(100).nullable().optional(),
+  acknowledgeDuplicateShamcash: z.boolean().optional(),
+});
+export type SaleCreateInput = z.infer<typeof saleCreate>;
+
+/**
+ * `POST /api/sales/:id/refunds` — Task 14 payload. Confirmation rules
+ * for ShamCash originals are enforced by the route, not here.
+ */
+export const refundCreate = z.object({
+  clientRequestId,
+  shamcashSentConfirmed: z.boolean().optional(),
+  externalRef: optionalText(100),
+});
+export type RefundCreateInput = z.infer<typeof refundCreate>;
+
+/** `POST /api/products/:id/adjust` — Task 7 payload; reason is mandatory (C16). */
+export const adjustmentCreate = z.object({
+  delta: z
+    .number()
+    .int()
+    .refine(
+      (value) => Number.isSafeInteger(value) && value !== 0,
+      'delta must be a non-zero safe integer',
+    ),
+  reason: z.enum(ADJUSTMENT_REASONS),
+  note: optionalText(1000),
+});
+export type AdjustmentCreateInput = z.infer<typeof adjustmentCreate>;
+
+/* ------------------------------------------------------------------ */
+/* Body parsing helper (see module doc for the never-throws contract). */
+/* ------------------------------------------------------------------ */
+
+export type ParseBodyResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: ErrorEnvelope; response: Response };
+
+function validationFailure(
+  message: string,
+  details: unknown,
+): Extract<ParseBodyResult<never>, { ok: false }> {
+  const error: ErrorEnvelope = {
+    error: { code: 'VALIDATION_ERROR', message, details },
+  };
+  return {
+    ok: false,
+    error,
+    response: new Response(JSON.stringify(error), {
+      status: 400,
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      },
+    }),
+  };
+}
+
+/**
+ * Parse + validate a JSON request body against `schema`. Never throws
+ * for malformed JSON or validation failures — see the module doc for
+ * the `{ ok: true, data } | { ok: false, error, response }` contract.
+ */
+export async function parseBody<T>(
+  schema: z.ZodType<T>,
+  request: Request,
+): Promise<ParseBodyResult<T>> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return validationFailure('Request body must be valid JSON', [
+      { path: [], message: 'Request body must be valid JSON' },
+    ]);
+  }
+
+  const parsed = schema.safeParse(body);
+  if (parsed.success) {
+    return { ok: true, data: parsed.data };
+  }
+  return validationFailure('Validation failed', parsed.error.issues);
+}
