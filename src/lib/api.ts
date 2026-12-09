@@ -17,6 +17,7 @@ import type {
   PaymentMethod,
   ProductUnit,
   SaleDto,
+  SaleRequest,
   ShiftDto,
 } from '../../shared/types'
 
@@ -451,6 +452,22 @@ export const salesApi = {
   /** GET `/api/sales/:id` — one sale with lines (`404 SALE_NOT_FOUND`). */
   async get(id: number): Promise<SaleDto> {
     return requestJson<SaleDto>(`/sales/${id}`)
+  },
+
+  /**
+   * POST `/api/sales` — server-authoritative checkout (Task 11). Errors
+   * surface as {@link ApiRequestError} with `details` preserved, notably
+   * `409 DUPLICATE_SHAMCASH` (`details.earlier`) and the 422 codes
+   * (`NO_OPEN_SHIFT`, `RATE_NOT_SET`, `INSUFFICIENT_STOCK`,
+   * `DISCOUNT_EXCEEDS_SUBTOTAL`, `INSUFFICIENT_TENDER`,
+   * `ZERO_TOTAL_SHAMCASH`). Replaying the same `clientRequestId`
+   * returns the original sale (200).
+   */
+  async create(input: SaleRequest): Promise<SaleDto> {
+    return requestJson<SaleDto>('/sales', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
   },
 }
 

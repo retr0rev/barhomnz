@@ -1,14 +1,66 @@
 /**
- * POS browse view + ticket shell (no checkout yet).
+ * POS browse + ticket + checkout (Tasks 5/6/10/12, wired in Task 10b).
  *
- * Data comes from `productsApi`/`categoriesApi` (Task 6 replaces the stubs).
- * The cart here is local quick-add counts only — Task 10 replaces it with the
- * real cart reducer and full ticket/payment controls. The search query is
- * owned by App and shared with the top bar.
+ * Catalog data comes from `productsApi`/`categoriesApi`. The ticket is the
+ * real `src/lib/cart.ts` cart (`addToCart`/`increment`/`decrement` clamp to
+ * `onHand`; the server stays authoritative at checkout), persisted to
+ * `localStorage` under `barhomnz-cart-v1` and pruned against the catalog
+ * whenever products (re)load. Checkout rules live in `src/lib/checkout.ts`
+ * (`validateCheckout` gates the Pay CTA, `parseMoneyInput` parses the
+ * payment-currency discount/tendered inputs, `saleErrorKey` maps server
+ * codes to `checkout.*` messages). The search query is owned by App and
+ * shared with the top bar.
+ *
+ * Idempotency-key lifecycle (`clientRequestId`, generated lazily at the
+ * first submit attempt via a ref): the same key is kept across retries of
+ * the same intent — including after errors and for the duplicate-ShamCash
+ * "use anyway" resubmission — so the server can replay the original sale
+ * instead of double-posting. It is regenerated only on success (ticket
+ * cleared) or when the cart contents change after a failed attempt (a new
+ * intent; detected by watching the cart signature while the post-error
+ * dirty flag is set).
+ *
+ * Shift state here is a read-only mirror of `GET /api/shifts/current`:
+ * the TopBar `ShiftBar` owns open/close and does not push updates, so this
+ * page refetches shift + rates on mount, on window focus, via the manual
+ * refresh button in the ticket header, and after a `NO_OPEN_SHIFT` /
+ * `RATE_NOT_SET` rejection.
  */
-import { useCallback, useEffect, useState } from 'react'
-import { categoriesApi, productsApi, type CategorySummary, type ProductSummary } from '../lib/api'
-import { formatUsdCents } from '../lib/format'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CurrencyCode, FxRate, PaymentMethod, SaleDto, SaleRequest } from '../../shared/types'
+import {
+  ApiRequestError,
+  categoriesApi,
+  fetchCurrentShift,
+  fetchRates,
+  newClientRequestId,
+  productsApi,
+  salesApi,
+  type CategorySummary,
+  type ProductSummary,
+  type RatesResponse,
+} from '../lib/api'
+import {
+  addToCart,
+  buildSaleRequest,
+  CartError,
+  cartQty,
+  clearCart,
+  decrement,
+  emptyCart,
+  increment,
+  previewTotals,
+  removeLine,
+  subtotalUsdCents,
+  type CartState,
+  type PreviewTotals,
+} from '../lib/cart'
+import { parseMoneyInput, saleErrorKey, validateCheckout } from '../lib/checkout'
+import { DecimalParseError, type DecimalParseReason } from '../components/ShiftBar'
+import { formatMoneyMinor, formatUsdCents } from '../lib/format'
+import { generateReceiptPdf } from '../lib/pdf'
+import { printReceipt } from '../lib/receipt'
+import { saleToReceiptDto } from '../lib/receiptFromSale'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
 import { Badge, Button, IconButton, Icon, type BadgeTone } from '../components/ui'
@@ -24,6 +76,21 @@ const STOCK_TONES: Record<StockState, BadgeTone> = {
   inStock: 'success',
   lowStock: 'warning',
   outOfStock: 'danger',
+}
+
+const CART_STORAGE_KEY = 'barhomnz-cart-v1'
+const CURRENCIES: readonly CurrencyCode[] = ['USD', 'TL', 'SYP']
+
+const INPUT_CLASS =
+  'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50'
+
+/** The 409 `details.earlier` payload of a duplicate ShamCash warning. */
+interface DuplicateEarlier {
+  saleId: number
+  receiptNo: string
+  businessDate: string
+  paymentCurrency: CurrencyCode
+  totalDueMinor: number
 }
 
 /** Product/category name with cross-language fallback (spec §5). */
@@ -43,21 +110,193 @@ function stockState(product: ProductSummary): StockState {
   return 'inStock'
 }
 
+/** Drop lines for missing products and clamp quantities to `onHand`. */
+function pruneCart(cart: CartState, products: ProductSummary[]): CartState {
+  const byId = new Map(products.map((product) => [product.id, product]))
+  const lines = cart.lines.flatMap((line) => {
+    const product = byId.get(line.productId)
+    if (!product) return []
+    const qty = Number.isFinite(line.qty) ? Math.min(Math.trunc(line.qty), product.onHand) : 0
+    return qty >= 1 ? [{ productId: line.productId, qty }] : []
+  })
+  const unchanged =
+    lines.length === cart.lines.length && lines.every((line, index) => line.qty === cart.lines[index].qty)
+  return unchanged ? cart : { lines }
+}
+
+/** Lazy-load the persisted ticket; any malformed payload starts empty. */
+function loadStoredCart(): CartState {
+  if (typeof window === 'undefined') return emptyCart()
+  try {
+    const raw = window.localStorage.getItem(CART_STORAGE_KEY)
+    if (!raw) return emptyCart()
+    const parsed = JSON.parse(raw) as { lines?: unknown }
+    if (!parsed || !Array.isArray(parsed.lines)) return emptyCart()
+    const seen = new Set<number>()
+    const lines: CartState['lines'] = []
+    for (const entry of parsed.lines) {
+      const row = entry as { productId?: unknown; qty?: unknown } | null
+      if (!row || typeof row !== 'object') continue
+      const { productId, qty } = row
+      if (!Number.isSafeInteger(productId) || (productId as number) <= 0) continue
+      if (!Number.isSafeInteger(qty) || (qty as number) <= 0) continue
+      if (seen.has(productId as number)) continue
+      seen.add(productId as number)
+      lines.push({ productId: productId as number, qty: qty as number })
+    }
+    return { lines }
+  } catch {
+    return emptyCart()
+  }
+}
+
+interface MoneyParse {
+  /** Minor units, or null when the text is unparsable (or not entered). */
+  minor: number | null
+  reason: DecimalParseReason | null
+}
+
+/** Parse a money input without throwing into the render path. */
+function tryParseMoney(text: string, currency: CurrencyCode, emptyAsNull: boolean): MoneyParse {
+  if (text.trim() === '') return { minor: emptyAsNull ? null : 0, reason: null }
+  try {
+    return { minor: parseMoneyInput(text, currency), reason: null }
+  } catch (error) {
+    if (error instanceof DecimalParseError) return { minor: null, reason: error.reason }
+    throw error
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null
+}
+
+/** Narrow `409 DUPLICATE_SHAMCASH` details to the modal's earlier-sale shape. */
+function earlierFromDetails(details: unknown): DuplicateEarlier | null {
+  const earlier = asRecord(asRecord(details)?.earlier)
+  if (!earlier) return null
+  const currency = earlier.paymentCurrency
+  if (currency !== 'USD' && currency !== 'TL' && currency !== 'SYP') return null
+  if (
+    typeof earlier.saleId !== 'number' ||
+    typeof earlier.receiptNo !== 'string' ||
+    typeof earlier.businessDate !== 'string' ||
+    typeof earlier.totalDueMinor !== 'number'
+  ) {
+    return null
+  }
+  return {
+    saleId: earlier.saleId,
+    receiptNo: earlier.receiptNo,
+    businessDate: earlier.businessDate,
+    paymentCurrency: currency,
+    totalDueMinor: earlier.totalDueMinor,
+  }
+}
+
+interface SegmentOption {
+  value: string
+  label: string
+}
+
+function SegmentedControl({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string
+  options: SegmentOption[]
+  value: string
+  onChange: (next: string) => void
+  disabled?: boolean
+}) {
+  return (
+    <div>
+      <span className="text-xs font-medium text-slate-600">{label}</span>
+      <div className="mt-1.5 flex overflow-hidden rounded-lg border border-border" role="group" aria-label={label}>
+        {options.map((option) => {
+          const active = option.value === value
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={active}
+              disabled={disabled}
+              onClick={() => onChange(option.value)}
+              className={`flex-1 px-2 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                active
+                  ? 'bg-primary text-white'
+                  : 'bg-card text-slate-600 hover:bg-slate-50 hover:text-ink'
+              }`}
+            >
+              {option.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function Pos({ query }: PosProps) {
   const { t, lang } = useI18n()
   const [products, setProducts] = useState<ProductSummary[]>([])
   const [categories, setCategories] = useState<CategorySummary[]>([])
   const [categoryId, setCategoryId] = useState<number | 'all'>('all')
-  const [counts, setCounts] = useState<Record<number, number>>({})
+  const [cart, setCart] = useState<CartState>(loadStoredCart)
   const [loading, setLoading] = useState(true)
   const [showHistory, setShowHistory] = useState(false)
 
-  /** Catalog refresh used after a refund restocks products (Task 12/14). */
+  // Payment intent.
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
+  const [currency, setCurrency] = useState<CurrencyCode>('USD')
+  const [discountText, setDiscountText] = useState('')
+  const [tenderedText, setTenderedText] = useState('')
+  const [shamcashNo, setShamcashNo] = useState('')
+
+  // Shift / rates mirror (TopBar ShiftBar owns open/close).
+  const [shiftOpen, setShiftOpen] = useState<boolean | null>(null)
+  const [openShiftDate, setOpenShiftDate] = useState<string | null>(null)
+  const [ratesResponse, setRatesResponse] = useState<RatesResponse | null>(null)
+
+  // Submission state.
+  const [processing, setProcessing] = useState(false)
+  const [serverError, setServerError] = useState<string | null>(null)
+  const [duplicateEarlier, setDuplicateEarlier] = useState<DuplicateEarlier | null>(null)
+  const [completedSale, setCompletedSale] = useState<SaleDto | null>(null)
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [saleActionError, setSaleActionError] = useState<string | null>(null)
+
+  const clientRequestIdRef = useRef<string | null>(null)
+  const failedAttemptRef = useRef(false)
+
+  const productsById = useMemo(
+    () => new Map(products.map((product) => [product.id, product])),
+    [products],
+  )
+
+  /** Catalog refresh used after a sale/refund restocks products (Task 12/14). */
   const reloadProducts = useCallback(async () => {
     try {
-      setProducts(await productsApi.list())
+      const next = await productsApi.list()
+      setProducts(next)
+      setCart((previous) => pruneCart(previous, next))
     } catch {
       // Keep the current catalog; the history panel surfaced the refund.
+    }
+  }, [])
+
+  /** Refetch the shift + rates mirror (mount, focus, manual refresh). */
+  const refreshShiftAndRates = useCallback(async () => {
+    const [shiftResult, ratesResult] = await Promise.allSettled([fetchCurrentShift(), fetchRates()])
+    if (shiftResult.status === 'fulfilled') {
+      setShiftOpen(shiftResult.value.open !== null)
+      setOpenShiftDate(shiftResult.value.open?.businessDate ?? null)
+    }
+    if (ratesResult.status === 'fulfilled') {
+      setRatesResponse(ratesResult.value)
     }
   }, [])
 
@@ -72,6 +311,7 @@ export function Pos({ query }: PosProps) {
         if (!cancelled) {
           setProducts(nextProducts)
           setCategories(nextCategories)
+          setCart((previous) => pruneCart(previous, nextProducts))
         }
       } catch {
         // Keep the empty catalog state; navigating away and back retries.
@@ -85,48 +325,264 @@ export function Pos({ query }: PosProps) {
     }
   }, [])
 
+  useEffect(() => {
+    void refreshShiftAndRates()
+  }, [refreshShiftAndRates])
+
+  // The TopBar ShiftBar owns opening/closing; refetch on window focus so a
+  // shift opened there is picked up when the cashier returns to this tab.
+  useEffect(() => {
+    const onFocus = () => void refreshShiftAndRates()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [refreshShiftAndRates])
+
+  // Persist the ticket across reloads (spec §5; not an offline queue).
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart))
+    } catch {
+      // Storage unavailable (private mode); the ticket still works in-memory.
+    }
+  }, [cart])
+
+  // A cart change after a failed attempt is a new intent: drop the pending
+  // idempotency key so the next submit generates a fresh one. Retries with
+  // an unchanged cart keep the same key (server replays / no-ops safely).
+  const cartSignature = cart.lines.map((line) => `${line.productId}:${line.qty}`).join(',')
+  useEffect(() => {
+    if (failedAttemptRef.current) {
+      clientRequestIdRef.current = null
+      failedAttemptRef.current = false
+    }
+  }, [cartSignature])
+
   const search = query.trim().toLowerCase()
-  const visibleProducts = products.filter(product => {
+  const visibleProducts = products.filter((product) => {
     if (categoryId !== 'all' && product.categoryId !== categoryId) return false
     if (!search) return true
-    return [product.nameEn, product.nameAr, product.sku].some(value =>
+    return [product.nameEn, product.nameAr, product.sku].some((value) =>
       value ? value.toLowerCase().includes(search) : false,
     )
   })
 
-  const ticketLines = products
-    .filter(product => (counts[product.id] ?? 0) > 0)
-    .map(product => ({ product, qty: counts[product.id] ?? 0 }))
+  const ticketLines = cart.lines.flatMap((line) => {
+    const product = productsById.get(line.productId)
+    return product ? [{ product, qty: line.qty }] : []
+  })
 
-  const subtotalCents = ticketLines.reduce(
-    (sum, line) => sum + line.product.priceUsdCents * line.qty,
-    0,
-  )
+  let subtotalCents = 0
+  try {
+    subtotalCents = subtotalUsdCents(cart, productsById)
+  } catch (error) {
+    if (!(error instanceof CartError)) throw error
+    subtotalCents = ticketLines.reduce((sum, line) => sum + line.product.priceUsdCents * line.qty, 0)
+  }
   const ticketCount = ticketLines.reduce((sum, line) => sum + line.qty, 0)
 
-  function setQty(product: ProductSummary, qty: number) {
-    setCounts(previous => {
-      const next = { ...previous }
-      const clamped = Math.max(0, Math.min(product.onHand, qty))
-      if (clamped === 0) {
-        delete next[product.id]
+  const selectedRate: FxRate | null =
+    currency === 'USD' ? null : (ratesResponse?.rates[currency] ?? null)
+  const ratePresent = currency === 'USD' || selectedRate !== null
+  const showNoRateWarning = currency !== 'USD' && ratesResponse !== null && selectedRate === null
+
+  const discountParsed = tryParseMoney(discountText, currency, false)
+  const tenderedParsed = tryParseMoney(tenderedText, currency, true)
+
+  let preview: PreviewTotals | null = null
+  let previewErrorCode: string | null = null
+  if (!cart.lines.length || !ratePresent || discountParsed.minor === null) {
+    preview = null
+  } else {
+    try {
+      preview = previewTotals({
+        subtotalUsdCents: subtotalCents,
+        discountPaymentMinor: discountParsed.minor,
+        rate: selectedRate,
+        currency,
+      })
+    } catch (error) {
+      if (error instanceof CartError) {
+        previewErrorCode = error.code
       } else {
-        next[product.id] = clamped
+        throw error
       }
-      return next
-    })
+    }
+  }
+  const convertedSubtotalMinor = preview?.convertedSubtotalMinor ?? null
+  const totalDueMinor = preview?.totalDueMinor ?? null
+  const changeMinor =
+    paymentMethod === 'cash' && tenderedParsed.minor !== null && totalDueMinor !== null
+      ? tenderedParsed.minor - totalDueMinor
+      : null
+
+  const validation = validateCheckout({
+    cartEmpty: cart.lines.length === 0,
+    shiftOpen,
+    currency,
+    ratePresent,
+    discountMinor: discountParsed.minor,
+    tenderedMinor: tenderedParsed.minor,
+    method: paymentMethod,
+    shamcashNo,
+    totalDueMinor,
+    subtotalUsdCents: subtotalCents,
+    rate: selectedRate,
+    convertedSubtotalMinor,
+  })
+  const submitDisabled =
+    processing || validation !== null || discountParsed.reason !== null || tenderedParsed.reason !== null
+
+  function handleCurrencyChange(next: CurrencyCode) {
+    if (next === currency) return
+    setCurrency(next)
+    // Discount/tendered are entered in the payment currency (C4); carrying
+    // the same digits into another currency would silently reinterpret
+    // them, so reset both inputs on a currency switch.
+    setDiscountText('')
+    setTenderedText('')
+    setServerError(null)
   }
 
-  function addProduct(product: ProductSummary) {
-    setQty(product, (counts[product.id] ?? 0) + 1)
+  function handleMethodChange(next: PaymentMethod) {
+    if (next === paymentMethod) return
+    setPaymentMethod(next)
+    setServerError(null)
   }
 
-  function removeLine(productId: number) {
-    setCounts(previous => {
-      const next = { ...previous }
-      delete next[productId]
-      return next
-    })
+  function handleClearTicket() {
+    setCart(clearCart())
+    setDiscountText('')
+    setTenderedText('')
+    setShamcashNo('')
+    setServerError(null)
+    clientRequestIdRef.current = null
+    failedAttemptRef.current = false
+  }
+
+  function parseMessageFor(text: string): string {
+    try {
+      parseMoneyInput(text, currency)
+      return t.checkout.errNumber
+    } catch (error) {
+      return error instanceof DecimalParseError && error.reason === 'digits'
+        ? t.checkout.errDecimals
+        : t.checkout.errNumber
+    }
+  }
+
+  async function submitSale(options?: { acknowledgeDuplicateShamcash?: boolean }) {
+    if (processing) return
+
+    const discountMinor = discountParsed.minor
+    if (discountText.trim() !== '' && discountMinor === null) {
+      setServerError(parseMessageFor(discountText))
+      return
+    }
+    const tenderedMinor =
+      paymentMethod === 'cash' && tenderedText.trim() !== '' ? tenderedParsed.minor : null
+    if (paymentMethod === 'cash' && tenderedText.trim() !== '' && tenderedMinor === null) {
+      setServerError(parseMessageFor(tenderedText))
+      return
+    }
+
+    if (clientRequestIdRef.current === null) {
+      clientRequestIdRef.current = newClientRequestId()
+    }
+
+    let request: SaleRequest
+    try {
+      request = buildSaleRequest({
+        cart,
+        productsById,
+        clientRequestId: clientRequestIdRef.current,
+        discountPaymentMinor: discountMinor ?? 0,
+        paymentMethod,
+        paymentCurrency: currency,
+        tenderedMinor: tenderedMinor ?? undefined,
+        shamcashReceiptNo: paymentMethod === 'shamcash' ? shamcashNo : undefined,
+        acknowledgeDuplicateShamcash: options?.acknowledgeDuplicateShamcash,
+      })
+    } catch (error) {
+      failedAttemptRef.current = true
+      if (error instanceof CartError) {
+        setServerError(t.checkout[saleErrorKey(error.code)])
+        if (error.code === 'INSUFFICIENT_STOCK' || error.code === 'PRODUCT_NOT_FOUND') {
+          void reloadProducts()
+        }
+        return
+      }
+      throw error
+    }
+
+    setProcessing(true)
+    setServerError(null)
+    try {
+      const dto = await salesApi.create(request)
+      // Success: fresh intent next time, ticket + payment inputs cleared.
+      clientRequestIdRef.current = null
+      failedAttemptRef.current = false
+      setDuplicateEarlier(null)
+      setSaleActionError(null)
+      setCompletedSale(dto)
+      setCart(clearCart())
+      setDiscountText('')
+      setTenderedText('')
+      setShamcashNo('')
+      void reloadProducts()
+    } catch (error) {
+      failedAttemptRef.current = true
+      if (error instanceof ApiRequestError && error.code === 'DUPLICATE_SHAMCASH') {
+        const earlier = earlierFromDetails(error.details)
+        if (earlier) {
+          setDuplicateEarlier(earlier)
+        } else {
+          setServerError(t.checkout[saleErrorKey(error.code)])
+        }
+      } else if (error instanceof ApiRequestError) {
+        setServerError(t.checkout[saleErrorKey(error.code)])
+        if (error.code === 'INSUFFICIENT_STOCK' || error.code === 'PRODUCT_NOT_FOUND') {
+          void reloadProducts()
+        }
+        if (error.code === 'NO_OPEN_SHIFT' || error.code === 'RATE_NOT_SET') {
+          void refreshShiftAndRates()
+        }
+      } else {
+        setServerError(t.checkout.errGeneric)
+      }
+    } finally {
+      setProcessing(false)
+    }
+  }
+
+  async function handleDownloadSalePdf(dto: SaleDto) {
+    setPdfBusy(true)
+    setSaleActionError(null)
+    try {
+      const blob = await generateReceiptPdf(saleToReceiptDto(dto), { lang })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `receipt-${dto.receiptNo}.pdf`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+    } catch {
+      setSaleActionError(t.checkout.errGeneric)
+    } finally {
+      setPdfBusy(false)
+    }
+  }
+
+  function closeCompletedSale() {
+    setCompletedSale(null)
+    setSaleActionError(null)
+  }
+
+  function cancelDuplicate() {
+    // Back to the ticket with every input intact; the pending idempotency
+    // key is kept so an unchanged retry stays the same intent.
+    setDuplicateEarlier(null)
   }
 
   const filteredOut = products.length > 0 && visibleProducts.length === 0
@@ -162,7 +618,7 @@ export function Pos({ query }: PosProps) {
           >
             {t.pos.allCategories}
           </button>
-          {categories.map(category => {
+          {categories.map((category) => {
             const active = categoryId === category.id
             return (
               <button
@@ -202,11 +658,11 @@ export function Pos({ query }: PosProps) {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {visibleProducts.map(product => {
+            {visibleProducts.map((product) => {
               const state = stockState(product)
               const name = displayName(product, lang, product.sku)
-              const qty = counts[product.id] ?? 0
-              const addDisabled = state === 'outOfStock' || qty >= product.onHand
+              const qty = cartQty(cart, product.id)
+              const addDisabled = processing || state === 'outOfStock' || qty >= product.onHand
               return (
                 <article
                   key={product.id}
@@ -236,10 +692,21 @@ export function Pos({ query }: PosProps) {
                       {t.pos.onHand}: <span className="tabular-nums">{product.onHand}</span>
                     </span>
                     <div className="flex items-center gap-1.5">
-                      {qty > 0 ? <Badge tone="neutral">{qty}</Badge> : null}
+                      {qty > 0 ? (
+                        <>
+                          <IconButton
+                            aria-label={`${t.ticket.decrement}: ${name}`}
+                            onClick={() => setCart((previous) => decrement(previous, product.id))}
+                            disabled={processing}
+                          >
+                            <Icon name="minus" className="h-4 w-4" />
+                          </IconButton>
+                          <Badge tone="neutral">{qty}</Badge>
+                        </>
+                      ) : null}
                       <IconButton
                         aria-label={`${t.pos.add}: ${name}`}
-                        onClick={() => addProduct(product)}
+                        onClick={() => setCart((previous) => addToCart(previous, product))}
                         disabled={addDisabled}
                         className="h-8 w-8 bg-primary text-white hover:bg-indigo-600 hover:text-white disabled:hover:bg-primary"
                       >
@@ -255,24 +722,53 @@ export function Pos({ query }: PosProps) {
       </section>
 
       <aside
-        className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:sticky lg:top-4 lg:self-start"
+        className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto"
         aria-label={t.ticket.title}
       >
-        <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold text-ink">{t.ticket.title}</h2>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">
-              <span className="tabular-nums">{ticketCount}</span> {t.ticket.items}
-            </span>
+        <header className="space-y-2 border-b border-border px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-ink">{t.ticket.title}</h2>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500">
+                <span className="tabular-nums">{ticketCount}</span> {t.ticket.items}
+              </span>
+              <Button
+                variant="ghost"
+                onClick={handleClearTicket}
+                disabled={processing || ticketLines.length === 0}
+                className="px-2 py-1 text-xs"
+              >
+                {t.ticket.clear}
+              </Button>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            {shiftOpen === null ? (
+              <Badge tone="neutral">…</Badge>
+            ) : shiftOpen ? (
+              <Badge tone="success">
+                {t.checkout.shiftStatusOpen}
+                {openShiftDate ? (
+                  <span className="tabular-nums"> · {openShiftDate}</span>
+                ) : null}
+              </Badge>
+            ) : (
+              <Badge tone="warning">{t.checkout.shiftStatusClosed}</Badge>
+            )}
             <Button
               variant="ghost"
-              onClick={() => setCounts({})}
-              disabled={ticketLines.length === 0}
+              onClick={() => void refreshShiftAndRates()}
+              disabled={processing}
+              aria-label={t.checkout.refreshStatus}
+              title={t.checkout.refreshStatus}
               className="px-2 py-1 text-xs"
             >
-              {t.ticket.clear}
+              <span aria-hidden="true">↻</span>
             </Button>
           </div>
+          {shiftOpen === false ? (
+            <p className="text-xs text-amber-700">{t.checkout.openShiftFirst}</p>
+          ) : null}
         </header>
 
         <div className="px-4 py-3">
@@ -283,7 +779,7 @@ export function Pos({ query }: PosProps) {
             </div>
           ) : (
             <ul className="divide-y divide-border">
-              {ticketLines.map(line => {
+              {ticketLines.map((line) => {
                 const name = displayName(line.product, lang, line.product.sku)
                 return (
                   <li key={line.product.id} className="flex items-center gap-2 py-3">
@@ -302,7 +798,8 @@ export function Pos({ query }: PosProps) {
                     <div className="flex items-center gap-0.5">
                       <IconButton
                         aria-label={`${t.ticket.decrement}: ${name}`}
-                        onClick={() => setQty(line.product, line.qty - 1)}
+                        onClick={() => setCart((previous) => decrement(previous, line.product.id))}
+                        disabled={processing}
                       >
                         <Icon name="minus" className="h-4 w-4" />
                       </IconButton>
@@ -311,14 +808,15 @@ export function Pos({ query }: PosProps) {
                       </span>
                       <IconButton
                         aria-label={`${t.ticket.increment}: ${name}`}
-                        onClick={() => setQty(line.product, line.qty + 1)}
-                        disabled={line.qty >= line.product.onHand}
+                        onClick={() => setCart((previous) => increment(previous, line.product))}
+                        disabled={processing || line.qty >= line.product.onHand}
                       >
                         <Icon name="plus" className="h-4 w-4" />
                       </IconButton>
                       <IconButton
                         aria-label={`${t.ticket.remove}: ${name}`}
-                        onClick={() => removeLine(line.product.id)}
+                        onClick={() => setCart((previous) => removeLine(previous, line.product.id))}
+                        disabled={processing}
                       >
                         <Icon name="trash" className="h-4 w-4" />
                       </IconButton>
@@ -331,32 +829,301 @@ export function Pos({ query }: PosProps) {
         </div>
 
         <footer className="space-y-3 border-t border-border px-4 py-4">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-600">{t.ticket.subtotal}</span>
-            <span className="font-medium tabular-nums text-ink">
-              {formatUsdCents(subtotalCents, lang)}
-            </span>
+          <SegmentedControl
+            label={t.checkout.paymentMethod}
+            value={paymentMethod}
+            disabled={processing}
+            options={[
+              { value: 'cash', label: t.checkout.cash },
+              { value: 'shamcash', label: t.checkout.shamcash },
+            ]}
+            onChange={(next) => handleMethodChange(next as PaymentMethod)}
+          />
+          <SegmentedControl
+            label={t.checkout.currency}
+            value={currency}
+            disabled={processing}
+            options={CURRENCIES.map((code) => ({ value: code, label: code }))}
+            onChange={(next) => handleCurrencyChange(next as CurrencyCode)}
+          />
+
+          {showNoRateWarning ? (
+            <div className="space-y-1.5 rounded-lg bg-amber-50 px-3 py-2 ring-1 ring-inset ring-amber-600/20">
+              <p className="text-xs font-medium text-amber-800">
+                {t.checkout.noRateToday} <span className="tabular-nums">({currency})</span>
+              </p>
+              <Button
+                variant="secondary"
+                onClick={() => void refreshShiftAndRates()}
+                disabled={processing}
+                className="px-2.5 py-1 text-xs"
+              >
+                {t.checkout.refreshRates}
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="text-slate-600">{t.checkout.subtotalUsd}</span>
+              <span className="font-medium tabular-nums text-ink">
+                {formatUsdCents(subtotalCents, lang)}
+              </span>
+            </div>
+            {currency !== 'USD' ? (
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="text-slate-600">{t.checkout.convertedSubtotal}</span>
+                <span className="tabular-nums text-slate-600">
+                  {convertedSubtotalMinor !== null
+                    ? formatMoneyMinor(convertedSubtotalMinor, currency, lang)
+                    : '—'}
+                </span>
+              </div>
+            ) : null}
+
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <label htmlFor="ticket-discount" className="text-slate-600">
+                {t.checkout.discount} <span className="tabular-nums">({currency})</span>
+              </label>
+              <input
+                id="ticket-discount"
+                inputMode="decimal"
+                autoComplete="off"
+                value={discountText}
+                disabled={processing}
+                onChange={(event) => setDiscountText(event.target.value)}
+                placeholder="0"
+                className="w-28 rounded-lg border border-border bg-card px-2 py-1 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+              />
+            </div>
+            {discountParsed.reason !== null ? (
+              <p className="text-end text-xs text-rose-600">
+                {discountParsed.reason === 'digits' ? t.checkout.errDecimals : t.checkout.errNumber}
+              </p>
+            ) : previewErrorCode === 'DISCOUNT_EXCEEDS_SUBTOTAL' ? (
+              <p className="text-end text-xs text-rose-600">{t.checkout.errDiscountExceeds}</p>
+            ) : discountParsed.minor !== null && discountParsed.minor > 0 ? (
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="text-slate-600">{t.checkout.discount}</span>
+                <span className="tabular-nums text-slate-600">
+                  −{formatMoneyMinor(discountParsed.minor, currency, lang)}
+                </span>
+              </div>
+            ) : null}
           </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-600">{t.ticket.discount}</span>
-            <span className="tabular-nums text-slate-400" title={t.comingSoon}>
-              —
-            </span>
-          </div>
+
+          {paymentMethod === 'cash' ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <label htmlFor="ticket-tendered" className="text-slate-600">
+                  {t.checkout.tendered} <span className="tabular-nums">({currency})</span>
+                </label>
+                <input
+                  id="ticket-tendered"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={tenderedText}
+                  disabled={processing}
+                  onChange={(event) => setTenderedText(event.target.value)}
+                  placeholder="0"
+                  className="w-28 rounded-lg border border-border bg-card px-2 py-1 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+                />
+              </div>
+              {tenderedParsed.reason !== null ? (
+                <p className="text-end text-xs text-rose-600">
+                  {tenderedParsed.reason === 'digits'
+                    ? t.checkout.errDecimals
+                    : t.checkout.errNumber}
+                </p>
+              ) : null}
+              {changeMinor !== null ? (
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-slate-600">{t.checkout.change}</span>
+                  <span
+                    className={`font-medium tabular-nums ${
+                      changeMinor < 0 ? 'text-rose-600' : 'text-ink'
+                    }`}
+                  >
+                    {formatMoneyMinor(changeMinor, currency, lang)}
+                  </span>
+                </div>
+              ) : null}
+              {changeMinor !== null && changeMinor < 0 ? (
+                <p className="text-end text-xs text-rose-600">{t.checkout.errInsufficientTender}</p>
+              ) : null}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <label htmlFor="ticket-shamcash-no" className="block text-xs font-medium text-slate-600">
+                {t.checkout.shamcashNo}
+              </label>
+              <input
+                id="ticket-shamcash-no"
+                type="text"
+                dir="ltr"
+                autoComplete="off"
+                value={shamcashNo}
+                disabled={processing}
+                onChange={(event) => setShamcashNo(event.target.value)}
+                placeholder={t.checkout.shamcashNoPlaceholder}
+                className={INPUT_CLASS}
+              />
+              {shamcashNo.trim() === '' ? (
+                <p className="text-xs text-slate-400">{t.checkout.errShamcashRequired}</p>
+              ) : null}
+            </div>
+          )}
+
           <div className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold text-ink">
-            <span>{t.ticket.total}</span>
-            <span className="tabular-nums">{formatUsdCents(subtotalCents, lang)}</span>
+            <span>{t.checkout.totalDue}</span>
+            <span className="tabular-nums">
+              {totalDueMinor !== null ? formatMoneyMinor(totalDueMinor, currency, lang) : '—'}
+            </span>
           </div>
+
+          {serverError ? (
+            <p role="alert" className="text-sm text-rose-600">
+              {serverError}
+            </p>
+          ) : null}
+
           <Button
-            disabled
-            aria-disabled="true"
-            title={t.ticket.checkoutSoon}
-            className="w-full py-2.5"
+            onClick={() => void submitSale()}
+            disabled={submitDisabled}
+            className="w-full py-2.5 text-base"
           >
-            {t.ticket.checkout}
+            {processing
+              ? t.checkout.processing
+              : totalDueMinor !== null
+                ? `${t.checkout.pay} · ${formatMoneyMinor(totalDueMinor, currency, lang)}`
+                : t.checkout.pay}
           </Button>
         </footer>
       </aside>
+
+      {completedSale ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.checkout.saleDone}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeCompletedSale()
+          }}
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
+            <h3 className="text-base font-semibold text-ink">{t.checkout.saleDone}</h3>
+            <dl className="space-y-1.5 rounded-lg bg-slate-50 px-4 py-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-600">{t.history.receiptNo}</dt>
+                <dd className="font-medium tabular-nums text-ink">{completedSale.receiptNo}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-600">{t.checkout.totalDue}</dt>
+                <dd className="font-medium tabular-nums text-ink">
+                  {formatMoneyMinor(
+                    completedSale.totalDueMinor,
+                    completedSale.paymentCurrency,
+                    lang,
+                  )}
+                </dd>
+              </div>
+              {completedSale.paymentMethod === 'cash' && completedSale.changeMinor !== null ? (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-slate-600">{t.checkout.change}</dt>
+                  <dd className="font-medium tabular-nums text-ink">
+                    {formatMoneyMinor(
+                      completedSale.changeMinor,
+                      completedSale.paymentCurrency,
+                      lang,
+                    )}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+            {completedSale.warnings?.includes('BELOW_COST') ? (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20">
+                {t.checkout.belowCostNote}
+              </p>
+            ) : null}
+            {saleActionError ? (
+              <p role="alert" className="text-sm text-rose-600">
+                {saleActionError}
+              </p>
+            ) : null}
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+              <Button
+                variant="secondary"
+                onClick={() => printReceipt(saleToReceiptDto(completedSale), { lang })}
+              >
+                {t.history.print}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => void handleDownloadSalePdf(completedSale)}
+                disabled={pdfBusy}
+              >
+                {t.history.downloadPdf}
+              </Button>
+              <Button onClick={closeCompletedSale}>{t.shift.done}</Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {duplicateEarlier ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={t.checkout.duplicateTitle}
+          onMouseDown={(event) => {
+            event.stopPropagation()
+            if (event.target === event.currentTarget && !processing) cancelDuplicate()
+          }}
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
+            <div>
+              <h3 className="text-base font-semibold text-ink">{t.checkout.duplicateTitle}</h3>
+              <p className="mt-1 text-sm text-slate-500">{t.checkout.duplicateBody}</p>
+            </div>
+            <dl className="space-y-1.5 rounded-lg bg-slate-50 px-4 py-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-600">{t.checkout.dupReceipt}</dt>
+                <dd className="font-medium tabular-nums text-ink">{duplicateEarlier.receiptNo}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-600">{t.checkout.dupDate}</dt>
+                <dd className="font-medium tabular-nums text-ink">{duplicateEarlier.businessDate}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-600">{t.checkout.dupTotal}</dt>
+                <dd className="font-medium tabular-nums text-ink">
+                  {formatMoneyMinor(
+                    duplicateEarlier.totalDueMinor,
+                    duplicateEarlier.paymentCurrency,
+                    lang,
+                  )}
+                </dd>
+              </div>
+            </dl>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+              <Button variant="secondary" onClick={cancelDuplicate} disabled={processing}>
+                {t.history.cancel}
+              </Button>
+              <Button
+                onClick={() => {
+                  setDuplicateEarlier(null)
+                  void submitSale({ acknowledgeDuplicateShamcash: true })
+                }}
+                disabled={processing}
+              >
+                {processing ? t.checkout.processing : t.checkout.useAnyway}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <SalesHistory
         open={showHistory}
