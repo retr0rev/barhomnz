@@ -1,0 +1,408 @@
+/**
+ * Settings page (Task 9 UI half): daily USD→TL/SYP rates + shop profile.
+ *
+ * Standalone module: the coordinator imports the default export and routes
+ * the Settings view to it. It talks to `GET/POST /api/rates` and
+ * `GET/PUT /api/settings` through the local helpers in
+ * `src/i18n/shiftSettings.ts` (the shared `src/lib/api.ts` is owned by a
+ * parallel workstream this wave and is deliberately not edited here).
+ *
+ * Strings come from `useShiftSettingsStrings()`; the only shared catalog
+ * string reused is the page title (`t.nav.settings`).
+ */
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useI18n } from '../i18n'
+import { Button } from '../components/ui'
+import { isPositiveDecimalString } from '../components/ShiftBar'
+import {
+  ShiftSettingsApiError,
+  fetchRates,
+  fetchSettings,
+  saveRate,
+  saveSettings,
+  useShiftSettingsStrings,
+  type RatesResponse,
+  type ShiftSettingsMessages,
+} from '../i18n/shiftSettings'
+
+const RATE_CURRENCIES = ['TL', 'SYP'] as const
+type RateCurrency = (typeof RATE_CURRENCIES)[number]
+
+const INPUT_CLASS =
+  'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
+
+const SHOP_FIELDS = [
+  'shop_name_en',
+  'shop_name_ar',
+  'shop_phone',
+  'shop_address_en',
+  'shop_address_ar',
+] as const
+type ShopField = (typeof SHOP_FIELDS)[number]
+
+const SHOP_LABEL_KEYS: Record<ShopField, keyof ShiftSettingsMessages> = {
+  shop_name_en: 'shopNameEn',
+  shop_name_ar: 'shopNameAr',
+  shop_phone: 'shopPhone',
+  shop_address_en: 'shopAddressEn',
+  shop_address_ar: 'shopAddressAr',
+}
+
+const TIMEZONES: readonly string[] = [
+  'Asia/Damascus',
+  'UTC',
+  'Asia/Beirut',
+  'Asia/Dubai',
+  'Europe/Berlin',
+  'Europe/Istanbul',
+]
+
+interface ShopForm {
+  shop_name_en: string
+  shop_name_ar: string
+  shop_phone: string
+  shop_address_en: string
+  shop_address_ar: string
+  timezone: string
+}
+
+const EMPTY_SHOP: ShopForm = {
+  shop_name_en: '',
+  shop_name_ar: '',
+  shop_phone: '',
+  shop_address_en: '',
+  shop_address_ar: '',
+  timezone: 'Asia/Damascus',
+}
+
+interface RateFormState {
+  unitsPerUsd: string
+  effectiveDate: string
+}
+
+const EMPTY_RATE_FORMS: Record<RateCurrency, RateFormState> = {
+  TL: { unitsPerUsd: '', effectiveDate: '' },
+  SYP: { unitsPerUsd: '', effectiveDate: '' },
+}
+
+export default function SettingsPage() {
+  const { t } = useI18n()
+  const strings = useShiftSettingsStrings()
+
+  // ---- Daily rates card -------------------------------------------------
+  const [rates, setRates] = useState<RatesResponse | null>(null)
+  const [ratesLoading, setRatesLoading] = useState(true)
+  const [ratesError, setRatesError] = useState<string | null>(null)
+  const [rateForms, setRateForms] =
+    useState<Record<RateCurrency, RateFormState>>(EMPTY_RATE_FORMS)
+  const [rateErrors, setRateErrors] = useState<Partial<Record<RateCurrency, string>>>({})
+  const [savingRate, setSavingRate] = useState<RateCurrency | null>(null)
+  const [savedRate, setSavedRate] = useState<RateCurrency | null>(null)
+
+  // ---- Shop settings card ----------------------------------------------
+  const [shopForm, setShopForm] = useState<ShopForm>(EMPTY_SHOP)
+  const [shopLoading, setShopLoading] = useState(true)
+  const [shopError, setShopError] = useState<string | null>(null)
+  const [savingShop, setSavingShop] = useState(false)
+  const [shopSaved, setShopSaved] = useState(false)
+
+  const loadRates = useCallback(async () => {
+    setRatesLoading(true)
+    setRatesError(null)
+    try {
+      const response = await fetchRates()
+      setRates(response)
+      setRateForms({
+        TL: {
+          unitsPerUsd: response.rates.TL?.unitsPerUsd ?? '',
+          effectiveDate: response.date,
+        },
+        SYP: {
+          unitsPerUsd: response.rates.SYP?.unitsPerUsd ?? '',
+          effectiveDate: response.date,
+        },
+      })
+    } catch {
+      setRatesError(strings.errLoad)
+    } finally {
+      setRatesLoading(false)
+    }
+  }, [strings])
+
+  const loadShop = useCallback(async () => {
+    setShopLoading(true)
+    setShopError(null)
+    try {
+      const values = await fetchSettings()
+      setShopForm({
+        shop_name_en: values.shop_name_en ?? '',
+        shop_name_ar: values.shop_name_ar ?? '',
+        shop_phone: values.shop_phone ?? '',
+        shop_address_en: values.shop_address_en ?? '',
+        shop_address_ar: values.shop_address_ar ?? '',
+        timezone: values.timezone ?? 'Asia/Damascus',
+      })
+    } catch {
+      setShopError(strings.errLoad)
+    } finally {
+      setShopLoading(false)
+    }
+  }, [strings])
+
+  useEffect(() => {
+    void loadRates()
+  }, [loadRates])
+
+  useEffect(() => {
+    void loadShop()
+  }, [loadShop])
+
+  function updateRateForm(currency: RateCurrency, patch: Partial<RateFormState>) {
+    setRateForms((prev) => ({
+      ...prev,
+      [currency]: { ...prev[currency], ...patch },
+    }))
+  }
+
+  async function handleSaveRate(currency: RateCurrency, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = rateForms[currency]
+    const unitsPerUsd = form.unitsPerUsd.trim()
+
+    if (!form.effectiveDate) {
+      setRateErrors((prev) => ({ ...prev, [currency]: strings.errDate }))
+      return
+    }
+    if (!isPositiveDecimalString(unitsPerUsd)) {
+      setRateErrors((prev) => ({ ...prev, [currency]: strings.errPositiveRate }))
+      return
+    }
+
+    setSavingRate(currency)
+    setSavedRate(null)
+    setRateErrors((prev) => ({ ...prev, [currency]: undefined }))
+    try {
+      await saveRate({ currency, effectiveDate: form.effectiveDate, unitsPerUsd })
+      setRates(await fetchRates())
+      setSavedRate(currency)
+    } catch {
+      setRateErrors((prev) => ({ ...prev, [currency]: strings.errSaveRate }))
+    } finally {
+      setSavingRate(null)
+    }
+  }
+
+  async function handleSaveShop(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (savingShop) return
+
+    setSavingShop(true)
+    setShopError(null)
+    setShopSaved(false)
+    try {
+      await saveSettings({
+        shop_name_en: shopForm.shop_name_en.trim(),
+        shop_name_ar: shopForm.shop_name_ar.trim(),
+        shop_phone: shopForm.shop_phone.trim(),
+        shop_address_en: shopForm.shop_address_en.trim(),
+        shop_address_ar: shopForm.shop_address_ar.trim(),
+        timezone: shopForm.timezone,
+      })
+      setShopSaved(true)
+    } catch (error) {
+      setShopError(
+        error instanceof ShiftSettingsApiError && error.code === 'INVALID_TIMEZONE'
+          ? strings.errTimezone
+          : strings.errSaveSettings,
+      )
+    } finally {
+      setSavingShop(false)
+    }
+  }
+
+  const timezoneOptions = TIMEZONES.includes(shopForm.timezone)
+    ? TIMEZONES
+    : [shopForm.timezone, ...TIMEZONES]
+
+  return (
+    <div className="space-y-4 p-4 lg:p-6">
+      <header>
+        <h1 className="text-lg font-semibold text-ink">{t.nav.settings}</h1>
+        <p className="mt-0.5 text-sm text-slate-500">{strings.subtitle}</p>
+      </header>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        {/* Daily rates -------------------------------------------------- */}
+        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm lg:p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-semibold text-ink">{strings.ratesTitle}</h2>
+            {rates ? (
+              <p className="text-xs tabular-nums text-slate-500">
+                {strings.effectiveDate}: {rates.date}
+              </p>
+            ) : null}
+          </div>
+
+          {ratesError ? (
+            <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {ratesError}
+            </p>
+          ) : ratesLoading ? (
+            <div className="space-y-2">
+              {[0, 1].map((index) => (
+                <div key={index} className="h-32 animate-pulse rounded-lg bg-slate-100" />
+              ))}
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {RATE_CURRENCIES.map((currency) => {
+                const current = rates?.rates[currency] ?? null
+                const label = currency === 'TL' ? strings.ratesTl : strings.ratesSyp
+                const error = rateErrors[currency]
+                return (
+                  <form
+                    key={currency}
+                    onSubmit={(event) => void handleSaveRate(currency, event)}
+                    className="space-y-3 rounded-lg border border-border p-3"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-ink">{label}</h3>
+                      <span className="text-xs tabular-nums text-slate-500">
+                        {strings.currentRate}: {current ? current.unitsPerUsd : strings.noRate}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor={`rate-units-${currency}`}
+                        className="text-xs font-medium text-slate-600"
+                      >
+                        {strings.unitsPerUsd}
+                      </label>
+                      <input
+                        id={`rate-units-${currency}`}
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={rateForms[currency].unitsPerUsd}
+                        onChange={(event) =>
+                          updateRateForm(currency, { unitsPerUsd: event.target.value })
+                        }
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor={`rate-date-${currency}`}
+                        className="text-xs font-medium text-slate-600"
+                      >
+                        {strings.effectiveDate}
+                      </label>
+                      <input
+                        id={`rate-date-${currency}`}
+                        type="date"
+                        value={rateForms[currency].effectiveDate}
+                        onChange={(event) =>
+                          updateRateForm(currency, { effectiveDate: event.target.value })
+                        }
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+
+                    {error ? (
+                      <p role="alert" className="text-xs text-rose-600">
+                        {error}
+                      </p>
+                    ) : null}
+
+                    <div className="flex items-center gap-3">
+                      <Button type="submit" disabled={savingRate === currency}>
+                        {strings.saveRate}
+                      </Button>
+                      {savedRate === currency ? (
+                        <span className="text-xs font-medium text-emerald-600">
+                          {strings.rateSaved}
+                        </span>
+                      ) : null}
+                    </div>
+                  </form>
+                )
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Shop settings ------------------------------------------------ */}
+        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm lg:p-5">
+          <h2 className="text-base font-semibold text-ink">{strings.shopTitle}</h2>
+
+          {shopError ? (
+            <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {shopError}
+            </p>
+          ) : null}
+
+          {shopLoading ? (
+            <div className="space-y-2">
+              {[0, 1, 2, 3].map((index) => (
+                <div key={index} className="h-12 animate-pulse rounded-lg bg-slate-100" />
+              ))}
+            </div>
+          ) : (
+            <form onSubmit={(event) => void handleSaveShop(event)} className="space-y-3">
+              {SHOP_FIELDS.map((field) => (
+                <div key={field} className="space-y-1.5">
+                  <label
+                    htmlFor={`shop-${field}`}
+                    className="text-xs font-medium text-slate-600"
+                  >
+                    {strings[SHOP_LABEL_KEYS[field]]}
+                  </label>
+                  <input
+                    id={`shop-${field}`}
+                    value={shopForm[field]}
+                    onChange={(event) =>
+                      setShopForm({ ...shopForm, [field]: event.target.value })
+                    }
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              ))}
+
+              <div className="space-y-1.5">
+                <label htmlFor="shop-timezone" className="text-xs font-medium text-slate-600">
+                  {strings.timezone}
+                </label>
+                <select
+                  id="shop-timezone"
+                  value={shopForm.timezone}
+                  onChange={(event) =>
+                    setShopForm({ ...shopForm, timezone: event.target.value })
+                  }
+                  className={INPUT_CLASS}
+                >
+                  {timezoneOptions.map((timezone) => (
+                    <option key={timezone} value={timezone}>
+                      {timezone}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-3 border-t border-border pt-3">
+                <Button type="submit" disabled={savingShop}>
+                  {strings.saveSettings}
+                </Button>
+                {shopSaved ? (
+                  <span className="text-xs font-medium text-emerald-600">
+                    {strings.settingsSaved}
+                  </span>
+                ) : null}
+              </div>
+            </form>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}

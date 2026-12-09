@@ -1,17 +1,19 @@
 /**
  * Top bar: product search (owned by App, consumed by the POS view), the
- * disabled barcode-v2 placeholder, a static shift chip until Task 9, the
- * language toggle and the owner avatar placeholder.
+ * disabled barcode-v2 placeholder, the ShiftBar open/close widget (Task 9),
+ * the language toggle and the owner avatar placeholder.
  */
 import { useI18n } from '../i18n'
+import { ShiftBar } from './ShiftBar'
 import { Button, Icon } from './ui'
 
 interface TopBarProps {
   query: string
   onQueryChange: (query: string) => void
+  onShiftChange?: (open: boolean) => void
 }
 
-export function TopBar({ query, onQueryChange }: TopBarProps) {
+export function TopBar({ query, onQueryChange, onShiftChange }: TopBarProps) {
   const { t, lang, toggleLang } = useI18n()
 
   return (
@@ -32,13 +34,7 @@ export function TopBar({ query, onQueryChange }: TopBarProps) {
       </div>
 
       <div className="ms-auto flex items-center gap-2">
-        <span
-          className="hidden items-center gap-2 rounded-full border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-slate-500 lg:inline-flex"
-          title={t.topbar.shiftHint}
-        >
-          <span className="h-2 w-2 rounded-full bg-slate-300" aria-hidden="true" />
-          {t.topbar.shiftClosed}
-        </span>
+        <ShiftBar onShiftChange={onShiftChange} />
 
         <Button
           variant="secondary"

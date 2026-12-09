@@ -1,7 +1,7 @@
 /**
  * App shell: view-state routing (no router library), collapsible sidebar and
- * top bar. Catalog screens other than POS are placeholders until their tasks
- * land; Settings is reachable from the sidebar footer.
+ * top bar. Reports remains a placeholder until Task 15; Settings is reachable
+ * from the sidebar footer.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Sidebar, type View } from './components/Sidebar'
@@ -11,6 +11,7 @@ import { inventoryApi } from './lib/api'
 import { Inventory } from './pages/Inventory'
 import { Pos } from './pages/Pos'
 import { Purchases } from './pages/Purchases'
+import SettingsPage from './pages/Settings'
 import { Suppliers } from './pages/Suppliers'
 
 function PlaceholderPage({ title }: { title: string }) {
@@ -67,6 +68,8 @@ export default function App() {
             <Purchases />
           ) : view === 'suppliers' ? (
             <Suppliers />
+          ) : view === 'settings' ? (
+            <SettingsPage />
           ) : (
             <PlaceholderPage title={t.nav[view]} />
           )}
