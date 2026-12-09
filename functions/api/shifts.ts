@@ -212,7 +212,30 @@ async function openShift(context: ShiftsContext): Promise<Response> {
   return json(dto, 201);
 }
 
-/** `POST /api/shifts/:id/close` — freeze expected/counted/variance buckets. */
+/**
+ * `POST /api/shifts/:id/close` — freeze expected/counted/variance buckets.
+ *
+ * Gate-first close (review I4): the guarded `status='open'` → `'closed'`
+ * UPDATE runs BEFORE any totals are computed or written, and only the
+ * request whose gate actually flipped the row (`meta.changes === 1`) may
+ * fill the totals. A concurrent close therefore loses the gate and gets
+ * `409 SHIFT_NOT_OPEN` without ever overwriting the winner's counted
+ * values (the previous totals-first batch let racing closes overwrite
+ * each other). Totals writes are additionally guarded
+ * `counted_cash_minor IS NULL`, so they only fill rows nobody filled.
+ *
+ * A shift already `closed` but with all counted values still NULL (crash
+ * between the gate and the totals batch, or a SQL-forced fixture) takes
+ * the retry-safe completion path: the gate is skipped and the totals are
+ * filled, returning 200. Once any counted value is stored the shift is
+ * closed-complete and further closes are `409 SHIFT_NOT_OPEN`.
+ *
+ * Residual limitation (documented, review I4): a sale/refund that read
+ * the shift as open just before the gate may still batch-commit
+ * referencing the now-closed shift. Eliminating fully would need
+ * serialized coordination between checkout and close — out of scope for
+ * this single-cashier app.
+ */
 async function closeShift(context: ShiftsContext, shiftId: number): Promise<Response> {
   const db = context.env.DB;
   const shift = await db
@@ -222,18 +245,49 @@ async function closeShift(context: ShiftsContext, shiftId: number): Promise<Resp
   if (!shift) {
     return fail('SHIFT_NOT_FOUND', 404, 'Shift not found', { shiftId });
   }
-  if (shift.status !== 'open') {
-    return fail('SHIFT_NOT_OPEN', 409, 'Shift is already closed', { shiftId });
+
+  // Closed-complete: status closed AND a counted cash value was already
+  // stored in some totals row — the close finished, so it is immutable.
+  let closedComplete = false;
+  if (shift.status === 'closed') {
+    const { results } = await db
+      .prepare('SELECT counted_cash_minor FROM shift_currency_totals WHERE shift_id = ?')
+      .bind(shiftId)
+      .all<{ counted_cash_minor: number | null }>();
+    closedComplete = results.some((row) => row.counted_cash_minor !== null);
+    if (closedComplete) {
+      return fail('SHIFT_NOT_OPEN', 409, 'Shift is already closed', { shiftId });
+    }
   }
 
   const parsed = await parseBody(shiftClose, context.request);
   if (!parsed.ok) return parsed.response;
 
-  const expected = await computeShiftTotals(db, shiftId);
   const { countedCash, countedShamCash, notes } = parsed.data;
   const closedAt = utcTimestamp(new Date());
   const actor = actorEmail(context);
 
+  // Gate first (open shifts only): exactly one concurrent close wins.
+  if (shift.status === 'open') {
+    const gate = await db
+      .prepare(
+        `UPDATE shifts
+            SET status = 'closed',
+                closed_at = ?,
+                closed_by = ?,
+                notes = COALESCE(NULLIF(?, ''), notes)
+          WHERE id = ? AND status = 'open'`,
+      )
+      .bind(closedAt, actor, notes ?? null, shiftId)
+      .run();
+    if (gate.meta.changes !== 1) {
+      // Someone else closed concurrently — do NOT write totals.
+      return fail('SHIFT_NOT_OPEN', 409, 'Shift is already closed', { shiftId });
+    }
+  }
+  // Closed-but-incomplete shifts skip the gate and complete below.
+
+  const expected = await computeShiftTotals(db, shiftId);
   const statements = CURRENCY_ORDER.map((currency) => {
     const expectedCash = expected[currency].expectedCash;
     const expectedShamCash = expected[currency].expectedShamCash;
@@ -248,7 +302,7 @@ async function closeShift(context: ShiftsContext, shiftId: number): Promise<Resp
                 expected_shamcash_minor = ?,
                 counted_shamcash_minor = ?,
                 variance_shamcash_minor = ?
-          WHERE shift_id = ? AND currency = ?`,
+          WHERE shift_id = ? AND currency = ? AND counted_cash_minor IS NULL`,
       )
       .bind(
         expectedCash,
@@ -261,19 +315,6 @@ async function closeShift(context: ShiftsContext, shiftId: number): Promise<Resp
         currency,
       );
   });
-
-  statements.push(
-    db
-      .prepare(
-        `UPDATE shifts
-            SET status = 'closed',
-                closed_at = ?,
-                closed_by = ?,
-                notes = COALESCE(NULLIF(?, ''), notes)
-          WHERE id = ? AND status = 'open'`,
-      )
-      .bind(closedAt, actor, notes ?? null, shiftId),
-  );
 
   await db.batch(statements);
 

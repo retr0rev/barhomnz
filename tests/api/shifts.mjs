@@ -10,7 +10,12 @@
  * Run: node tests/api/shifts.mjs
  * Override the host with API_BASE (default http://127.0.0.1:8788).
  */
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 const BASE = process.env.API_BASE ?? 'http://127.0.0.1:8788';
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const ZERO_COUNTS = { USD: 0, TL: 0, SYP: 0 };
 
@@ -48,6 +53,28 @@ async function api(method, path, body) {
     parsed = null;
   }
   return { status: response.status, body: parsed, text };
+}
+
+/** Query/mutate the local D1 through the wrangler CLI (test-harness only). */
+function d1Exec(sql, attempts = 3) {
+  const wranglerBin = join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const out = execFileSync(
+        process.execPath,
+        [wranglerBin, 'd1', 'execute', 'barhomnz', '--local', '--json', '--command', sql],
+        { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      const start = out.indexOf('[');
+      const end = out.lastIndexOf(']');
+      const parsed = JSON.parse(out.slice(start, end + 1));
+      return parsed[0]?.results ?? [];
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
 }
 
 function totalsByCurrency(shift) {
@@ -248,6 +275,61 @@ async function closeShift(shift) {
   assert(missing.body?.error?.code === 'SHIFT_NOT_FOUND', 'missing shift -> SHIFT_NOT_FOUND', missing.body);
 }
 
+/**
+ * Review I4 completion path: a shift forced to `closed` by SQL with its
+ * counted values still NULL (the crash-between-gate-and-totals shape)
+ * completes on the next close POST — 200 with totals filled — and is
+ * immutable (409) afterwards.
+ */
+async function incompleteCloseCompletion() {
+  console.log('5. incomplete close (closed, counted NULLs) completes on retry');
+  const opened = await api('POST', '/api/shifts/open', { floats: { USD: 1000, TL: 0, SYP: 0 } });
+  expectStatus(opened, 201, 'POST /api/shifts/open (incomplete-close fixture)');
+  const shiftId = opened.body.id;
+  assert(Number.isSafeInteger(shiftId) && shiftId > 0, 'fixture shift has an id', opened.body);
+
+  // SQL-force the gate half of a close: status closed, totals untouched.
+  d1Exec(
+    `UPDATE shifts
+        SET status = 'closed',
+            closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+            closed_by = 'sql-forced-incomplete'
+      WHERE id = ${Number(shiftId)}`,
+  );
+
+  const completed = await api('POST', `/api/shifts/${shiftId}/close`, {
+    countedCash: { USD: 1234, TL: 0, SYP: 0 },
+    countedShamCash: ZERO_COUNTS,
+    notes: 'completion close',
+  });
+  expectStatus(completed, 200, 'POST close completes the incomplete closed shift');
+  assert(completed.body.status === 'closed', 'completed shift is closed', completed.body);
+  const totals = totalsByCurrency(completed.body);
+  assert(
+    totals.USD.expectedCashMinor === 1000 &&
+      totals.USD.countedCashMinor === 1234 &&
+      totals.USD.varianceCashMinor === 234,
+    'completion fills USD totals (expected = float 1000, counted 1234, variance +234)',
+    totals.USD,
+  );
+  assert(
+    totals.TL.countedCashMinor === 0 && totals.SYP.countedCashMinor === 0,
+    'completion fills TL/SYP counted values (0)',
+    totals,
+  );
+
+  const again = await api('POST', `/api/shifts/${shiftId}/close`, {
+    countedCash: { USD: 9999, TL: 0, SYP: 0 },
+    countedShamCash: ZERO_COUNTS,
+  });
+  expectStatus(again, 409, 're-close after completion');
+  assert(
+    again.body?.error?.code === 'SHIFT_NOT_OPEN',
+    're-close after completion fails SHIFT_NOT_OPEN',
+    again.body,
+  );
+}
+
 async function main() {
   console.log(`Barhomnz Task 9 API tests against ${BASE}`);
   await closeStaleShift();
@@ -259,6 +341,7 @@ async function main() {
 
   const shift = await openShift();
   await closeShift(shift);
+  await incompleteCloseCompletion();
   console.log('\nALL SHIFTS/RATES API ASSERTIONS PASSED');
 }
 

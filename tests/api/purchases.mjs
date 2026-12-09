@@ -24,6 +24,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -82,6 +84,25 @@ function d1Query(sql, attempts = 3) {
       const end = out.lastIndexOf(']');
       const parsed = JSON.parse(out.slice(start, end + 1));
       return parsed[0]?.results ?? [];
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
+}
+
+/** Execute a SQL file against the local D1 through the wrangler CLI. */
+function d1ExecFile(filePath, attempts = 3) {
+  const wranglerBin = join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      execFileSync(
+        process.execPath,
+        [wranglerBin, 'd1', 'execute', 'barhomnz', '--local', `--file=${filePath}`],
+        { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      return;
     } catch (err) {
       lastError = err;
     }
@@ -349,6 +370,46 @@ async function main() {
     !otherSupplier.body.some((row) => row.id === purchase.id),
     'supplierId filter excludes other suppliers',
   );
+
+  // ---- Bulk history: >100 purchases (D1 bind-limit chunking, review I5) -
+  const bulkBaseline = await req('GET', '/api/purchases');
+  eq(bulkBaseline.status, 200, 'GET /api/purchases (bulk baseline) → 200');
+  check(Array.isArray(bulkBaseline.body), 'bulk baseline list is an array');
+  const baselineCount = bulkBaseline.body?.length ?? 0;
+
+  const receivedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const bulkLines = [];
+  for (let i = 0; i < 101; i += 1) {
+    const key = `bulk-purch-${SUFFIX}-${i}`;
+    bulkLines.push(
+      `INSERT INTO purchases (supplier_id, invoice_ref, received_at, total_cost_usd_cents, note, actor, client_request_id)
+       VALUES (${supplier.id}, 'BULK-INV-${SUFFIX}-${i}', '${receivedAt}', 250, 'bulk chunking fixture', 'bulk-test', '${key}');`,
+      `INSERT INTO purchase_items (purchase_id, product_id, qty, unit_cost_usd_cents, line_total_usd_cents)
+       VALUES ((SELECT id FROM purchases WHERE client_request_id = '${key}'), ${Number(productId)}, 1, 250, 250);`,
+    );
+  }
+  const bulkFile = join(tmpdir(), `barhomnz-bulk-purchases-${SUFFIX}.sql`);
+  writeFileSync(bulkFile, `BEGIN TRANSACTION;\n${bulkLines.join('\n')}\nCOMMIT;\n`, 'utf8');
+  try {
+    d1ExecFile(bulkFile);
+  } finally {
+    try {
+      unlinkSync(bulkFile);
+    } catch {
+      // temp file cleanup is best-effort
+    }
+  }
+
+  const afterBulk = await req('GET', '/api/purchases');
+  eq(afterBulk.status, 200, 'GET /api/purchases after bulk insert → 200 (chunked loadItems)');
+  check(
+    Array.isArray(afterBulk.body) && afterBulk.body.length >= baselineCount + 101,
+    `purchase count grew by ≥101 (baseline ${baselineCount}, now ${afterBulk.body?.length})`,
+  );
+  const bulkRow = (afterBulk.body ?? []).find((row) => row.invoiceRef === `BULK-INV-${SUFFIX}-100`);
+  check(Boolean(bulkRow), 'bulk purchase #100 is present in the list');
+  eq(bulkRow?.lines?.length, 1, 'bulk purchase carries its line');
+  eq(bulkRow?.lines?.[0]?.lineTotalUsdCents, 250, 'bulk purchase line total = 250c');
 
   // ---- Summary ----------------------------------------------------------
   console.log(`\n${checks - failures}/${checks} checks passed.`);

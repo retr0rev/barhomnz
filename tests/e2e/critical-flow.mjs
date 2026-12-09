@@ -300,6 +300,7 @@ async function main() {
   // ---- Step 8: damage adjustment --------------------------------------------------
   beginStep(8, 'adjust P2 −1 (damage)');
   const adjustRes = await req('POST', `/api/products/${p2Id}/adjust`, {
+    clientRequestId: `e2e-adjust-${Date.now()}`,
     delta: -1,
     reason: 'damage',
   });

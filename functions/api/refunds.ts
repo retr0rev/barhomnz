@@ -70,10 +70,10 @@
  *   receiptSnapshot }
  * ```
  *
- * `shared/types.ts` has no `RefundDto` yet (Task 2 shipped `SaleDto` and
- * `ReceiptDto` only), so the interface below is exported from this module
- * for the sales-history UI (Task 12) to consume. A coordinator should
- * later move it into `shared/types.ts` unchanged.
+ * `RefundDto` is defined in `shared/types.ts` (alongside `SaleDto` and
+ * `ReceiptDto`); the interface below mirrors that canonical shape and
+ * is exported from this module for the sales-history UI (Task 12) to
+ * consume.
  */
 import { allocateByLargestRemainder } from '../../shared/money';
 import type {
@@ -469,9 +469,19 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
   const db = dbFromEnv(context.env);
 
   // 1. Idempotency first: a replayed request returns the original refund
-  //    DTO and never restocks again.
+  //    DTO and never restocks again — but only for the sale it was
+  //    issued against. The same key presented for a different sale is a
+  //    conflict, never a silent replay of another sale's refund (M7).
   const replay = await fetchRefundRowByKey(db, data.clientRequestId);
   if (replay) {
+    if (replay.sale_id !== saleId) {
+      return fail(
+        'IDEMPOTENCY_CONFLICT',
+        409,
+        'clientRequestId was already used for a different sale',
+        { saleId: replay.sale_id },
+      );
+    }
     return json(await loadRefundDto(db, replay), 200);
   }
 
@@ -625,16 +635,24 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     // the sale status moved exactly once).
     if (isUniqueConstraintError(err)) {
       const original = await fetchRefundRowByKey(db, requestId);
-      if (original) {
+      if (original && original.sale_id === saleId) {
         return json(await loadRefundDto(db, original), 200);
+      }
+      if (original) {
+        return fail(
+          'IDEMPOTENCY_CONFLICT',
+          409,
+          'clientRequestId was already used for a different sale',
+          { saleId: original.sale_id },
+        );
       }
       const forSale = await fetchRefundRowBySaleId(db, saleId);
       if (forSale) {
         return json(await loadRefundDto(db, forSale), 200);
       }
     }
-    const message = err instanceof Error ? err.message : String(err);
-    return fail('INTERNAL_ERROR', 500, 'Failed to post refund', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to post refund');
   }
 
   const created = await fetchRefundRowByKey(db, requestId);

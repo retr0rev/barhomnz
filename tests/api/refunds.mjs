@@ -597,6 +597,24 @@ async function main() {
   const shift2 = await openShift();
   const shift2Before = expectedBucketsFromD1(shift2.id);
 
+  // ---- 2b. Idempotency keys are scoped to their sale (review M7) ----------
+  console.log('2b. refund idempotency key reuse on another sale → 409');
+  const keyConflict = await req('POST', `/api/sales/${saleC.id}/refunds`, {
+    clientRequestId: cashRefundKey,
+  });
+  eq(keyConflict.status, 409, "sale A's refund key reused on sale C → 409");
+  eq(errorCode(keyConflict), 'IDEMPOTENCY_CONFLICT', 'error code IDEMPOTENCY_CONFLICT');
+  eq(
+    keyConflict.body?.error?.details?.saleId,
+    saleA.id,
+    'details.saleId is the sale the key was issued for (sale A)',
+  );
+  eq(await stockOf(productA.id), 9, 'key-conflict attempt left stock unchanged');
+  eq(refundCountForSale(saleC.id), 0, 'key-conflict attempt created no refund row for sale C');
+  const saleCAfterConflict = await req('GET', `/api/sales/${saleC.id}`);
+  eq(saleCAfterConflict.status, 200, 'GET sale C after the key conflict → 200');
+  eq(saleCAfterConflict.body?.status, 'completed', 'sale C is still completed (not refunded)');
+
   const crossShift = await req('POST', `/api/sales/${saleC.id}/refunds`, {
     clientRequestId: `t14-${SUFFIX}-refund-crossshift`,
   });

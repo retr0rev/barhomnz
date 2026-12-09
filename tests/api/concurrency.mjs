@@ -31,6 +31,11 @@
  *   200/201 for the same sale id, stock must drop by exactly 1, and exactly
  *   one `sales` row may exist for the key.
  *
+ * - Race 3 (close-vs-close, review I4): two concurrent closes of one shift
+ *   with different counted values. Exactly one wins with 200 (gate-first);
+ *   the loser gets 409 SHIFT_NOT_OPEN, the stored counted value equals the
+ *   winner's, and a third close is 409.
+ *
  * Ledger/sales counts are read through the local D1 with
  * `wrangler d1 execute --local --json` (child_process), matching
  * tests/api/catalog.mjs. Exit code is non-zero on any failure.
@@ -298,6 +303,7 @@ async function main() {
   // Race 2 — 5 concurrent retries of ONE clientRequestId (idempotency)
   // =====================================================================
   const restock = await req('POST', `/api/products/${productId}/adjust`, {
+    clientRequestId: `conc-restock-${SUFFIX}`,
     delta: 10,
     reason: 'count_correction',
     note: `concurrency restock ${SUFFIX}`,
@@ -370,6 +376,84 @@ async function main() {
     `SELECT COUNT(*) AS c FROM sale_items WHERE product_id = ${Number(productId)}`,
   );
   eq(totalItems[0]?.c, 6, 'race 2: D1 sale_items count for the product = 6');
+
+  // =====================================================================
+  // Race 3 — close-vs-close: two concurrent closes, different counted
+  // =====================================================================
+  const closedFirst = await req('POST', `/api/shifts/${shiftId}/close`, {
+    countedCash: ZERO_COUNTS,
+    countedShamCash: ZERO_COUNTS,
+    notes: 'closed by tests/api/concurrency.mjs before the close race',
+  });
+  eq(closedFirst.status, 200, 'race 3 setup: first shift closed → 200');
+
+  const raceShift = await req('POST', '/api/shifts/open', {
+    floats: { USD: 0, TL: 0, SYP: 0 },
+  });
+  eq(raceShift.status, 201, 'race 3 setup: race shift opened → 201');
+  const raceShiftId = raceShift.body?.id;
+  check(Number.isSafeInteger(raceShiftId) && raceShiftId > 0, `race shift id ${raceShiftId}`);
+
+  const closeBodies = [
+    {
+      countedCash: { USD: 11111, TL: 0, SYP: 0 },
+      countedShamCash: ZERO_COUNTS,
+      notes: 'race 3 close A',
+    },
+    {
+      countedCash: { USD: 22222, TL: 0, SYP: 0 },
+      countedShamCash: ZERO_COUNTS,
+      notes: 'race 3 close B',
+    },
+  ];
+  const closeResponses = await Promise.all(
+    closeBodies.map((body) => req('POST', `/api/shifts/${raceShiftId}/close`, body, 1)),
+  );
+
+  eq(
+    closeResponses.filter((res) => res.status === 200).length,
+    1,
+    'race 3: exactly one concurrent close succeeds with 200',
+  );
+  eq(
+    closeResponses.filter((res) => res.status === 409).length,
+    1,
+    'race 3: exactly one concurrent close loses with 409',
+  );
+  const winnerIndex = closeResponses.findIndex((res) => res.status === 200);
+  const loserIndex = closeResponses.findIndex((res) => res.status === 409);
+  check(
+    winnerIndex !== -1 && loserIndex !== -1 && winnerIndex !== loserIndex,
+    'race 3: distinct winner and loser responses',
+  );
+  if (loserIndex !== -1) {
+    eq(errorCode(closeResponses[loserIndex]), 'SHIFT_NOT_OPEN', 'race 3: loser fails SHIFT_NOT_OPEN');
+  }
+  const winnerCountedUsd = winnerIndex === -1 ? null : closeBodies[winnerIndex].countedCash.USD;
+  const winnerTotals = Object.fromEntries(
+    (closeResponses[winnerIndex]?.body?.currencyTotals ?? []).map((total) => [total.currency, total]),
+  );
+  eq(
+    winnerTotals.USD?.countedCashMinor,
+    winnerCountedUsd,
+    "race 3: winner's 200 DTO carries its own counted USD",
+  );
+  const storedTotals = d1Query(
+    `SELECT counted_cash_minor FROM shift_currency_totals
+      WHERE shift_id = ${Number(raceShiftId)} AND currency = 'USD'`,
+  );
+  eq(
+    storedTotals[0]?.counted_cash_minor,
+    winnerCountedUsd,
+    "race 3: stored counted USD equals the winner's counted value",
+  );
+
+  const thirdClose = await req('POST', `/api/shifts/${raceShiftId}/close`, {
+    countedCash: { USD: 33333, TL: 0, SYP: 0 },
+    countedShamCash: ZERO_COUNTS,
+  });
+  eq(thirdClose.status, 409, 'race 3: third close after completion → 409');
+  eq(errorCode(thirdClose), 'SHIFT_NOT_OPEN', 'race 3: third close fails SHIFT_NOT_OPEN');
 
   // ---- Cleanup: close our shift (best-effort) ---------------------------
   try {

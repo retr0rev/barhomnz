@@ -34,6 +34,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -110,6 +112,25 @@ function d1Exec(sql, attempts = 3) {
       const end = out.lastIndexOf(']');
       const parsed = JSON.parse(out.slice(start, end + 1));
       return parsed[0]?.results ?? [];
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
+}
+
+/** Execute a SQL file against the local D1 through the wrangler CLI. */
+function d1ExecFile(filePath, attempts = 3) {
+  const wranglerBin = join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      execFileSync(
+        process.execPath,
+        [wranglerBin, 'd1', 'execute', 'barhomnz', '--local', `--file=${filePath}`],
+        { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      return;
     } catch (err) {
       lastError = err;
     }
@@ -666,6 +687,81 @@ async function main() {
     listedIds.every((id, index) => index === 0 || listedIds[index - 1] > id),
     'sales list is newest first (ids strictly descending)',
   );
+
+  // ---- Bulk history: >100 sales today (D1 bind-limit chunking, review I5) -
+  // SQL fixtures only (CHECK-satisfying template mirroring refunds.mjs):
+  // they stock-check nothing and are never stock-adjusted — the point is
+  // exercising the chunked GET /api/sales loadItems path.
+  const bulkBaseline = await req('GET', `/api/sales?from=${today}&to=${today}`);
+  eq(bulkBaseline.status, 200, 'GET /api/sales?from&to (bulk baseline) → 200');
+  check(Array.isArray(bulkBaseline.body), 'bulk baseline sales list is an array');
+  const baselineSalesCount = bulkBaseline.body?.length ?? 0;
+
+  const bulkSaleLines = [];
+  for (let i = 0; i < 101; i += 1) {
+    const receiptNo = `BULK-${SUFFIX}-${i}`;
+    const key = `bulk-sale-${SUFFIX}-${i}`;
+    const snapshot = JSON.stringify({
+      receiptNo,
+      shopNameEn: 'Barhomnz',
+      shopNameAr: 'Bulk',
+      items: [{ nameEn: 'Bulk fixture', nameAr: null, sku, qty: 1, lineTotalMinor: 6000 }],
+      subtotalUsdCents: 6000,
+      convertedSubtotalMinor: 6000,
+      discountPaymentMinor: 0,
+      totalDueMinor: 6000,
+      tenderedMinor: 6000,
+      changeMinor: 0,
+    }).replace(/'/g, "''");
+    bulkSaleLines.push(
+      `INSERT INTO sales
+         (receipt_no, shift_id, business_date, status,
+          subtotal_usd_cents, discount_usd_cents, net_usd_cents,
+          payment_method, payment_currency, rate_id, rate_units_per_usd,
+          converted_subtotal_minor, discount_payment_minor, discount_currency,
+          total_due_minor, tendered_minor, change_minor, shamcash_receipt_no,
+          duplicate_acknowledged, receipt_snapshot, client_request_id, actor)
+       VALUES
+         ('${receiptNo}', ${Number(shiftId)}, '${today}', 'completed',
+          6000, 0, 6000,
+          'cash', 'USD', NULL, NULL,
+          6000, 0, 'USD',
+          6000, 6000, 0, NULL,
+          0, '${snapshot}', '${key}', 'bulk-test');`,
+      `INSERT INTO sale_items
+         (sale_id, product_id, sku, name_en, name_ar, qty,
+          unit_price_usd_cents, unit_cost_usd_cents, gross_line_total_usd_cents,
+          allocated_discount_usd_cents, net_line_total_usd_cents, profit_usd_cents)
+       VALUES
+         ((SELECT id FROM sales WHERE client_request_id = '${key}'),
+          ${Number(productId)}, '${sku}', 'Bulk fixture', NULL, 1,
+          6000, 1000, 6000, 0, 6000, 5000);`,
+    );
+  }
+  const bulkSalesFile = join(tmpdir(), `barhomnz-bulk-sales-${SUFFIX}.sql`);
+  writeFileSync(bulkSalesFile, `BEGIN TRANSACTION;\n${bulkSaleLines.join('\n')}\nCOMMIT;\n`, 'utf8');
+  try {
+    d1ExecFile(bulkSalesFile);
+  } finally {
+    try {
+      unlinkSync(bulkSalesFile);
+    } catch {
+      // temp file cleanup is best-effort
+    }
+  }
+
+  const afterBulkSales = await req('GET', `/api/sales?from=${today}&to=${today}`);
+  eq(afterBulkSales.status, 200, 'GET /api/sales?from&to after bulk insert → 200 (chunked loadItems)');
+  check(
+    Array.isArray(afterBulkSales.body) && afterBulkSales.body.length >= baselineSalesCount + 101,
+    `today's sales count grew by ≥101 (baseline ${baselineSalesCount}, now ${afterBulkSales.body?.length})`,
+  );
+  const bulkSaleRow = (afterBulkSales.body ?? []).find(
+    (row) => row.receiptNo === `BULK-${SUFFIX}-100`,
+  );
+  check(Boolean(bulkSaleRow), 'bulk sale #100 is present in the list');
+  eq(bulkSaleRow?.lines?.length, 1, 'bulk sale carries its line');
+  eq(bulkSaleRow?.lines?.[0]?.netLineTotalMinor, 6000, 'bulk sale line net minor = 6000');
 
   // ---- Close our shift; sales then require an open shift ------------------
   const closed = await req('POST', `/api/shifts/${shiftId}/close`, {

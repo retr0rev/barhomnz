@@ -145,26 +145,33 @@ function normalizeText(value: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-/** Load the line rows for a set of purchase ids in one query. */
+/**
+ * Load the line rows for a set of purchase ids, chunked under D1's
+ * 100-bind limit (≤90 ids per query, mirroring reports.ts). Each
+ * purchase lands in exactly one chunk, so its lines keep `pi.id ASC`
+ * order and the caller's purchase order is preserved by the outer
+ * result ordering.
+ */
 async function loadItems(
   db: D1Database,
   purchaseIds: number[],
 ): Promise<Map<number, PurchaseItemRow[]>> {
   const byPurchase = new Map<number, PurchaseItemRow[]>();
-  if (purchaseIds.length === 0) return byPurchase;
+  for (let index = 0; index < purchaseIds.length; index += 90) {
+    const chunk = purchaseIds.slice(index, index + 90);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const { results } = await db
+      .prepare(`${PURCHASE_ITEM_SELECT} WHERE pi.purchase_id IN (${placeholders}) ORDER BY pi.id ASC`)
+      .bind(...chunk)
+      .all<PurchaseItemRow>();
 
-  const placeholders = purchaseIds.map(() => '?').join(', ');
-  const { results } = await db
-    .prepare(`${PURCHASE_ITEM_SELECT} WHERE pi.purchase_id IN (${placeholders}) ORDER BY pi.id ASC`)
-    .bind(...purchaseIds)
-    .all<PurchaseItemRow>();
-
-  for (const row of results) {
-    const lines = byPurchase.get(row.purchase_id);
-    if (lines) {
-      lines.push(row);
-    } else {
-      byPurchase.set(row.purchase_id, [row]);
+    for (const row of results) {
+      const lines = byPurchase.get(row.purchase_id);
+      if (lines) {
+        lines.push(row);
+      } else {
+        byPurchase.set(row.purchase_id, [row]);
+      }
     }
   }
   return byPurchase;
@@ -386,7 +393,8 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
         return json(original, 200);
       }
     }
-    return fail('INTERNAL_ERROR', 500, 'Failed to post purchase', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to post purchase');
   }
 
   const created = await fetchByClientRequestId(db, requestId);

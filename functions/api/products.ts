@@ -316,8 +316,8 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
     if (isSkuConflict(err)) {
       return fail('SKU_CONFLICT', 409, 'A product with this SKU already exists');
     }
-    const message = err instanceof Error ? err.message : String(err);
-    return fail('INTERNAL_ERROR', 500, 'Failed to create product', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to create product');
   }
 
   const row = await fetchProduct(db, id);
@@ -393,7 +393,8 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
     if (/check constraint/i.test(message)) {
       return fail('VALIDATION_ERROR', 422, 'At least one of nameEn/nameAr is required');
     }
-    return fail('INTERNAL_ERROR', 500, 'Failed to update product', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to update product');
   }
 
   if (!row) {
@@ -531,7 +532,8 @@ export async function onRequestAdjust(context: ProductsContext): Promise<Respons
     if (/check constraint/i.test(message)) {
       return fail('INSUFFICIENT_STOCK', 422, 'Adjustment would make stock negative');
     }
-    return fail('INTERNAL_ERROR', 500, 'Failed to adjust stock', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to adjust stock');
   }
 
   const row = await fetchProduct(db, id);

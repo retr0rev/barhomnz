@@ -123,8 +123,8 @@ export async function onRequestPost(context: SuppliersContext): Promise<Response
       .run();
     id = Number(result.meta.last_row_id);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return fail('INTERNAL_ERROR', 500, 'Failed to create supplier', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to create supplier');
   }
 
   const row = await fetchSupplier(db, id);
@@ -171,8 +171,8 @@ export async function onRequestPatch(context: SuppliersContext): Promise<Respons
       .run();
     row = await fetchSupplier(db, id);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return fail('INTERNAL_ERROR', 500, 'Failed to update supplier', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to update supplier');
   }
 
   if (!row) {

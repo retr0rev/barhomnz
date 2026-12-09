@@ -152,11 +152,13 @@ interface ShopSettings {
 
 /**
  * Shop header frozen into every receipt snapshot under `shop` (keys are
- * the `settings` table keys). `shared/types.ts` `ReceiptDto` has no
- * `shop` field — it carries the flat `shopNameEn`/`shopNameAr`/
- * `shopPhone`/`shopAddress` fields instead — so both shapes are stored:
- * flat for the typed DTO, `shop` for Task 13 renderers reading the raw
- * snapshot JSON. Coordinator to align the shared type.
+ * the `settings` table keys). `shared/types.ts` carries this shape as
+ * its exported `ShopSnapshot` type (mirrored by the local interface
+ * below): both `ReceiptDto.shop`
+ * and `SaleDto.shop` are `ShopSnapshot | undefined`, alongside the flat
+ * `shopNameEn`/`shopNameAr`/`shopPhone`/`shopAddress` fields — so both
+ * shapes are stored: flat for the typed DTO fields, `shop` for
+ * renderers reading the raw snapshot JSON.
  */
 interface ShopSnapshot {
   shop_name_en: string;
@@ -277,8 +279,8 @@ function toDto(row: SaleRow, items: SaleItemRow[]): SaleDto {
     row.discount_payment_minor,
   );
   const lines = items.map((item, index) => toLineDto(item, payments[index]));
-  // `SaleDto` in shared/types.ts has no shop/receipt field; the frozen
-  // snapshot `shop` object is attached at runtime (see ShopSnapshot).
+  // `SaleDto.shop` (shared/types.ts `ShopSnapshot`) carries the frozen
+  // snapshot `shop` object, attached here at runtime (see ShopSnapshot).
   const dto: SaleDto & { shop?: ShopSnapshot } = {
     id: row.id,
     receiptNo: row.receipt_no,
@@ -311,26 +313,32 @@ function toDto(row: SaleRow, items: SaleItemRow[]): SaleDto {
   return dto;
 }
 
-/** Load the line rows for a set of sale ids in one query. */
+/**
+ * Load the line rows for a set of sale ids, chunked under D1's
+ * 100-bind limit (≤90 ids per query, mirroring reports.ts). Each sale
+ * lands in exactly one chunk, so its lines keep `id ASC` order and the
+ * caller's sale order is preserved by the outer result ordering.
+ */
 async function loadItems(
   db: D1Database,
   saleIds: number[],
 ): Promise<Map<number, SaleItemRow[]>> {
   const bySale = new Map<number, SaleItemRow[]>();
-  if (saleIds.length === 0) return bySale;
+  for (let index = 0; index < saleIds.length; index += 90) {
+    const chunk = saleIds.slice(index, index + 90);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const { results } = await db
+      .prepare(`${SALE_ITEM_SELECT} WHERE sale_id IN (${placeholders}) ORDER BY id ASC`)
+      .bind(...chunk)
+      .all<SaleItemRow>();
 
-  const placeholders = saleIds.map(() => '?').join(', ');
-  const { results } = await db
-    .prepare(`${SALE_ITEM_SELECT} WHERE sale_id IN (${placeholders}) ORDER BY id ASC`)
-    .bind(...saleIds)
-    .all<SaleItemRow>();
-
-  for (const row of results) {
-    const lines = bySale.get(row.sale_id);
-    if (lines) {
-      lines.push(row);
-    } else {
-      bySale.set(row.sale_id, [row]);
+    for (const row of results) {
+      const lines = bySale.get(row.sale_id);
+      if (lines) {
+        lines.push(row);
+      } else {
+        bySale.set(row.sale_id, [row]);
+      }
     }
   }
   return bySale;
@@ -608,17 +616,24 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   }
 
   // 3. Reload products from the DB (never trust client prices/stock).
+  // Chunked ≤90 ids per query (D1's 100-bind limit, review I5).
   const uniqueProductIds = [...new Set(data.lines.map((line) => line.productId))];
-  const placeholders = uniqueProductIds.map(() => '?').join(', ');
-  const { results: productRows } = await db
-    .prepare(
-      `SELECT id, sku, name_en, name_ar, cost_usd_cents, price_usd_cents, on_hand
-         FROM products
-        WHERE id IN (${placeholders})`,
-    )
-    .bind(...uniqueProductIds)
-    .all<ProductRow>();
-  const productsById = new Map(productRows.map((row) => [row.id, row]));
+  const productsById = new Map<number, ProductRow>();
+  for (let index = 0; index < uniqueProductIds.length; index += 90) {
+    const chunk = uniqueProductIds.slice(index, index + 90);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const { results: productRows } = await db
+      .prepare(
+        `SELECT id, sku, name_en, name_ar, cost_usd_cents, price_usd_cents, on_hand
+           FROM products
+          WHERE id IN (${placeholders})`,
+      )
+      .bind(...chunk)
+      .all<ProductRow>();
+    for (const row of productRows) {
+      productsById.set(row.id, row);
+    }
+  }
 
   for (const line of data.lines) {
     if (!productsById.has(line.productId)) {
@@ -921,7 +936,6 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   try {
     await db.batch(statements);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
     // Race backstop: a concurrent request with the same key won the
     // unique constraint — return its original row, not an error.
     if (isUniqueConstraintError(err)) {
@@ -950,7 +964,8 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
         }
       }
     }
-    return fail('INTERNAL_ERROR', 500, 'Failed to post sale', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to post sale');
   }
 
   const created = await fetchByClientRequestId(db, requestId);

@@ -67,8 +67,8 @@ export async function onRequestGet(context: InventoryContext): Promise<Response>
   try {
     row = await db.prepare(KPI_SQL).first<KpiRow>();
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return fail('INTERNAL_ERROR', 500, 'Failed to compute inventory KPIs', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to compute inventory KPIs');
   }
 
   const kpis: KpiDto = {

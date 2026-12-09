@@ -133,7 +133,8 @@ export async function onRequestPost(context: CategoriesContext): Promise<Respons
     if (/check constraint/i.test(message)) {
       return fail('VALIDATION_ERROR', 422, 'At least one of nameEn/nameAr is required');
     }
-    return fail('INTERNAL_ERROR', 500, 'Failed to create category', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to create category');
   }
 
   const row = await fetchCategory(db, id);
@@ -184,7 +185,8 @@ export async function onRequestPatch(context: CategoriesContext): Promise<Respon
     if (/check constraint/i.test(message)) {
       return fail('VALIDATION_ERROR', 422, 'At least one of nameEn/nameAr is required');
     }
-    return fail('INTERNAL_ERROR', 500, 'Failed to update category', { message });
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to update category');
   }
 
   if (!row) {
