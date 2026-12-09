@@ -1,0 +1,314 @@
+import { describe, expect, it, vi } from 'vitest';
+import { printReceipt, receiptHtml } from '../../src/lib/receipt';
+import { generateReceiptPdf } from '../../src/lib/pdf';
+import type { ReceiptDto } from '../../shared/types';
+
+/**
+ * Receipt fixtures (Task 13). The TL/ShamCash fixture reuses the Task 2
+ * vector (rate "38.50": $60.00 subtotal -> 2310.00 TL, -192.50 TL
+ * discount -> 2117.50 TL due, ShamCash no. "0012345" keeps leading zeros).
+ */
+const usdCashFixture: ReceiptDto = {
+  shopNameEn: 'Barhomnz',
+  shopNameAr: 'برهومنز',
+  shopPhone: '+963 912 000 000',
+  shopAddress: 'دمشق، سوريا',
+  receiptNo: 'R-2001',
+  businessDate: '2026-12-09',
+  createdAt: '2026-12-09T14:30:00.000Z',
+  currency: 'USD',
+  paymentMethod: 'cash',
+  items: [
+    {
+      nameEn: 'Cotton Towel',
+      nameAr: 'منشفة قطنية',
+      sku: 'AB-12',
+      qty: 2,
+      lineTotalMinor: 3000,
+    },
+  ],
+  subtotalUsdCents: 3000,
+  convertedSubtotalMinor: 3000,
+  discountPaymentMinor: 0,
+  totalDueMinor: 3000,
+  rateUnitsPerUsd: null,
+  tenderedMinor: 5000,
+  changeMinor: 2000,
+  shamcashReceiptNo: null,
+};
+
+const tlShamcashFixture: ReceiptDto = {
+  shopNameEn: 'Barhomnz',
+  shopNameAr: 'برهومنز',
+  shopPhone: '+963 912 000 000',
+  shopAddress: 'دمشق، سوريا',
+  receiptNo: 'R-1001',
+  businessDate: '2026-12-09',
+  createdAt: '2026-12-09T14:30:00.000Z',
+  currency: 'TL',
+  paymentMethod: 'shamcash',
+  items: [
+    {
+      nameEn: 'Large Cotton Towel',
+      nameAr: 'منشفة قطنية كبيرة',
+      sku: 'AB-12',
+      qty: 2,
+      lineTotalMinor: 101550,
+    },
+    {
+      nameEn: 'Assorted Household Tools',
+      nameAr: 'أدوات منزلية متنوعة',
+      sku: 'HH-77',
+      qty: 1,
+      lineTotalMinor: 110200,
+    },
+  ],
+  subtotalUsdCents: 6000,
+  convertedSubtotalMinor: 231000,
+  discountPaymentMinor: 19250,
+  totalDueMinor: 211750,
+  rateUnitsPerUsd: '38.50',
+  tenderedMinor: null,
+  changeMinor: null,
+  shamcashReceiptNo: '0012345',
+};
+
+async function pdfHeader(blob: Blob): Promise<string> {
+  // Same FileReader read-back as pdf.test.ts (jsdom Blob has no arrayBuffer).
+  const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+  const bytes = new Uint8Array(buffer);
+  return String.fromCharCode(...bytes.subarray(0, 5));
+}
+
+describe('receiptHtml', () => {
+  it('renders shop header, meta, items, totals and bilingual footer on 80mm', () => {
+    const html = receiptHtml(usdCashFixture);
+    expect(html).toContain('@page { size: 80mm auto; margin: 0 }');
+    expect(html).toContain('برهومنز');
+    expect(html).toContain('Barhomnz');
+    expect(html).toContain('+963 912 000 000');
+    expect(html).toContain('دمشق، سوريا');
+    expect(html).toContain('R-2001');
+    expect(html).toContain('2026-12-09');
+    expect(html).toContain('14:30');
+    // Item: AR primary, EN secondary, SKU x qty, formatted line total.
+    expect(html).toContain('منشفة قطنية');
+    expect(html).toContain('Cotton Towel');
+    expect(html).toContain('AB-12 × 2');
+    expect(html).toContain('30.00 USD');
+    expect(html).toContain('TOTAL DUE');
+    expect(html).toContain('شكراً لزيارتكم · Thank you');
+    expect(html).toContain('lang="en"');
+    expect(html).toContain('dir="ltr"');
+  });
+
+  it('omits the discount row when the discount is zero and shows it when > 0', () => {
+    const noDiscount = receiptHtml(usdCashFixture);
+    expect(noDiscount).not.toContain('Discount');
+    expect(noDiscount).not.toContain('خصم');
+
+    const withDiscount = receiptHtml(tlShamcashFixture);
+    expect(withDiscount).toContain('Discount');
+    expect(withDiscount).toContain('−192.50 TL');
+  });
+
+  it('shows the rate line + USD echo only for non-USD receipts', () => {
+    const usd = receiptHtml(usdCashFixture);
+    expect(usd).not.toContain('USD 1 =');
+    expect(usd).not.toContain('38.50');
+
+    const tl = receiptHtml(tlShamcashFixture);
+    expect(tl).toContain('USD 1 = 38.50 TL');
+    expect(tl).toContain('60.00 USD');
+  });
+
+  it('shows the ShamCash receipt number (zeros preserved) iff method is shamcash', () => {
+    const shamcash = receiptHtml(tlShamcashFixture);
+    expect(shamcash).toContain('ShamCash');
+    expect(shamcash).toContain('0012345');
+
+    const cash = receiptHtml(usdCashFixture);
+    expect(cash).not.toContain('ShamCash');
+    expect(cash).not.toContain('0012345');
+    expect(cash).toContain('Cash');
+  });
+
+  it('shows tendered/change rows iff they are provided', () => {
+    const withTender = receiptHtml(usdCashFixture);
+    expect(withTender).toContain('Tendered');
+    expect(withTender).toContain('50.00 USD');
+    expect(withTender).toContain('Change');
+    expect(withTender).toContain('20.00 USD');
+
+    const cashWithoutTender = receiptHtml({
+      ...usdCashFixture,
+      tenderedMinor: null,
+      changeMinor: null,
+    });
+    expect(cashWithoutTender).not.toContain('Tendered');
+    expect(cashWithoutTender).not.toContain('Change');
+
+    const shamcash = receiptHtml(tlShamcashFixture);
+    expect(shamcash).not.toContain('Tendered');
+    expect(shamcash).not.toContain('Change');
+  });
+
+  it('renders the refund header for kind="refund" (and dto.isRefund), with original ref', () => {
+    const byKind = receiptHtml(usdCashFixture, {
+      kind: 'refund',
+      originalReceiptNo: 'R-1999',
+    });
+    expect(byKind).toContain('REFUND');
+    expect(byKind).toContain('استرداد');
+    expect(byKind).toContain('R-1999');
+
+    const byFlag = receiptHtml({ ...usdCashFixture, isRefund: true });
+    expect(byFlag).toContain('REFUND');
+    expect(byFlag).toContain('استرداد');
+
+    const sale = receiptHtml(usdCashFixture);
+    expect(sale).not.toContain('REFUND');
+    expect(sale).not.toContain('استرداد');
+  });
+
+  it('prefers nested dto.shop fields and falls back to settings defaults', () => {
+    const nested = receiptHtml({
+      ...usdCashFixture,
+      shop: {
+        nameEn: 'Nested EN',
+        nameAr: 'اسم متداخل',
+        phone: '+963 999 111 222',
+        addressEn: 'Nested Street',
+        addressAr: 'شارع متداخل',
+      },
+    } as unknown as ReceiptDto);
+    expect(nested).toContain('اسم متداخل');
+    expect(nested).toContain('Nested EN');
+    expect(nested).toContain('+963 999 111 222');
+    expect(nested).toContain('شارع متداخل');
+    expect(nested).toContain('Nested Street');
+
+    const fallback = receiptHtml({
+      ...usdCashFixture,
+      shopNameEn: '',
+      shopNameAr: '',
+      shopPhone: null,
+      shopAddress: null,
+    });
+    expect(fallback).toContain('Barhomnz');
+    expect(fallback).toContain('برهومنز');
+  });
+
+  it('never invents a meta date when the DTO carries none', () => {
+    const html = receiptHtml({
+      ...usdCashFixture,
+      businessDate: '',
+      createdAt: '',
+    } as unknown as ReceiptDto);
+    expect(html).toContain('R-2001');
+    expect(html).not.toContain('2026-12-09');
+  });
+
+  it('escapes HTML in snapshot text and wraps long unbroken tokens', () => {
+    const longToken = `${'منشفةقطنيةكبيرةجداً'.repeat(2)}ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789`;
+    expect(longToken.length).toBeGreaterThan(40);
+    const html = receiptHtml({
+      ...usdCashFixture,
+      items: [
+        {
+          nameEn: '<script>alert(1)</script>',
+          nameAr: longToken,
+          sku: 'AB-12',
+          qty: 1,
+          lineTotalMinor: 100,
+        },
+      ],
+    });
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).toContain(longToken);
+    expect(html).toContain('overflow-wrap: anywhere');
+  });
+
+  it('honours footerText override, showBothLangs=false, and lang ar', () => {
+    const custom = receiptHtml(usdCashFixture, { footerText: 'See you soon' });
+    expect(custom).toContain('See you soon');
+    expect(custom).not.toContain('شكراً لزيارتكم · Thank you');
+
+    const arabicOnly = receiptHtml(usdCashFixture, { lang: 'ar', showBothLangs: false });
+    expect(arabicOnly).toContain('lang="ar"');
+    expect(arabicOnly).toContain('dir="rtl"');
+    expect(arabicOnly).toContain('شكراً لزيارتكم');
+    expect(arabicOnly).not.toContain('Thank you');
+  });
+});
+
+describe('printReceipt', () => {
+  it('prints via a hidden srcdoc iframe and cleans up on afterprint', () => {
+    try {
+      printReceipt(usdCashFixture);
+      const iframe = document.querySelector<HTMLIFrameElement>(
+        'iframe[title="Receipt print"]',
+      );
+      expect(iframe).not.toBeNull();
+      expect(iframe?.srcdoc ?? '').toContain('R-2001');
+      expect(iframe?.srcdoc ?? '').toContain('@page { size: 80mm auto; margin: 0 }');
+
+      const win = iframe?.contentWindow;
+      expect(win).not.toBeNull();
+      const printSpy = vi.fn();
+      if (win) {
+        win.print = printSpy;
+        win.focus = vi.fn();
+      }
+      iframe?.dispatchEvent(new Event('load'));
+      expect(printSpy).toHaveBeenCalledTimes(1);
+
+      win?.dispatchEvent(new Event('afterprint'));
+      expect(document.querySelector('iframe[title="Receipt print"]')).toBeNull();
+    } finally {
+      document
+        .querySelectorAll('iframe[title="Receipt print"]')
+        .forEach((el) => el.remove());
+    }
+  });
+});
+
+describe('generateReceiptPdf (Task 13 fixture)', () => {
+  it('renders a long unbroken Arabic+Latin token name as PDF bytes (no overflow path)', async () => {
+    const longArabicToken = `${'منشفةقطنيةكبيرةجداًمنأجودالأنواع'.repeat(2)}ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789`;
+    const longEnglishToken =
+      'SuperExtraLongTowelNameWithoutAnySpacesABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    expect(longArabicToken.length).toBeGreaterThan(40);
+    expect(longEnglishToken.length).toBeGreaterThan(40);
+    const blob = await generateReceiptPdf({
+      ...tlShamcashFixture,
+      items: [
+        {
+          nameEn: longEnglishToken,
+          nameAr: longArabicToken,
+          sku: 'LONG-SKU-ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789',
+          qty: 1,
+          lineTotalMinor: 211750,
+        },
+      ],
+    });
+    expect(blob.type).toBe('application/pdf');
+    expect(blob.size).toBeGreaterThan(5000);
+    await expect(pdfHeader(blob)).resolves.toBe('%PDF-');
+  }, 30000);
+
+  it('renders the refund variant via opts.kind (Task 14 wiring)', async () => {
+    const blob = await generateReceiptPdf(usdCashFixture, {
+      kind: 'refund',
+      originalReceiptNo: 'R-1999',
+    });
+    expect(blob.size).toBeGreaterThan(5000);
+    await expect(pdfHeader(blob)).resolves.toBe('%PDF-');
+  }, 30000);
+});

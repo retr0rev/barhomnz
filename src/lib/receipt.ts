@@ -1,0 +1,399 @@
+/**
+ * Thermal 80mm receipt HTML + print (Task 13, spec §8.6).
+ *
+ * `receiptHtml` renders a complete standalone HTML document from the
+ * immutable `ReceiptDto` snapshot, so a reprint renders identically after
+ * later catalog edits. It deliberately imports no i18n catalog: a printed
+ * receipt is a physical artifact for the customer, so labels and the
+ * thank-you footer are bilingual static text (callers may override the
+ * footer via `opts.footerText`).
+ *
+ * Shop-header fields are read defensively. The current `ReceiptDto`
+ * carries flat `shopNameEn` / `shopNameAr` / `shopPhone` / `shopAddress`
+ * fields, while the Task 11 snapshot is being extended with a nested
+ * `shop { nameEn, nameAr, phone, addressEn, addressAr }` object. This
+ * module prefers the nested shape when present, falls back to the flat
+ * fields, and finally to the settings defaults (`Barhomnz` / `برهومنز`),
+ * so it works with either DTO generation.
+ *
+ * Refund variant: pass `kind: 'refund'` (opts win over `dto.isRefund`).
+ * Task 14 wiring: build the refund `ReceiptDto` from the original sale
+ * snapshot, set `isRefund: true` and/or pass `kind: 'refund'`, and pass
+ * `originalReceiptNo` when the original receipt number is known. The
+ * `ReceiptDto` type currently has no original-receipt-number field, so
+ * the header renders the REFUND/استرداد banner without a reference line
+ * unless one is supplied via opts (or a defensive runtime field).
+ */
+import type { CurrencyCode, ReceiptDto } from '../../shared/types';
+import { formatMoneyMinor } from './format';
+
+/** Sale vs refund rendering variant for one receipt. */
+export type ReceiptKind = 'sale' | 'refund';
+
+export interface ReceiptHtmlOptions {
+  /** UI language for `<html lang/dir>` and number grouping. Default 'en'. */
+  lang?: 'en' | 'ar';
+  /**
+   * Refund variant selector. When provided it wins over `dto.isRefund`;
+   * when omitted the DTO flag decides. For Task 14 (refund receipts).
+   */
+  kind?: ReceiptKind;
+  /** Full footer override; takes precedence over the bilingual default. */
+  footerText?: string;
+  /**
+   * When false, render a single-language footer picked by `lang`.
+   * Default true (bilingual static footer — receipts are physical).
+   */
+  showBothLangs?: boolean;
+  /** Original sale receipt number, shown on the refund variant when known. */
+  originalReceiptNo?: string;
+}
+
+/** Alias for call sites that read better with "print" wording. */
+export type ReceiptPrintOptions = ReceiptHtmlOptions;
+
+const DEFAULT_SHOP_NAME_EN = 'Barhomnz';
+const DEFAULT_SHOP_NAME_AR = 'برهومنز';
+const DEFAULT_FOOTER = 'شكراً لزيارتكم · Thank you';
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function nonEmpty(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function objectRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+interface ResolvedShop {
+  nameAr: string;
+  nameEn: string;
+  phone: string | null;
+  addresses: string[];
+}
+
+function resolveShop(dto: ReceiptDto): ResolvedShop {
+  const raw = dto as unknown as Record<string, unknown>;
+  const shop = objectRecord(raw['shop']);
+  const nameAr =
+    nonEmpty(shop['nameAr']) ?? nonEmpty(raw['shopNameAr']) ?? DEFAULT_SHOP_NAME_AR;
+  const nameEn =
+    nonEmpty(shop['nameEn']) ?? nonEmpty(raw['shopNameEn']) ?? DEFAULT_SHOP_NAME_EN;
+  const phone = nonEmpty(shop['phone']) ?? nonEmpty(raw['shopPhone']);
+  const addressCandidates: unknown[] = [
+    shop['addressAr'],
+    shop['addressEn'],
+    shop['address'],
+    raw['shopAddress'],
+  ];
+  const addresses: string[] = [];
+  for (const candidate of addressCandidates) {
+    const text = nonEmpty(candidate);
+    if (text !== null && !addresses.includes(text)) {
+      addresses.push(text);
+    }
+  }
+  return { nameAr, nameEn, phone, addresses };
+}
+
+function resolveMetaDate(dto: ReceiptDto): string | null {
+  const raw = dto as unknown as Record<string, unknown>;
+  const businessDate = nonEmpty(raw['businessDate']) ?? nonEmpty(raw['date']);
+  const createdAt = nonEmpty(raw['createdAt']);
+  const timePart =
+    createdAt !== null && /^\d{2}:\d{2}$/.test(createdAt.slice(11, 16))
+      ? createdAt.slice(11, 16)
+      : null;
+  const datePart =
+    businessDate ??
+    (createdAt !== null && /^\d{4}-\d{2}-\d{2}$/.test(createdAt.slice(0, 10))
+      ? createdAt.slice(0, 10)
+      : null);
+  const parts = [datePart, timePart].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' ') : null;
+}
+
+/** Render the complete standalone 80mm thermal receipt document. */
+export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): string {
+  const lang = opts.lang === 'ar' ? 'ar' : 'en';
+  const dir = lang === 'ar' ? 'rtl' : 'ltr';
+  const raw = dto as unknown as Record<string, unknown>;
+  const shop = resolveShop(dto);
+  const isRefund =
+    opts.kind !== undefined
+      ? opts.kind === 'refund'
+      : raw['isRefund'] === true || raw['kind'] === 'refund';
+  const currency: CurrencyCode =
+    raw['currency'] === 'TL' || raw['currency'] === 'SYP' || raw['currency'] === 'USD'
+      ? (raw['currency'] as CurrencyCode)
+      : 'USD';
+  const items = Array.isArray(dto.items) ? dto.items : [];
+  const discountMinor = finiteNumber(raw['discountPaymentMinor']) ?? 0;
+  const convertedSubtotalMinor =
+    finiteNumber(raw['convertedSubtotalMinor']) ??
+    items.reduce((sum, item) => sum + (finiteNumber(item.lineTotalMinor) ?? 0), 0) +
+      discountMinor;
+  const totalDueMinor =
+    finiteNumber(raw['totalDueMinor']) ?? convertedSubtotalMinor - discountMinor;
+  const rateUnitsPerUsd = nonEmpty(raw['rateUnitsPerUsd']);
+  const originalReceiptNo =
+    nonEmpty(opts.originalReceiptNo) ??
+    nonEmpty(raw['originalReceiptNo']) ??
+    nonEmpty(raw['refundForReceiptNo']);
+  const footerText = nonEmpty(opts.footerText) ??
+    (opts.showBothLangs === false
+      ? lang === 'ar'
+        ? 'شكراً لزيارتكم'
+        : 'Thank you'
+      : DEFAULT_FOOTER);
+  const receiptNo = nonEmpty(raw['receiptNo']) ?? '';
+  const metaDate = resolveMetaDate(dto);
+
+  const itemBlocks = items.map((item) => {
+    const nameAr = nonEmpty(item.nameAr);
+    const nameEn = nonEmpty(item.nameEn);
+    const sku = typeof item.sku === 'string' ? item.sku : '';
+    const primary = nameAr ?? nameEn ?? sku;
+    const secondary =
+      nameAr !== null && nameEn !== null && nameAr !== nameEn ? nameEn : null;
+    const lines: string[] = [
+      `<div class="item-primary" dir="auto">${escapeHtml(primary)}</div>`,
+    ];
+    if (secondary !== null) {
+      lines.push(`<div class="item-secondary" dir="auto">${escapeHtml(secondary)}</div>`);
+    }
+    lines.push(
+      `<div class="item-row"><span class="sku-qty">${escapeHtml(sku)} × ${escapeHtml(String(item.qty))}</span>` +
+        `<span class="amount">${escapeHtml(formatMoneyMinor(item.lineTotalMinor ?? 0, currency, lang))}</span></div>`,
+    );
+    return `<div class="item">${lines.join('\n')}</div>`;
+  });
+
+  const totalBlocks: string[] = [
+    `<div class="row"><span class="label">Subtotal · المجموع الفرعي</span>` +
+      `<span class="value">${escapeHtml(formatMoneyMinor(convertedSubtotalMinor, currency, lang))}</span></div>`,
+  ];
+  if (discountMinor > 0) {
+    totalBlocks.push(
+      `<div class="row"><span class="label">Discount · خصم</span>` +
+        `<span class="value">−${escapeHtml(formatMoneyMinor(discountMinor, currency, lang))}</span></div>`,
+    );
+  }
+  totalBlocks.push(
+    `<div class="row total"><span class="label">TOTAL DUE · المبلغ المستحق</span>` +
+      `<span class="value">${escapeHtml(formatMoneyMinor(totalDueMinor, currency, lang))}</span></div>`,
+  );
+  if (currency !== 'USD' && rateUnitsPerUsd !== null) {
+    totalBlocks.push(
+      `<div class="row"><span class="label">Rate · سعر الصرف</span>` +
+        `<span class="value">USD 1 = ${escapeHtml(rateUnitsPerUsd)} ${escapeHtml(currency)}</span></div>`,
+    );
+  }
+  if (currency !== 'USD') {
+    const subtotalUsdCents = finiteNumber(raw['subtotalUsdCents']);
+    if (subtotalUsdCents !== null) {
+      totalBlocks.push(
+        `<div class="row"><span class="label">Subtotal (USD) · المجموع بالدولار</span>` +
+          `<span class="value">${escapeHtml(formatMoneyMinor(subtotalUsdCents, 'USD', lang))}</span></div>`,
+      );
+    }
+  }
+
+  const paymentBlocks: string[] = [];
+  if (dto.paymentMethod === 'shamcash') {
+    paymentBlocks.push(`<div class="payment-method">ShamCash · شام كاش</div>`);
+    const shamcashNo = nonEmpty(raw['shamcashReceiptNo']);
+    if (shamcashNo !== null) {
+      paymentBlocks.push(
+        `<div class="row"><span class="label">ShamCash receipt no. · رقم إيصال شام كاش</span>` +
+          `<span class="value">${escapeHtml(shamcashNo)}</span></div>`,
+      );
+    }
+  } else {
+    paymentBlocks.push(`<div class="payment-method">Cash · نقداً</div>`);
+    const tenderedMinor = finiteNumber(raw['tenderedMinor']);
+    if (tenderedMinor !== null) {
+      paymentBlocks.push(
+        `<div class="row"><span class="label">Tendered · المدفوع</span>` +
+          `<span class="value">${escapeHtml(formatMoneyMinor(tenderedMinor, currency, lang))}</span></div>`,
+      );
+    }
+    const changeMinor = finiteNumber(raw['changeMinor']);
+    if (changeMinor !== null) {
+      paymentBlocks.push(
+        `<div class="row"><span class="label">Change · الباقي</span>` +
+          `<span class="value">${escapeHtml(formatMoneyMinor(changeMinor, currency, lang))}</span></div>`,
+      );
+    }
+  }
+
+  const headerBlocks: string[] = [
+    `<div class="shop-name-ar" dir="auto">${escapeHtml(shop.nameAr)}</div>`,
+    `<div class="shop-name-en" dir="auto">${escapeHtml(shop.nameEn)}</div>`,
+  ];
+  if (shop.phone !== null) {
+    headerBlocks.push(
+      `<div class="shop-contact" dir="ltr">${escapeHtml(shop.phone)}</div>`,
+    );
+  }
+  for (const address of shop.addresses) {
+    headerBlocks.push(
+      `<div class="shop-contact" dir="auto">${escapeHtml(address)}</div>`,
+    );
+  }
+
+  const refundBlock = isRefund
+    ? `<div class="banner">REFUND · استرداد${
+        originalReceiptNo !== null
+          ? `<div>Original receipt · الإيصال الأصلي: ${escapeHtml(originalReceiptNo)}</div>`
+          : ''
+      }</div>`
+    : '';
+
+  const metaBlocks: string[] = [
+    `<div>Receipt · إيصال: ${escapeHtml(receiptNo)}</div>`,
+  ];
+  if (metaDate !== null) {
+    metaBlocks.push(`<div dir="ltr">${escapeHtml(metaDate)}</div>`);
+  }
+
+  return [
+    '<!DOCTYPE html>',
+    `<html lang="${lang}" dir="${dir}">`,
+    '<head>',
+    '<meta charset="utf-8">',
+    `<title>Receipt ${escapeHtml(receiptNo)}</title>`,
+    '<style>',
+    '@page { size: 80mm auto; margin: 0 }',
+    '* { box-sizing: border-box; }',
+    'html, body { margin: 0; padding: 0; }',
+    "body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans Arabic', sans-serif; font-size: 12px; line-height: 1.4; color: #000; background: #fff; }",
+    '.receipt { width: 80mm; margin: 0 auto; padding: 3mm 4mm 6mm; }',
+    '.shop-name-ar { font-size: 20px; font-weight: 700; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }',
+    '.shop-name-en { font-size: 13px; font-weight: 700; text-align: center; overflow-wrap: anywhere; }',
+    '.shop-contact { font-size: 11px; text-align: center; overflow-wrap: anywhere; }',
+    '.banner { font-size: 14px; font-weight: 700; border: 1px solid #000; padding: 2mm; margin: 3mm 0; text-align: center; overflow-wrap: anywhere; }',
+    '.meta { font-size: 11px; text-align: center; margin: 2mm 0; overflow-wrap: anywhere; }',
+    'hr.sep { border: none; border-top: 1px dashed #000; margin: 3mm 0; }',
+    '.item { margin: 0 0 2.5mm; }',
+    '.item-primary { font-weight: 700; overflow-wrap: anywhere; word-break: break-word; }',
+    '.item-secondary { font-size: 10px; color: #333; overflow-wrap: anywhere; }',
+    '.item-row, .row { display: flex; justify-content: space-between; gap: 3mm; font-variant-numeric: tabular-nums; }',
+    '.sku-qty { overflow-wrap: anywhere; }',
+    '.amount, .value { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }',
+    '.rows { margin: 2mm 0; }',
+    '.row.total { font-size: 16px; font-weight: 700; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 1.5mm 0; margin: 2mm 0; }',
+    '.payment { margin: 2mm 0; overflow-wrap: anywhere; }',
+    '.payment-method { font-weight: 700; text-align: center; }',
+    '.footer { text-align: center; font-size: 11px; margin-top: 4mm; overflow-wrap: anywhere; }',
+    '@media print { body { width: 80mm; } .receipt { margin: 0; } }',
+    '</style>',
+    '</head>',
+    '<body>',
+    '<div class="receipt">',
+    '<header>',
+    ...headerBlocks,
+    '</header>',
+    refundBlock,
+    '<hr class="sep">',
+    `<div class="meta">${metaBlocks.join('\n')}</div>`,
+    '<hr class="sep">',
+    ...itemBlocks,
+    '<hr class="sep">',
+    `<div class="rows">${totalBlocks.join('\n')}</div>`,
+    '<hr class="sep">',
+    `<div class="payment">${paymentBlocks.join('\n')}</div>`,
+    '<hr class="sep">',
+    `<div class="footer" dir="auto">${escapeHtml(footerText)}</div>`,
+    '</div>',
+    '</body>',
+    '</html>',
+  ].join('\n');
+}
+
+/**
+ * Print the receipt through a hidden iframe (`srcdoc` + `print()`), so
+ * printing never depends on a popup window surviving a blocker. The
+ * iframe is removed on `afterprint` or after a 60s fallback timeout.
+ */
+export function printReceipt(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): void {
+  if (typeof document === 'undefined' || !document.body) {
+    return;
+  }
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.setAttribute('title', 'Receipt print');
+  iframe.tabIndex = -1;
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.visibility = 'hidden';
+
+  let cleaned = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cleanup = (): void => {
+    if (cleaned) {
+      return;
+    }
+    cleaned = true;
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    iframe.remove();
+  };
+  const armFallbackTimer = (): void => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    timer = setTimeout(cleanup, 60_000);
+  };
+
+  try {
+    iframe.contentWindow?.addEventListener?.('afterprint', cleanup);
+  } catch {
+    // Some embeddings expose a read-only contentWindow; onload retries.
+  }
+
+  iframe.onload = () => {
+    const win = iframe.contentWindow;
+    try {
+      win?.addEventListener?.('afterprint', cleanup);
+    } catch {
+      // Fall back to the timeout cleanup below.
+    }
+    try {
+      win?.focus();
+    } catch {
+      // Focus is a nicety only; printing must still be attempted.
+    }
+    try {
+      win?.print();
+    } catch {
+      cleanup();
+      return;
+    }
+    armFallbackTimer();
+  };
+
+  document.body.appendChild(iframe);
+  iframe.srcdoc = receiptHtml(dto, opts);
+  armFallbackTimer();
+}

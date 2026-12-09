@@ -29,6 +29,79 @@ const ARABIC_PATTERN = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const PAGE_WIDTH_MM = 80;
 const PAGE_HEIGHT_MM = 220;
 const MARGIN_MM = 6;
+const MAX_TEXT_WIDTH_MM = PAGE_WIDTH_MM - MARGIN_MM * 2;
+const DEFAULT_SHOP_NAME_EN = 'Barhomnz';
+const DEFAULT_SHOP_NAME_AR = 'برهومنز';
+
+/** Additive options for `generateReceiptPdf` (signature stays compatible). */
+export interface GenerateReceiptPdfOptions {
+  /**
+   * Refund variant selector. When provided it wins over `dto.isRefund`;
+   * when omitted the DTO flag decides. For Task 14 (refund receipts).
+   */
+  kind?: 'sale' | 'refund';
+  /** Footer language when `showBothLangs` is false. Default 'en'. */
+  lang?: 'en' | 'ar';
+  /** Full footer override; takes precedence over the bilingual default. */
+  footerText?: string;
+  /** When false, render a single-language footer picked by `lang`. */
+  showBothLangs?: boolean;
+  /** Original sale receipt number, shown on the refund variant when known. */
+  originalReceiptNo?: string;
+}
+
+/** Alias kept for call-site readability. */
+export type ReceiptPdfOptions = GenerateReceiptPdfOptions;
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+function objectRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * Resolve shop-header fields defensively (same rule as `receipt.ts`):
+ * prefer a nested `shop { nameEn, nameAr, phone, addressEn, addressAr }`
+ * snapshot when present, fall back to the flat `ReceiptDto` fields, then
+ * to the settings defaults.
+ */
+function resolveShopForPdf(dto: ReceiptDto): {
+  nameAr: string;
+  nameEn: string;
+  phone: string | null;
+  addresses: string[];
+} {
+  const raw = dto as unknown as Record<string, unknown>;
+  const shop = objectRecord(raw['shop']);
+  const addresses: string[] = [];
+  for (const candidate of [
+    shop['addressAr'],
+    shop['addressEn'],
+    shop['address'],
+    raw['shopAddress'],
+  ]) {
+    const text = nonEmptyString(candidate);
+    if (text !== null && !addresses.includes(text)) {
+      addresses.push(text);
+    }
+  }
+  return {
+    nameAr:
+      nonEmptyString(shop['nameAr']) ??
+      nonEmptyString(raw['shopNameAr']) ??
+      DEFAULT_SHOP_NAME_AR,
+    nameEn:
+      nonEmptyString(shop['nameEn']) ??
+      nonEmptyString(raw['shopNameEn']) ??
+      DEFAULT_SHOP_NAME_EN,
+    phone: nonEmptyString(shop['phone']) ?? nonEmptyString(raw['shopPhone']),
+    addresses,
+  };
+}
 
 function hasArabic(text: string): boolean {
   return ARABIC_PATTERN.test(text);
@@ -164,9 +237,13 @@ interface DrawOptions {
 /**
  * Generate the receipt PDF for one sale snapshot. jsPDF (and the shaping
  * libraries) are lazy-imported so the POS bundle stays lean until a
- * receipt is actually requested.
+ * receipt is actually requested. `opts` is additive: the original
+ * one-argument call keeps working unchanged.
  */
-export async function generateReceiptPdf(dto: ReceiptDto): Promise<Blob> {
+export async function generateReceiptPdf(
+  dto: ReceiptDto,
+  opts: GenerateReceiptPdfOptions = {},
+): Promise<Blob> {
   const [{ jsPDF }, shaper, fontBase64] = await Promise.all([
     import('jspdf'),
     loadShaper(),
@@ -193,24 +270,74 @@ export async function generateReceiptPdf(dto: ReceiptDto): Promise<Blob> {
     }
   };
 
+  const applyFont = (rawText: string, size: number, bold: boolean): boolean => {
+    const arabic = hasArabic(rawText);
+    doc.setFont(arabic ? FONT_FAMILY : 'helvetica', arabic ? 'normal' : bold ? 'bold' : 'normal');
+    doc.setFontSize(size);
+    return arabic;
+  };
+
   const setFontFor = (
     rawText: string,
     size: number,
     bold: boolean,
     preShaped = false,
   ): string => {
-    const arabic = hasArabic(rawText);
-    doc.setFont(arabic ? FONT_FAMILY : 'helvetica', arabic ? 'normal' : bold ? 'bold' : 'normal');
-    doc.setFontSize(size);
+    const arabic = applyFont(rawText, size, bold);
     return arabic && !preShaped ? shaper.shape(rawText) : rawText;
+  };
+
+  /**
+   * Hard-break a single line that still exceeds the printable width
+   * (an unbroken token: a long SKU/name with no spaces). jsPDF's
+   * `splitTextToSize` only breaks at spaces, so a 40+ character token
+   * would otherwise run off the 80mm page and clip. Breaking the shaped
+   * visual string by code point keeps every chunk within the width;
+   * Arabic presentation forms are single code points, so chunks stay
+   * glyph-safe. Widths are measured in the font `setFontFor` just set.
+   */
+  const hardBreakLine = (line: string): string[] => {
+    if (line.length === 0 || doc.getTextWidth(line) <= MAX_TEXT_WIDTH_MM) {
+      return [line];
+    }
+    const chunks: string[] = [];
+    let current = '';
+    for (const char of Array.from(line)) {
+      const candidate = current + char;
+      if (current.length > 0 && doc.getTextWidth(candidate) > MAX_TEXT_WIDTH_MM) {
+        chunks.push(current);
+        current = char;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current.length > 0) {
+      chunks.push(current);
+    }
+    return chunks.length > 0 ? chunks : [line];
+  };
+
+  /** Split shaped text to the printable width, then hard-break long tokens. */
+  const wrapShapedText = (text: string): string[] => {
+    const split = doc.splitTextToSize(text, MAX_TEXT_WIDTH_MM) as string[];
+    const lines = split.flatMap((line) => hardBreakLine(line));
+    return lines.length > 0 ? lines : [text];
   };
 
   const drawLine = (rawText: string, options: DrawOptions = {}): void => {
     const { size = 11, align = 'center', bold = false } = options;
-    ensureSpace(size * 0.6 + 2);
     const text = setFontFor(rawText, size, bold, options.preShaped ?? false);
-    doc.text(text, xFor(align), y, { align });
-    y += size * 0.5 + (options.gapAfter ?? 2);
+    const lines =
+      doc.getTextWidth(text) > MAX_TEXT_WIDTH_MM ? wrapShapedText(text) : [text];
+    for (let index = 0; index < lines.length; index += 1) {
+      ensureSpace(size * 0.6 + 2);
+      // Re-apply the font per line: `ensureSpace` may add a page, and a
+      // wrapped chunk can be a pure-Latin run inside an Arabic string.
+      applyFont(lines[index] ?? '', size, bold);
+      doc.text(lines[index] ?? '', xFor(align), y, { align });
+      const isLast = index === lines.length - 1;
+      y += size * 0.5 + (isLast ? (options.gapAfter ?? 2) : 1);
+    }
   };
 
   const drawDivider = (): void => {
@@ -223,38 +350,126 @@ export async function generateReceiptPdf(dto: ReceiptDto): Promise<Blob> {
 
   /** Label on the left, amount on the right (both Latin runs). */
   const drawAmountRow = (label: string, value: string, bold = false, size = 11): void => {
+    const applyRowFont = (): void => {
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(size);
+    };
     ensureSpace(size * 0.6 + 2);
-    doc.setFont('helvetica', bold ? 'bold' : 'normal');
-    doc.setFontSize(size);
-    doc.text(label, MARGIN_MM, y, { align: 'left' });
+    applyRowFont();
+    const labelWidth = doc.getTextWidth(label);
+    const valueWidth = doc.getTextWidth(value);
+    if (labelWidth + valueWidth + 4 <= MAX_TEXT_WIDTH_MM) {
+      doc.text(label, MARGIN_MM, y, { align: 'left' });
+      doc.text(value, PAGE_WIDTH_MM - MARGIN_MM, y, { align: 'right' });
+      y += size * 0.5 + 2;
+      return;
+    }
+    // Over-wide label (e.g. a very long SKU): wrap the label onto its own
+    // left-aligned lines, then the amount on the next line — never clip.
+    for (const labelLine of wrapShapedText(label)) {
+      ensureSpace(size * 0.6 + 2);
+      applyRowFont();
+      doc.text(labelLine, MARGIN_MM, y, { align: 'left' });
+      y += size * 0.5 + 1;
+    }
+    ensureSpace(size * 0.6 + 2);
+    applyRowFont();
     doc.text(value, PAGE_WIDTH_MM - MARGIN_MM, y, { align: 'right' });
     y += size * 0.5 + 2;
   };
 
   const wrapText = (rawText: string, size: number): string[] => {
     const text = setFontFor(rawText, size, false);
-    const lines = doc.splitTextToSize(text, PAGE_WIDTH_MM - MARGIN_MM * 2) as string[];
-    return lines.length > 0 ? lines : [text];
+    return wrapShapedText(text);
+  };
+
+  const raw = dto as unknown as Record<string, unknown>;
+  const isRefund =
+    opts.kind !== undefined
+      ? opts.kind === 'refund'
+      : dto.isRefund === true || raw['kind'] === 'refund';
+  const originalReceiptNo =
+    nonEmptyString(opts.originalReceiptNo) ??
+    nonEmptyString(raw['originalReceiptNo']) ??
+    nonEmptyString(raw['refundForReceiptNo']);
+  const shop = resolveShopForPdf(dto);
+
+  /**
+   * Keep totals + payment + footer together: if the whole closing block
+   * does not fit in the remaining page space, start it on a fresh page
+   * so the footer is never orphaned alone at the top of page 2 while
+   * the totals sit at the bottom of page 1. (The 220mm page + per-line
+   * guard from Task 4 stays as-is; this only adds the block estimate.)
+   */
+  const ensureTotalsBlockFits = (): void => {
+    let lines = 2; // Subtotal + Total
+    if (dto.discountPaymentMinor > 0) {
+      lines += 1;
+    }
+    if (dto.currency !== 'USD' && dto.rateUnitsPerUsd !== null) {
+      lines += 1; // rate line
+    }
+    if (dto.currency !== 'USD') {
+      lines += 1; // USD subtotal echo
+    }
+    lines += 1; // payment method header
+    if (dto.paymentMethod === 'shamcash') {
+      if (dto.shamcashReceiptNo) {
+        lines += 1;
+      }
+    } else {
+      if (dto.tenderedMinor !== null) {
+        lines += 1;
+      }
+      if (dto.changeMinor !== null) {
+        lines += 1;
+      }
+    }
+    lines += nonEmptyString(opts.footerText) !== null ? 1 : opts.showBothLangs === false ? 1 : 2;
+    const neededMm = lines * 7.5 + 14; // 3 dividers at ~4.5mm each
+    if (y + neededMm <= PAGE_HEIGHT_MM - MARGIN_MM) {
+      return;
+    }
+    if (y <= MARGIN_MM + 4 + 1) {
+      return; // Already at a page top; a fresh page cannot help.
+    }
+    doc.addPage([PAGE_WIDTH_MM, PAGE_HEIGHT_MM]);
+    y = MARGIN_MM + 4;
   };
 
   // Header: shop identity (Arabic name shaped, English name beneath).
-  drawLine(dto.shopNameAr, { size: 18, bold: true, gapAfter: 3 });
-  drawLine(dto.shopNameEn, { size: 10, bold: true, gapAfter: 3 });
-  if (dto.shopPhone) {
-    drawLine(dto.shopPhone, { size: 9 });
+  drawLine(shop.nameAr, { size: 18, bold: true, gapAfter: 3 });
+  drawLine(shop.nameEn, { size: 10, bold: true, gapAfter: 3 });
+  if (shop.phone) {
+    drawLine(shop.phone, { size: 9 });
   }
-  if (dto.shopAddress) {
-    drawLine(dto.shopAddress, { size: 9, gapAfter: 3 });
+  for (let index = 0; index < shop.addresses.length; index += 1) {
+    drawLine(shop.addresses[index] ?? '', {
+      size: 9,
+      gapAfter: index === shop.addresses.length - 1 ? 3 : 1,
+    });
   }
 
-  if (dto.isRefund) {
-    drawLine('مرتجع — REFUND', { size: 13, bold: true, gapAfter: 3 });
+  if (isRefund) {
+    drawLine('استرداد — REFUND', { size: 13, bold: true, gapAfter: 3 });
+    if (originalReceiptNo !== null) {
+      drawLine(`الإيصال الأصلي: ${originalReceiptNo}`, { size: 9, gapAfter: 3 });
+    }
   }
 
   drawDivider();
   drawLine(`Receipt ${dto.receiptNo}`, { size: 10 });
-  const timePart = dto.createdAt.slice(11, 16);
-  drawLine(timePart ? `${dto.businessDate}  ${timePart}` : dto.businessDate, { size: 9, gapAfter: 3 });
+  const createdAtText = typeof dto.createdAt === 'string' ? dto.createdAt : '';
+  const timePart = /^\d{2}:\d{2}$/.test(createdAtText.slice(11, 16))
+    ? createdAtText.slice(11, 16)
+    : '';
+  const businessDateText = typeof dto.businessDate === 'string' ? dto.businessDate : '';
+  const metaDateText = timePart
+    ? `${businessDateText}  ${timePart}`.trim()
+    : businessDateText;
+  if (metaDateText.length > 0) {
+    drawLine(metaDateText, { size: 9, gapAfter: 3 });
+  }
   drawDivider();
 
   // Items: primary name (Arabic when present), English name second, then
@@ -267,7 +482,9 @@ export async function generateReceiptPdf(dto: ReceiptDto): Promise<Blob> {
     }
     if (item.nameAr && item.nameEn && item.nameEn !== item.nameAr) {
       doc.setTextColor(100, 100, 100);
-      drawLine(item.nameEn, { size: 9, align: 'left', gapAfter: 1 });
+      for (const nameLine of wrapText(item.nameEn, 9)) {
+        drawLine(nameLine, { size: 9, align: 'left', gapAfter: 1, preShaped: true });
+      }
       doc.setTextColor(0, 0, 0);
     }
     drawAmountRow(
@@ -279,6 +496,9 @@ export async function generateReceiptPdf(dto: ReceiptDto): Promise<Blob> {
     y += 1;
   }
 
+  // Closing-block keep-together: totals + payment + footer move as one
+  // unit so the footer never lands alone on a fresh page.
+  ensureTotalsBlockFits();
   drawDivider();
 
   // Totals: converted subtotal, ticket discount, amount due, rate/USD echo.
@@ -290,10 +510,12 @@ export async function generateReceiptPdf(dto: ReceiptDto): Promise<Blob> {
     );
   }
   drawAmountRow('Total', `${formatMinorAmount(dto.totalDueMinor, dto.currency)} ${dto.currency}`, true, 13);
-  if (dto.rateUnitsPerUsd !== null) {
+  if (dto.currency !== 'USD' && dto.rateUnitsPerUsd !== null) {
     drawLine(`USD 1 = ${dto.rateUnitsPerUsd} ${dto.currency}`, { size: 9 });
   }
-  drawAmountRow('Subtotal (USD)', `${formatMinorAmount(dto.subtotalUsdCents, 'USD')} USD`, false, 9);
+  if (dto.currency !== 'USD') {
+    drawAmountRow('Subtotal (USD)', `${formatMinorAmount(dto.subtotalUsdCents, 'USD')} USD`, false, 9);
+  }
 
   drawDivider();
 
@@ -314,8 +536,15 @@ export async function generateReceiptPdf(dto: ReceiptDto): Promise<Blob> {
   }
 
   drawDivider();
-  drawLine('شكراً لزيارتكم', { size: 11 });
-  drawLine('Thank you!', { size: 10 });
+  const footerText = nonEmptyString(opts.footerText);
+  if (footerText !== null) {
+    drawLine(footerText, { size: 11 });
+  } else if (opts.showBothLangs === false) {
+    drawLine(opts.lang === 'ar' ? 'شكراً لزيارتكم' : 'Thank you!', { size: 11 });
+  } else {
+    drawLine('شكراً لزيارتكم', { size: 11 });
+    drawLine('Thank you!', { size: 10 });
+  }
 
   return new Blob([doc.output('arraybuffer')], { type: 'application/pdf' });
 }
