@@ -12,10 +12,12 @@ import type {
   AdjustmentReason,
   CurrencyCode,
   ErrorEnvelope,
+  FxRate,
   KpiDto,
   PaymentMethod,
   ProductUnit,
   SaleDto,
+  ShiftDto,
 } from '../../shared/types'
 
 /** Base path for every Pages Function endpoint. */
@@ -497,4 +499,81 @@ export const refundsApi = {
       body: JSON.stringify(input),
     })
   },
+}
+
+/* ------------------------------------------------------------------ */
+/* Rates / shifts / settings (folded from the temp shiftSettings      */
+/* module; strings now live in the settings/shift catalog namespaces) */
+/* ------------------------------------------------------------------ */
+
+/** `GET /api/rates` response (`date` defaults to today in the store tz). */
+export interface RatesResponse {
+  date: string
+  rates: { TL: FxRate | null; SYP: FxRate | null }
+}
+
+/** `GET /api/shifts/current` response. */
+export interface CurrentShiftResponse {
+  open: ShiftDto | null
+}
+
+/** `POST /api/shifts/:id/close` payload. */
+export interface ShiftClosePayload {
+  countedCash: Record<CurrencyCode, number>
+  countedShamCash: Record<CurrencyCode, number>
+  notes?: string
+}
+
+export type SettingsMap = Record<string, string>
+
+/** `GET /api/settings` → every setting row as `key → value`. */
+export function fetchSettings(): Promise<SettingsMap> {
+  return requestJson<SettingsMap>('/settings')
+}
+
+/** `PUT /api/settings` → refreshed map. */
+export function saveSettings(values: SettingsMap): Promise<SettingsMap> {
+  return requestJson<SettingsMap>('/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ values }),
+  })
+}
+
+/** `GET /api/rates` (optionally for a specific `YYYY-MM-DD`). */
+export function fetchRates(date?: string): Promise<RatesResponse> {
+  const query = date ? `?date=${encodeURIComponent(date)}` : ''
+  return requestJson<RatesResponse>(`/rates${query}`)
+}
+
+/** `POST /api/rates` — append-only revision; returns the new `FxRate`. */
+export function saveRate(input: {
+  currency: 'TL' | 'SYP'
+  effectiveDate: string
+  unitsPerUsd: string
+}): Promise<FxRate> {
+  return requestJson<FxRate>('/rates', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+/** `GET /api/shifts/current` → `{ open: ShiftDto | null }`. */
+export function fetchCurrentShift(): Promise<CurrentShiftResponse> {
+  return requestJson<CurrentShiftResponse>('/shifts/current')
+}
+
+/** `POST /api/shifts/open` → `201 ShiftDto`. */
+export function openShift(floats: Record<CurrencyCode, number>): Promise<ShiftDto> {
+  return requestJson<ShiftDto>('/shifts/open', {
+    method: 'POST',
+    body: JSON.stringify({ floats }),
+  })
+}
+
+/** `POST /api/shifts/:id/close` → `200 ShiftDto` with expected/variance. */
+export function closeShift(id: number, payload: ShiftClosePayload): Promise<ShiftDto> {
+  return requestJson<ShiftDto>(`/shifts/${id}/close`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }

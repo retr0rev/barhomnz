@@ -1,29 +1,23 @@
 /**
  * Settings page (Task 9 UI half): daily USD→TL/SYP rates + shop profile.
  *
- * Standalone module: the coordinator imports the default export and routes
- * the Settings view to it. It talks to `GET/POST /api/rates` and
- * `GET/PUT /api/settings` through the local helpers in
- * `src/i18n/shiftSettings.ts` (the shared `src/lib/api.ts` is owned by a
- * parallel workstream this wave and is deliberately not edited here).
- *
- * Strings come from `useShiftSettingsStrings()`; the only shared catalog
- * string reused is the page title (`t.nav.settings`).
+ * It talks to `GET/POST /api/rates` and `GET/PUT /api/settings` through
+ * `src/lib/api.ts`. Strings come from the `settings` catalog namespace
+ * (`t.settings`); the page title reuses `t.nav.settings`.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useI18n } from '../i18n'
 import { Button } from '../components/ui'
 import { isPositiveDecimalString } from '../components/ShiftBar'
 import {
-  ShiftSettingsApiError,
+  ApiRequestError,
   fetchRates,
   fetchSettings,
   saveRate,
   saveSettings,
-  useShiftSettingsStrings,
   type RatesResponse,
-  type ShiftSettingsMessages,
-} from '../i18n/shiftSettings'
+} from '../lib/api'
+import type { Messages } from '../i18n/en'
 
 const RATE_CURRENCIES = ['TL', 'SYP'] as const
 type RateCurrency = (typeof RATE_CURRENCIES)[number]
@@ -40,7 +34,7 @@ const SHOP_FIELDS = [
 ] as const
 type ShopField = (typeof SHOP_FIELDS)[number]
 
-const SHOP_LABEL_KEYS: Record<ShopField, keyof ShiftSettingsMessages> = {
+const SHOP_LABEL_KEYS: Record<ShopField, keyof Messages['settings']> = {
   shop_name_en: 'shopNameEn',
   shop_name_ar: 'shopNameAr',
   shop_phone: 'shopPhone',
@@ -87,7 +81,7 @@ const EMPTY_RATE_FORMS: Record<RateCurrency, RateFormState> = {
 
 export default function SettingsPage() {
   const { t } = useI18n()
-  const strings = useShiftSettingsStrings()
+  const strings = { ...t.settings, ...t.shift }
 
   // ---- Daily rates card -------------------------------------------------
   const [rates, setRates] = useState<RatesResponse | null>(null)
@@ -211,7 +205,7 @@ export default function SettingsPage() {
       setShopSaved(true)
     } catch (error) {
       setShopError(
-        error instanceof ShiftSettingsApiError && error.code === 'INVALID_TIMEZONE'
+        error instanceof ApiRequestError && error.code === 'INVALID_TIMEZONE'
           ? strings.errTimezone
           : strings.errSaveSettings,
       )

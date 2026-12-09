@@ -3,10 +3,8 @@
  *
  * This component is self-contained: it fetches `GET /api/shifts/current` and
  * `GET /api/rates` on mount, re-fetches after opening a shift, and applies
- * the close response directly (closing is immutable), so the coordinator
- * only needs to render `<ShiftBar onShiftChange={…} />` in the top bar. It
- * is intentionally NOT wired into `TopBar.tsx` yet (a parallel workstream
- * owns that file this wave).
+ * the close response directly (closing is immutable). Rendered in the top
+ * bar via `<ShiftBar onShiftChange={…} />`.
  *
  * Refresh contract: the component does not expose an imperative refresh
  * method (no `useOpenShift()` hook). If the surrounding POS flow needs to
@@ -30,22 +28,21 @@ import { useI18n } from '../i18n'
 import { formatMoneyMinor } from '../lib/format'
 import { Button, Icon, IconButton } from './ui'
 import {
-  ShiftSettingsApiError,
+  ApiRequestError,
   closeShift as apiCloseShift,
   fetchCurrentShift,
   fetchRates,
   openShift as apiOpenShift,
-  useShiftSettingsStrings,
   type RatesResponse,
-  type ShiftSettingsMessages,
-} from '../i18n/shiftSettings'
+} from '../lib/api'
+import type { Messages } from '../i18n/en'
 
 const CURRENCIES: readonly CurrencyCode[] = ['USD', 'TL', 'SYP']
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
 
-const FLOAT_LABEL_KEYS: Record<CurrencyCode, keyof ShiftSettingsMessages> = {
+const FLOAT_LABEL_KEYS: Record<CurrencyCode, keyof Messages['shift']> = {
   USD: 'floatUsd',
   TL: 'floatTl',
   SYP: 'floatSyp',
@@ -146,7 +143,7 @@ type DialogMode = 'open' | 'close'
 
 export function ShiftBar({ onShiftChange }: ShiftBarProps) {
   const { t, lang } = useI18n()
-  const strings = useShiftSettingsStrings()
+  const strings = { ...t.settings, ...t.shift }
 
   const [shift, setShift] = useState<ShiftDto | null>(null)
   const [rates, setRates] = useState<RatesResponse | null>(null)
@@ -233,7 +230,7 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
       onShiftChange?.(true)
       await load()
     } catch (error) {
-      if (error instanceof ShiftSettingsApiError && error.code === 'SHIFT_ALREADY_OPEN') {
+      if (error instanceof ApiRequestError && error.code === 'SHIFT_ALREADY_OPEN') {
         setFormError(strings.errAlreadyOpen)
         await load()
       } else {
