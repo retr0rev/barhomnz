@@ -306,7 +306,7 @@ export function refundToReceiptDto(
   const base = shop ? withShopOverride(saleToReceiptDto(sale), shop) : saleToReceiptDto(sale);
   return {
     ...base,
-    receiptNo: text(refund.receiptNo) ?? base.receiptNo,
+    receiptNo: refund.receiptSnapshot?.receiptNo ?? base.receiptNo,
     businessDate: text(refund.businessDate) ?? base.businessDate,
     createdAt: text(refund.createdAt) ?? base.createdAt,
     currency: currencyOf(refund.paymentCurrency, base.currency),

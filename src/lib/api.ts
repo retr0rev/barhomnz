@@ -16,6 +16,7 @@ import type {
   KpiDto,
   PaymentMethod,
   ProductUnit,
+  RefundDto as CanonicalRefundDto,
   SaleDto,
   SaleRequest,
   ShiftDto,
@@ -473,28 +474,10 @@ export const salesApi = {
 
 /**
  * A recorded refund (`POST /api/sales/:id/refunds`, Task 14).
- *
- * Defined locally because `shared/types.ts` has no `RefundDto` yet; every
- * field beyond the identity pair is optional so partial/older payloads
- * still render. Coordinator to move this into `shared/types.ts` once the
- * refunds route freezes its DTO.
+ * Canonical shape lives in `shared/types.ts` (frozen by the refunds
+ * route); re-exported here for client callers.
  */
-export interface RefundDto {
-  id: number
-  saleId: number
-  shiftId?: number
-  paymentMethod?: PaymentMethod
-  paymentCurrency?: CurrencyCode
-  totalDueMinor?: number
-  netUsdCents?: number
-  externalRef?: string | null
-  shamcashSentConfirmed?: boolean
-  actor?: string | null
-  createdAt?: string
-  businessDate?: string
-  /** Only if the route issues one; otherwise the original receipt no. is used. */
-  receiptNo?: string
-}
+export type RefundDto = CanonicalRefundDto
 
 /** `POST /api/sales/:id/refunds` payload (Task 14). */
 export interface RefundCreateInput {
@@ -593,4 +576,226 @@ export function closeShift(id: number, payload: ShiftClosePayload): Promise<Shif
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+/* ------------------------------------------------------------------ */
+/* Reports + CSV export (Task 15)                                     */
+/*                                                                    */
+/* DTOs mirror `functions/api/reports.ts` field-for-field; the page   */
+/* reads them straight, so a rename there is a compile error here.    */
+/* ------------------------------------------------------------------ */
+
+// Appended import keeps the block self-contained (the top import list is
+// shared with every other section of this client).
+import type { ShiftCurrencyTotalDto } from '../../shared/types'
+
+/** C14 stock status: out = 0, low = `0 < on_hand <= reorder`, else in. */
+export type StockStatus = 'in' | 'low' | 'out'
+
+/** One `method × currency` bucket of the daily report. */
+export interface DailyBucket {
+  paymentMethod: PaymentMethod
+  paymentCurrency: CurrencyCode
+  /** Sum of `sales.total_due_minor` (after ticket discount). */
+  grossDueMinor: number
+  discountPaymentMinor: number
+  refundsDueMinor: number
+  netDueMinor: number
+  grossUsdCents: number
+  discountUsdCents: number
+  refundsUsdCents: number
+  netUsdCents: number
+  /** Sale receipts in the bucket (refund-only buckets stay 0). */
+  count: number
+}
+
+/** Canonical USD echo of the daily buckets. */
+export interface DailyTotalsUsd {
+  grossUsdCents: number
+  discountUsdCents: number
+  refundsUsdCents: number
+  netUsdCents: number
+  receiptCount: number
+}
+
+/** `GET /api/reports/daily?date=` */
+export interface DailyReport {
+  date: string
+  receiptCount: number
+  buckets: DailyBucket[]
+  totalsUsd: DailyTotalsUsd
+}
+
+/** One day of the profit report. */
+export interface ProfitDay {
+  date: string
+  netRevenueUsdCents: number
+  costUsdCents: number
+  profitUsdCents: number
+}
+
+/** `GET /api/reports/profit?from=&to=` */
+export interface ProfitReport {
+  from: string
+  to: string
+  netRevenueUsdCents: number
+  costUsdCents: number
+  profitUsdCents: number
+  /** Integer basis points (`profit × 10000 / netRevenue`), 0 when no revenue. */
+  marginBps: number
+  byDay: ProfitDay[]
+}
+
+/** One row of `GET /api/reports/top-sellers?from=&to=&limit=`. */
+export interface TopSellerRow {
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  qtySold: number
+  netUsdCents: number
+  profitUsdCents: number
+}
+
+/** One row of `GET /api/reports/stock`. */
+export interface StockRow {
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  categoryId: number | null
+  binLabel: string | null
+  onHand: number
+  unit: string
+  costUsdCents: number
+  priceUsdCents: number
+  stockValueUsdCents: number
+  status: StockStatus
+}
+
+/** One row of `GET /api/reports/low-stock` (stock row + reorder point). */
+export interface LowStockRow extends StockRow {
+  reorderPoint: number
+}
+
+/** `GET /api/reports/reconciliation?shiftId=` */
+export interface ReconciliationReport {
+  shiftId: number
+  businessDate: string
+  status: 'open' | 'closed'
+  openedAt: string
+  closedAt: string | null
+  currencyTotals: ShiftCurrencyTotalDto[]
+}
+
+/** One row of `GET /api/reports/purchases?from=&to=`. */
+export interface PurchaseReportRow {
+  id: number
+  receivedAt: string
+  supplierId: number
+  supplierName: string
+  invoiceRef: string | null
+  totalCostUsdCents: number
+  actor: string | null
+  lineCount: number
+  totalQty: number
+}
+
+/** Every CSV the backend can flatten (`type` query param). */
+export type ReportExportType =
+  | 'daily'
+  | 'profit'
+  | 'top-sellers'
+  | 'stock'
+  | 'low-stock'
+  | 'reconciliation'
+  | 'purchases'
+
+/** Shared filters; each report reads only the ones it understands. */
+export interface ReportParams {
+  /** Daily only, `YYYY-MM-DD`; empty = today in the store timezone. */
+  date?: string
+  /** Inclusive range, `YYYY-MM-DD`; empty = today. */
+  from?: string
+  to?: string
+  /** Top sellers only; server defaults to 10, clamps to 1..100. */
+  limit?: number
+  /** Reconciliation only; empty = most recently closed shift. */
+  shiftId?: number
+}
+
+/** Append only the params that are set, so server defaults still apply. */
+function reportQuery(type: ReportExportType, params: ReportParams): string {
+  const search = new URLSearchParams({ type })
+  if (params.date) search.set('date', params.date)
+  if (params.from) search.set('from', params.from)
+  if (params.to) search.set('to', params.to)
+  if (params.limit !== undefined) search.set('limit', String(params.limit))
+  if (params.shiftId !== undefined) search.set('shiftId', String(params.shiftId))
+  return search.toString()
+}
+
+export const reportsApi = {
+  /** GET `/api/reports/daily?date=` (server defaults to today). */
+  async daily(date?: string): Promise<DailyReport> {
+    const query = date ? `?date=${encodeURIComponent(date)}` : ''
+    return requestJson<DailyReport>(`/reports/daily${query}`)
+  },
+
+  /** GET `/api/reports/profit?from=&to=` (empty = today..today). */
+  async profit(from?: string, to?: string): Promise<ProfitReport> {
+    const search = new URLSearchParams()
+    if (from) search.set('from', from)
+    if (to) search.set('to', to)
+    const query = search.toString()
+    return requestJson<ProfitReport>(`/reports/profit${query ? `?${query}` : ''}`)
+  },
+
+  /** GET `/api/reports/top-sellers?from=&to=&limit=` (server default limit 10). */
+  async topSellers(from?: string, to?: string, limit?: number): Promise<TopSellerRow[]> {
+    const search = new URLSearchParams()
+    if (from) search.set('from', from)
+    if (to) search.set('to', to)
+    if (limit !== undefined) search.set('limit', String(limit))
+    const query = search.toString()
+    return requestJson<TopSellerRow[]>(`/reports/top-sellers${query ? `?${query}` : ''}`)
+  },
+
+  /** GET `/api/reports/stock` — active products, ordered by SKU. */
+  async stock(): Promise<StockRow[]> {
+    return requestJson<StockRow[]>('/reports/stock')
+  },
+
+  /** GET `/api/reports/low-stock` — C14 low + out, out-of-stock first. */
+  async lowStock(): Promise<LowStockRow[]> {
+    return requestJson<LowStockRow[]>('/reports/low-stock')
+  },
+
+  /**
+   * GET `/api/reports/reconciliation?shiftId=` — a closed shift's frozen
+   * snapshot, or live expected buckets for an open shift. Omit `shiftId`
+   * for the most recently closed shift (`404 NO_SHIFT` when none).
+   */
+  async reconciliation(shiftId?: number): Promise<ReconciliationReport> {
+    const query = shiftId !== undefined ? `?shiftId=${shiftId}` : ''
+    return requestJson<ReconciliationReport>(`/reports/reconciliation${query}`)
+  },
+
+  /** GET `/api/reports/purchases?from=&to=` — newest first. */
+  async purchases(from?: string, to?: string): Promise<PurchaseReportRow[]> {
+    const search = new URLSearchParams()
+    if (from) search.set('from', from)
+    if (to) search.set('to', to)
+    const query = search.toString()
+    return requestJson<PurchaseReportRow[]>(`/reports/purchases${query ? `?${query}` : ''}`)
+  },
+
+  /**
+   * Same-origin CSV download URL (`GET /api/reports/export.csv`) for the
+   * same rows the screen shows. Use directly as an `<a href download>`:
+   * the Access cookie rides along in production, set by the server.
+   */
+  exportCsvUrl(type: ReportExportType, params: ReportParams = {}): string {
+    return `${API_BASE}/reports/export.csv?${reportQuery(type, params)}`
+  },
 }

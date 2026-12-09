@@ -280,6 +280,61 @@ export interface KpiDto {
   stockValueUsdCents: number;
 }
 
+/** Immutable refund receipt snapshot stored in `refunds.receipt_snapshot`. */
+export interface RefundReceiptSnapshot {
+  kind: 'refund';
+  isRefund: true;
+  originalReceiptNo: string;
+  receiptNo: string;
+  businessDate: string;
+  createdAt: string;
+  currency: CurrencyCode;
+  paymentMethod: PaymentMethod;
+  shopNameEn: string;
+  shopNameAr: string;
+  shopPhone: string | null;
+  shopAddress: string | null;
+  shop: ShopSnapshot;
+  items: ReceiptItemDto[];
+  subtotalUsdCents: number;
+  convertedSubtotalMinor: number;
+  discountPaymentMinor: number;
+  totalDueMinor: number;
+  rateUnitsPerUsd: string | null;
+  tenderedMinor: null;
+  changeMinor: null;
+  shamcashReceiptNo: string | null;
+  externalRef: string | null;
+}
+
+/**
+ * Full refund as returned by the API (Task 14 route, canonical).
+ * `businessDate` is the refund's own business date in the store timezone —
+ * frozen in the snapshot (no dedicated SQL column).
+ */
+export interface RefundDto {
+  id: number;
+  saleId: number;
+  shiftId: number;
+  businessDate: string;
+  createdAt: string;
+  subtotalUsdCents: number;
+  discountUsdCents: number;
+  netUsdCents: number;
+  paymentMethod: PaymentMethod;
+  paymentCurrency: CurrencyCode;
+  rateId: number | null;
+  rateUnitsPerUsd: string | null;
+  convertedSubtotalMinor: number;
+  discountPaymentMinor: number;
+  totalDueMinor: number;
+  externalRef: string | null;
+  shamcashSentConfirmed: boolean;
+  actor: string | null;
+  clientRequestId: string;
+  receiptSnapshot: RefundReceiptSnapshot | null;
+}
+
 /** Error envelope returned by every API failure (Task 3 helpers). */
 export interface ErrorEnvelope {
   error: {
