@@ -10,7 +10,7 @@
  * effect is keyed by `tab` + the applied `filters` snapshot). Stock and
  * low-stock take no params and therefore only refetch on tab switch.
  *
- * All UI text comes from the local `reports` dictionary (`useReportsStrings`)
+ * All UI text comes from the shared `reports` catalog namespace (`t.reports`)
  * plus shared catalog keys; money is display-only formatting.
  */
 import { useEffect, useState } from 'react'
@@ -32,7 +32,8 @@ import {
 import { formatMoneyMinor, formatUsdCents } from '../lib/format'
 import { useI18n } from '../i18n'
 import type { Lang, Messages } from '../i18n/en'
-import { useReportsStrings, type ReportsStrings } from '../i18n/reports'
+
+type ReportsStrings = Messages['reports']
 import { Badge, Button, type BadgeTone } from '../components/ui'
 
 const INPUT_CLASS =
@@ -173,7 +174,7 @@ function LoadingBlock({ label }: LoadingBlockProps) {
 
 export default function ReportsPage() {
   const { t, lang } = useI18n()
-  const s = useReportsStrings()
+  const s = t.reports
 
   const [tab, setTab] = useState<Tab>('daily')
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)

@@ -1,7 +1,7 @@
 /**
  * App shell: view-state routing (no router library), collapsible sidebar and
- * top bar. Reports remains a placeholder until Task 15; Settings is reachable
- * from the sidebar footer.
+ * top bar. All views are wired; Settings is reachable from the sidebar
+ * footer.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Sidebar, type View } from './components/Sidebar'
@@ -12,6 +12,7 @@ import { Inventory } from './pages/Inventory'
 import { Pos } from './pages/Pos'
 import { Purchases } from './pages/Purchases'
 import SettingsPage from './pages/Settings'
+import ReportsPage from './pages/Reports'
 import { Suppliers } from './pages/Suppliers'
 
 function PlaceholderPage({ title }: { title: string }) {
@@ -103,6 +104,8 @@ export default function App() {
             <Suppliers />
           ) : view === 'settings' ? (
             <SettingsPage />
+          ) : view === 'reports' ? (
+            <ReportsPage />
           ) : (
             <PlaceholderPage title={t.nav[view]} />
           )}
