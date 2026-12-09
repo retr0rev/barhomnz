@@ -8,6 +8,8 @@ import { Sidebar, type View } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { useI18n } from './i18n'
 import { Pos } from './pages/Pos'
+import { Purchases } from './pages/Purchases'
+import { Suppliers } from './pages/Suppliers'
 
 function PlaceholderPage({ title }: { title: string }) {
   const { t } = useI18n()
@@ -31,7 +33,15 @@ export default function App() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar query={query} onQueryChange={setQuery} />
         <main className="min-h-0 flex-1 overflow-y-auto">
-          {view === 'pos' ? <Pos query={query} /> : <PlaceholderPage title={t.nav[view]} />}
+          {view === 'pos' ? (
+            <Pos query={query} />
+          ) : view === 'purchases' ? (
+            <Purchases />
+          ) : view === 'suppliers' ? (
+            <Suppliers />
+          ) : (
+            <PlaceholderPage title={t.nav[view]} />
+          )}
         </main>
       </div>
     </div>

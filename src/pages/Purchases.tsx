@@ -1,0 +1,515 @@
+/**
+ * Purchases page (Task 8): product-first receiving form + recent history.
+ *
+ * Product-first copy: products are created in Inventory before they can be
+ * received here, so an empty `productsApi.list()` (the Task 5 stub until the
+ * Task 6 UI wave lands) shows a "create products first" empty state instead
+ * of a broken form.
+ *
+ * One `newClientRequestId()` is generated per form intent. It is shown
+ * beside the form, kept unchanged on submit failure (retry with the same
+ * key is idempotent server-side) and regenerated only after a successful
+ * post or an explicit reset.
+ */
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  ApiRequestError,
+  newClientRequestId,
+  productsApi,
+  purchasesApi,
+  suppliersApi,
+  type ProductSummary,
+  type PurchaseDto,
+  type SupplierDto,
+} from '../lib/api'
+import { formatUsdCents } from '../lib/format'
+import { useI18n } from '../i18n'
+import type { Lang } from '../i18n/en'
+import { Badge, Button, Icon, IconButton } from '../components/ui'
+
+const INPUT_CLASS =
+  'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
+
+const DATE_LOCALES: Record<Lang, string> = {
+  en: 'en-US',
+  ar: 'ar-SY-u-nu-latn',
+}
+
+interface LineDraft {
+  key: number
+  productId: string
+  qty: string
+  unitCost: string
+}
+
+let lineKeySeed = 0
+
+function blankLine(): LineDraft {
+  lineKeySeed += 1
+  return { key: lineKeySeed, productId: '', qty: '1', unitCost: '' }
+}
+
+/** Product/purchase-line name with cross-language fallback (spec §5). */
+function displayName(
+  named: { nameEn: string | null; nameAr: string | null },
+  lang: Lang,
+  fallback: string,
+): string {
+  const primary = lang === 'ar' ? named.nameAr : named.nameEn
+  const secondary = lang === 'ar' ? named.nameEn : named.nameAr
+  return primary || secondary || fallback
+}
+
+function formatTimestamp(value: string, lang: Lang): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat(DATE_LOCALES[lang], {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date)
+}
+
+/**
+ * Parse a USD input into integer cents with string math — no float money.
+ * Returns null for empty or invalid input (max 2 decimals).
+ */
+function parseUsdToCents(raw: string): number | null {
+  const value = raw.trim()
+  if (!value) return null
+  if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return null
+  const [whole, fraction = ''] = value.split('.')
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
+  return Number.isSafeInteger(cents) ? cents : null
+}
+
+function parseQty(raw: string): number | null {
+  const value = raw.trim()
+  if (!/^\d+$/.test(value)) return null
+  const qty = Number(value)
+  return Number.isSafeInteger(qty) && qty > 0 ? qty : null
+}
+
+export function Purchases() {
+  const { t, lang } = useI18n()
+
+  const [suppliers, setSuppliers] = useState<SupplierDto[]>([])
+  const [products, setProducts] = useState<ProductSummary[]>([])
+  const [loadingData, setLoadingData] = useState(true)
+  const [dataError, setDataError] = useState<string | null>(null)
+
+  const [supplierId, setSupplierId] = useState('')
+  const [invoiceRef, setInvoiceRef] = useState('')
+  const [note, setNote] = useState('')
+  const [lines, setLines] = useState<LineDraft[]>(() => [blankLine()])
+  const [clientRequestId, setClientRequestId] = useState(() => newClientRequestId())
+  const [submitting, setSubmitting] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
+
+  const [history, setHistory] = useState<PurchaseDto[]>([])
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyError, setHistoryError] = useState<string | null>(null)
+
+  const loadData = useCallback(async () => {
+    setLoadingData(true)
+    setDataError(null)
+    try {
+      const [nextSuppliers, nextProducts] = await Promise.all([
+        suppliersApi.list(),
+        productsApi.list(),
+      ])
+      setSuppliers(nextSuppliers)
+      setProducts(nextProducts)
+    } catch {
+      setDataError(t.purchases.errLoad)
+    } finally {
+      setLoadingData(false)
+    }
+  }, [t])
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true)
+    setHistoryError(null)
+    try {
+      setHistory(await purchasesApi.list())
+    } catch {
+      setHistoryError(t.purchases.errLoad)
+    } finally {
+      setHistoryLoading(false)
+    }
+  }, [t])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  useEffect(() => {
+    void loadHistory()
+  }, [loadHistory])
+
+  const parsedLines = useMemo(
+    () =>
+      lines.map((line) => {
+        const qty = parseQty(line.qty)
+        const cost = parseUsdToCents(line.unitCost)
+        const lineTotal = qty !== null && cost !== null ? qty * cost : null
+        return { line, qty, cost, lineTotal }
+      }),
+    [lines],
+  )
+
+  const totalUsdCents = parsedLines.reduce((sum, entry) => sum + (entry.lineTotal ?? 0), 0)
+
+  function updateLine(key: number, patch: Partial<LineDraft>) {
+    setLines((previous) =>
+      previous.map((line) => (line.key === key ? { ...line, ...patch } : line)),
+    )
+  }
+
+  function addLine() {
+    setLines((previous) => [...previous, blankLine()])
+  }
+
+  function removeLine(key: number) {
+    setLines((previous) => previous.filter((line) => line.key !== key))
+  }
+
+  function resetForm() {
+    setSupplierId('')
+    setInvoiceRef('')
+    setNote('')
+    setLines([blankLine()])
+    setClientRequestId(newClientRequestId())
+    setFormError(null)
+    setSuccessMessage(null)
+  }
+
+  function validate(): string | null {
+    if (!supplierId) return t.purchases.errSupplier
+    if (lines.length === 0) return t.purchases.emptyLines
+    for (const entry of parsedLines) {
+      if (!entry.line.productId) return t.purchases.errProduct
+      if (entry.qty === null) return t.purchases.errQty
+      if (entry.cost === null) return t.purchases.errCost
+    }
+    return null
+  }
+
+  function submitError(err: unknown): string {
+    if (err instanceof ApiRequestError) {
+      if (err.code === 'PRODUCT_NOT_FOUND') return t.purchases.errProductMissing
+      if (err.code === 'SUPPLIER_NOT_FOUND') return t.purchases.errSupplierMissing
+    }
+    return t.purchases.errSubmit
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const invalid = validate()
+    if (invalid) {
+      setSuccessMessage(null)
+      setFormError(invalid)
+      return
+    }
+
+    setSubmitting(true)
+    setFormError(null)
+    setSuccessMessage(null)
+    try {
+      await purchasesApi.create({
+        clientRequestId,
+        supplierId: Number(supplierId),
+        invoiceRef: invoiceRef.trim() || null,
+        note: note.trim() || null,
+        lines: parsedLines.map((entry) => ({
+          productId: Number(entry.line.productId),
+          qty: entry.qty as number,
+          unitCostUsdCents: entry.cost as number,
+        })),
+      })
+      resetForm()
+      setSuccessMessage(t.purchases.posted)
+      await loadHistory()
+    } catch (err) {
+      // Keep the same clientRequestId so a retry is idempotent.
+      setFormError(submitError(err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const noProducts = !loadingData && products.length === 0
+  const noSuppliers = !loadingData && suppliers.length === 0
+
+  return (
+    <div className="space-y-4 p-4 lg:p-6">
+      <header>
+        <h1 className="text-lg font-semibold text-ink">{t.purchases.title}</h1>
+        <p className="mt-0.5 text-sm text-slate-500">{t.purchases.subtitle}</p>
+      </header>
+
+      {dataError ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+        >
+          {dataError}
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
+        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-ink">{t.purchases.formTitle}</h2>
+            <Badge tone="neutral">
+              {t.purchases.retryKey}:{' '}
+              <code className="max-w-[10rem] truncate font-mono text-[11px]">
+                {clientRequestId}
+              </code>
+            </Badge>
+          </div>
+
+          {noProducts ? (
+            <div className="rounded-lg border border-dashed border-border px-6 py-12 text-center">
+              <p className="text-sm font-medium text-slate-600">{t.purchases.noProducts}</p>
+              <p className="mt-1 text-xs text-slate-400">{t.purchases.noProductsHint}</p>
+            </div>
+          ) : (
+            <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="purchase-supplier" className="text-xs font-medium text-slate-600">
+                    {t.purchases.supplier}
+                  </label>
+                  <select
+                    id="purchase-supplier"
+                    required
+                    value={supplierId}
+                    onChange={(event) => setSupplierId(event.target.value)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="">{t.purchases.supplierPlaceholder}</option>
+                    {suppliers.map((supplier) => (
+                      <option key={supplier.id} value={supplier.id}>
+                        {supplier.name}
+                      </option>
+                    ))}
+                  </select>
+                  {noSuppliers ? (
+                    <p className="text-xs text-amber-700">{t.purchases.noSuppliersHint}</p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="purchase-invoice" className="text-xs font-medium text-slate-600">
+                    {t.purchases.invoiceRef}
+                  </label>
+                  <input
+                    id="purchase-invoice"
+                    maxLength={100}
+                    value={invoiceRef}
+                    onChange={(event) => setInvoiceRef(event.target.value)}
+                    placeholder={t.purchases.invoiceRefPlaceholder}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="purchase-note" className="text-xs font-medium text-slate-600">
+                  {t.purchases.note}
+                </label>
+                <input
+                  id="purchase-note"
+                  maxLength={1000}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder={t.purchases.notePlaceholder}
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    {t.purchases.lines}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    className="px-2.5 py-1 text-xs"
+                    onClick={addLine}
+                    disabled={submitting}
+                  >
+                    <Icon name="plus" className="h-3.5 w-3.5" />
+                    {t.purchases.addLine}
+                  </Button>
+                </div>
+
+                {lines.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-slate-500">
+                    {t.purchases.emptyLines}
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {parsedLines.map(({ line, lineTotal }) => (
+                      <li
+                        key={line.key}
+                        className="grid grid-cols-2 gap-2 rounded-lg border border-border p-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_8rem_auto]"
+                      >
+                        <div className="col-span-2 sm:col-span-1">
+                          <label htmlFor={`purchase-product-${line.key}`} className="sr-only">
+                            {t.purchases.product}
+                          </label>
+                          <select
+                            id={`purchase-product-${line.key}`}
+                            value={line.productId}
+                            onChange={(event) =>
+                              updateLine(line.key, { productId: event.target.value })
+                            }
+                            className={INPUT_CLASS}
+                          >
+                            <option value="">{t.purchases.productPlaceholder}</option>
+                            {products.map((product) => (
+                              <option key={product.id} value={product.id}>
+                                {displayName(product, lang, product.sku)} · {product.sku}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label htmlFor={`purchase-qty-${line.key}`} className="sr-only">
+                            {t.purchases.qty}
+                          </label>
+                          <input
+                            id={`purchase-qty-${line.key}`}
+                            inputMode="numeric"
+                            value={line.qty}
+                            onChange={(event) => updateLine(line.key, { qty: event.target.value })}
+                            placeholder={t.purchases.qty}
+                            className={INPUT_CLASS}
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor={`purchase-cost-${line.key}`} className="sr-only">
+                            {t.purchases.unitCost}
+                          </label>
+                          <input
+                            id={`purchase-cost-${line.key}`}
+                            inputMode="decimal"
+                            value={line.unitCost}
+                            onChange={(event) =>
+                              updateLine(line.key, { unitCost: event.target.value })
+                            }
+                            placeholder={t.purchases.unitCost}
+                            className={INPUT_CLASS}
+                          />
+                        </div>
+
+                        <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-1 sm:justify-end">
+                          <span
+                            className="whitespace-nowrap text-sm tabular-nums text-slate-600"
+                            title={t.purchases.lineTotal}
+                          >
+                            {lineTotal === null ? '—' : formatUsdCents(lineTotal, lang)}
+                          </span>
+                          <IconButton
+                            aria-label={t.purchases.removeLine}
+                            onClick={() => removeLine(line.key)}
+                            disabled={submitting}
+                          >
+                            <Icon name="trash" className="h-4 w-4" />
+                          </IconButton>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold text-ink">
+                <span>{t.purchases.total}</span>
+                <span className="tabular-nums">{formatUsdCents(totalUsdCents, lang)}</span>
+              </div>
+
+              {formError ? (
+                <p role="alert" className="text-sm text-rose-600">
+                  {formError}
+                </p>
+              ) : null}
+              {successMessage ? (
+                <p role="status" className="text-sm text-emerald-700">
+                  {successMessage}
+                </p>
+              ) : null}
+
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="secondary" onClick={resetForm} disabled={submitting}>
+                  {t.purchases.reset}
+                </Button>
+                <Button type="submit" disabled={submitting || noProducts}>
+                  {submitting ? t.purchases.submitting : t.purchases.submit}
+                </Button>
+              </div>
+            </form>
+          )}
+        </section>
+
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
+          <h2 className="text-sm font-semibold text-ink">{t.purchases.history}</h2>
+
+          {historyError ? (
+            <p role="alert" className="text-sm text-rose-600">
+              {historyError}
+            </p>
+          ) : null}
+
+          {historyLoading ? (
+            <div className="space-y-2">
+              {Array.from({ length: 3 }, (_, index) => (
+                <div key={index} className="h-16 animate-pulse rounded-lg bg-slate-100" />
+              ))}
+            </div>
+          ) : history.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-slate-500">
+              {t.purchases.historyEmpty}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {history.map((purchase) => (
+                <li key={purchase.id} className="space-y-1 py-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 truncate text-sm font-medium text-ink">
+                      {purchase.supplierName}
+                    </p>
+                    <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
+                      {formatUsdCents(purchase.totalCostUsdCents, lang)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                    <span className="tabular-nums">
+                      {formatTimestamp(purchase.receivedAt, lang)}
+                    </span>
+                    {purchase.invoiceRef ? (
+                      <Badge tone="neutral">
+                        {t.purchases.invoice} {purchase.invoiceRef}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    {purchase.lines
+                      .map(
+                        (line) => `${displayName(line, lang, line.sku)} × ${line.qty}`,
+                      )
+                      .join(' · ')}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}
