@@ -119,6 +119,19 @@ export interface SaleLineDto {
 }
 
 /**
+ * Shop header frozen into the receipt snapshot at sale time (settings keys
+ * verbatim, snake_case as stored). Receipts render from this snapshot so
+ * later settings edits never rewrite old receipts.
+ */
+export interface ShopSnapshot {
+  shop_name_en: string;
+  shop_name_ar: string;
+  shop_phone: string | null;
+  shop_address_en: string | null;
+  shop_address_ar: string | null;
+}
+
+/**
  * A completed sale as returned by the API (receipt snapshot).
  *
  * `netUsdCents` is the canonical USD total derived back from
@@ -156,6 +169,8 @@ export interface SaleDto {
   shamcashReceiptNo: string | null;
   duplicateAcknowledged: boolean;
   warnings?: string[];
+  /** Shop header frozen into the receipt snapshot at sale time (Task 11). */
+  shop?: ShopSnapshot;
   lines: SaleLineDto[];
 }
 
@@ -200,6 +215,14 @@ export interface ReceiptDto {
   changeMinor: number | null;
   shamcashReceiptNo: string | null;
   isRefund?: boolean;
+  /** Frozen shop header (preferred over the flat fields when present). */
+  shop?: ShopSnapshot;
+  shopAddressEn?: string | null;
+  shopAddressAr?: string | null;
+  /** Canonical USD net (derived at the sale rate); USD echo on receipts. */
+  netUsdCents?: number;
+  /** Set on refund receipts: receipt number of the original sale. */
+  originalReceiptNo?: string | null;
 }
 
 /** Per-currency drawer/ShamCash buckets of a shift (spec §6/§8.2). */
