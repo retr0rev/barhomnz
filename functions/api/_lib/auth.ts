@@ -1,26 +1,34 @@
 /**
  * Owner authentication for Pages Functions (Task 3, spec §9).
  *
- * Two modes, selected by `env.ENVIRONMENT`:
+ * Production is the default: anything that is not an explicit local
+ * development request goes through Cloudflare Access.
  *
- * - **Local** (`ENVIRONMENT !== 'production'`): a fixed local identity,
- *   no header required. Email is `env.LOCAL_OWNER_EMAIL` (trimmed) or
- *   `'owner@local'` when unset/blank.
- * - **Production** (`ENVIRONMENT === 'production'`): fail-closed
- *   Cloudflare Access validation. Requires the
- *   `Cf-Access-Jwt-Assertion` header, verifies its RS256 signature
- *   against the Access JWKS (`https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`,
- *   matched by `kid`), checks `exp`, requires the `email` claim to equal
- *   `env.OWNER_EMAIL` exactly, and — when `env.ACCESS_AUD` is set —
- *   requires the `aud` claim to match it.
+ * - **Local** (opt-in): a fixed local identity, no header required.
+ *   Available only when `ENVIRONMENT !== 'production'` AND one of:
+ *   `ENVIRONMENT === 'development'`, `ENVIRONMENT === 'local'`, or the
+ *   request hostname is `localhost` / `127.0.0.1` / `::1`. Email is
+ *   `env.LOCAL_OWNER_EMAIL` (trimmed) or `'owner@local'` when unset/blank.
+ *   A public hostname with `ENVIRONMENT` unset is NOT local (fail-closed:
+ *   it takes the Access path).
+ * - **Production / everything else** (`ENVIRONMENT === 'production'`, or
+ *   any non-local request): fail-closed Cloudflare Access validation.
+ *   Requires `OWNER_EMAIL`, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` config
+ *   and the `Cf-Access-Jwt-Assertion` header, verifies its RS256
+ *   signature against the Access JWKS
+ *   (`https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`, matched by
+ *   `kid`), checks `exp`, requires the `email` claim to equal
+ *   `env.OWNER_EMAIL` exactly, and ALWAYS requires the `aud` claim to
+ *   match `env.ACCESS_AUD`. `ENVIRONMENT === 'production'` never uses
+ *   the local identity — even on localhost.
  *
  * Failure contract (middleware turns these into the error envelope):
  *
  * - `401 UNAUTHORIZED` — missing/unparseable header, malformed token,
  *   unknown `kid`, bad signature, expired/missing `exp`, missing
- *   `email` claim, missing `OWNER_EMAIL`/`ACCESS_TEAM_DOMAIN` config,
- *   or a JWKS fetch/parse failure. Any unexpected verification error
- *   also fails closed as 401.
+ *   `email` claim, missing `OWNER_EMAIL`/`ACCESS_TEAM_DOMAIN`/
+ *   `ACCESS_AUD` config, or a JWKS fetch/parse failure. Any unexpected
+ *   verification error also fails closed as 401.
  * - `403 FORBIDDEN` — the token is authentic and unexpired, but its
  *   `email` does not equal `OWNER_EMAIL`, or its `aud` does not match
  *   `ACCESS_AUD`. (Authenticated, but not the owner / not for this app.)
@@ -78,6 +86,22 @@ export interface VerifyAccessJwtOptions {
 
 const ACCESS_JWT_HEADER = 'Cf-Access-Jwt-Assertion';
 const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/** Loopback hostnames that may use the fixed local identity. */
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1']);
+
+/**
+ * True when the request URL's hostname is loopback. Malformed URLs are
+ * treated as non-local so the caller falls back to the Access path.
+ */
+function isLocalRequest(request: Request): boolean {
+  try {
+    const hostname = new URL(request.url).hostname.replace(/^\[|\]$/g, '');
+    return LOCAL_HOSTNAMES.has(hostname);
+  } catch {
+    return false;
+  }
+}
 
 const jwksCache = new Map<string, { expiresAt: number; jwks: AccessJwks }>();
 
@@ -260,19 +284,30 @@ async function fetchAccessJwks(teamDomain: string): Promise<AccessJwks> {
 }
 
 /**
- * Resolve the actor for a request. Local mode always succeeds; production
- * mode throws `ApiError` (401/403) fail-closed — see module doc.
+ * Resolve the actor for a request. Local mode is opt-in (development /
+ * local env or a loopback hostname) and always succeeds; everything else
+ * — production is the default — throws `ApiError` (401/403) fail-closed.
+ * See the module doc for the decision table.
  */
 export async function getActor(context: AuthContext): Promise<Actor> {
   const { env } = context;
 
-  if (env.ENVIRONMENT !== 'production') {
-    return {
-      email: env.LOCAL_OWNER_EMAIL?.trim() || 'owner@local',
-      source: 'local',
-    };
+  const environment = env.ENVIRONMENT?.trim();
+  if (environment !== 'production') {
+    if (
+      environment === 'development' ||
+      environment === 'local' ||
+      isLocalRequest(context.request)
+    ) {
+      return {
+        email: env.LOCAL_OWNER_EMAIL?.trim() || 'owner@local',
+        source: 'local',
+      };
+    }
   }
 
+  // Access path: production, or a non-production deployment reached on a
+  // non-local hostname (unset/unknown ENVIRONMENT ⇒ fail closed).
   const ownerEmail = env.OWNER_EMAIL;
   if (!ownerEmail) {
     throw unauthorized('Server authentication is not configured');
@@ -285,13 +320,19 @@ export async function getActor(context: AuthContext): Promise<Actor> {
     throw unauthorized('Server authentication is not configured');
   }
 
+  // ACCESS_AUD is required: without it any Access JWT for the team would
+  // be accepted, so a missing value fails closed before any network call.
+  const audience = env.ACCESS_AUD?.trim();
+  if (!audience) {
+    throw unauthorized('Server authentication is not configured');
+  }
+
   const token = context.request.headers.get(ACCESS_JWT_HEADER);
   if (!token) {
     throw unauthorized();
   }
 
   const jwks = await fetchAccessJwks(teamDomain);
-  const audience = env.ACCESS_AUD?.trim() || undefined;
   const { email } = await verifyAccessJwt(token, { jwks, ownerEmail, audience });
   return { email, source: 'access' };
 }

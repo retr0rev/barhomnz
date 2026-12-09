@@ -5,10 +5,14 @@
  * is authoritative — a `422 INSUFFICIENT_STOCK` response shows the
  * server's message verbatim. On success the parent refreshes the
  * product list and KPIs.
+ *
+ * Idempotency: one `clientRequestId` per drawer intent. Retrying after an
+ * error reuses the same key (the server replays instead of double-moving
+ * stock); a successful submit or a reopen generates a fresh key.
  */
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { AdjustmentReason } from '../../shared/types'
-import { ApiRequestError, productsApi, type ProductSummary } from '../lib/api'
+import { ApiRequestError, newClientRequestId, productsApi, type ProductSummary } from '../lib/api'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
 import { Button, Icon, IconButton, useEscapeKey } from './ui'
@@ -55,6 +59,8 @@ export function AdjustDrawer({ product, onClose, onAdjusted }: AdjustDrawerProps
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  // One idempotency key per drawer intent; regenerated on open/success.
+  const clientRequestIdRef = useRef<string | null>(null)
 
   // Reset the form whenever a different product is opened in the drawer.
   useEffect(() => {
@@ -64,6 +70,7 @@ export function AdjustDrawer({ product, onClose, onAdjusted }: AdjustDrawerProps
       setNote('')
       setError(null)
       setSubmitting(false)
+      clientRequestIdRef.current = newClientRequestId()
     }
   }, [product?.id])
 
@@ -96,13 +103,19 @@ export function AdjustDrawer({ product, onClose, onAdjusted }: AdjustDrawerProps
     setSubmitting(true)
     setError(null)
     try {
+      const clientRequestId = clientRequestIdRef.current ?? newClientRequestId()
+      clientRequestIdRef.current = clientRequestId
       const updated = await productsApi.adjust(targetProduct.id, {
+        clientRequestId,
         delta: deltaValue,
         reason,
         note: note.trim() || null,
       })
+      // Successful close/reopen must use a fresh key.
+      clientRequestIdRef.current = null
       onAdjusted(updated)
     } catch (err) {
+      // Retry after an error reuses `clientRequestIdRef` (idempotent).
       // Show the server message for a 422 (INSUFFICIENT_STOCK) verbatim;
       // fall back to a localized generic message otherwise.
       if (err instanceof ApiRequestError && err.status === 422) {

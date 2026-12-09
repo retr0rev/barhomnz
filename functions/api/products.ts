@@ -23,12 +23,15 @@
  *   Task 7 adjustment endpoint.
  * - `POST /api/products/:id/adjust` — Task 7 stock adjustment,
  *   validated by the shared `adjustmentCreate` schema
- *   (`{ delta ≠ 0 int, reason, note? }`). Unknown product → 404;
- *   a resulting `on_hand < 0` → `422 INSUFFICIENT_STOCK` with no
- *   writes. Otherwise one `db.batch()`: guarded `on_hand += delta`
- *   (the `>= 0` CHECK stays as backstop) + an `adjustment`
- *   `inventory_movements` row (actor = `ctx.data.actor.email`,
- *   reference = the product). Returns the updated product DTO.
+ *   (`{ clientRequestId, delta ≠ 0 int, reason, note? }`). Unknown
+ *   product → 404; a resulting `on_hand < 0` → `422 INSUFFICIENT_STOCK`
+ *   with no writes. Otherwise one `db.batch()`: `on_hand += delta` + an
+ *   `adjustment` `inventory_movements` row (actor =
+ *   `ctx.data.actor.email`, reference = the product) keyed by
+ *   `client_request_id`. A replayed key returns the current product DTO
+ *   (200) without touching stock; the `on_hand >= 0` CHECK aborts the
+ *   batch as the concurrent-race backstop. Returns the updated product
+ *   DTO.
  *
  * DTO (camelCase): `{ id, sku, nameEn, nameAr, categoryId,
  * costUsdCents, priceUsdCents, onHand, binLabel, reorderPoint, unit,
@@ -180,6 +183,12 @@ async function categoryExists(db: D1Database, categoryId: number): Promise<boole
 function isSkuConflict(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return /unique/i.test(message);
+}
+
+/** Unique constraint violation (e.g. `inventory_movements.client_request_id`). */
+function isUniqueConstraintError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /unique constraint failed/i.test(message);
 }
 
 export async function onRequestGet(context: ProductsContext): Promise<Response> {
@@ -408,11 +417,31 @@ function adjustResourceId(context: ProductsContext): number | null {
 }
 
 /**
+ * Find the product an idempotency key was already applied to, or null.
+ * `inventory_movements` is the adjustment ledger; the partial unique
+ * index (migration 0002) guarantees at most one row per key.
+ */
+async function fetchMovementProductId(
+  db: D1Database,
+  clientRequestId: string,
+): Promise<number | null> {
+  const row = await db
+    .prepare('SELECT product_id FROM inventory_movements WHERE client_request_id = ?')
+    .bind(clientRequestId)
+    .first<{ product_id: number }>();
+  return row?.product_id ?? null;
+}
+
+/**
  * `POST /api/products/:id/adjust` (Task 7) — reason-logged manual stock
- * adjustment (C16). The guarded UPDATE (`on_hand + delta >= 0`) plus the
- * movement insert share one `db.batch()`, and the pre-check below turns
- * a below-zero result into `422 INSUFFICIENT_STOCK` before anything is
- * written; the `on_hand >= 0` CHECK remains as a backstop.
+ * adjustment (C16). Idempotent on `clientRequestId`: a replayed key
+ * returns the current product DTO (200) with no stock change. The
+ * `on_hand += delta` UPDATE and the movement insert share one
+ * `db.batch()`; the pre-check below turns a below-zero result into
+ * `422 INSUFFICIENT_STOCK` before anything is written, while the
+ * `on_hand >= 0` CHECK aborts the whole batch on a concurrent race.
+ * A unique violation on the key is the race backstop for concurrent
+ * retries: re-select and return the original result.
  */
 export async function onRequestAdjust(context: ProductsContext): Promise<Response> {
   const id = adjustResourceId(context);
@@ -422,12 +451,26 @@ export async function onRequestAdjust(context: ProductsContext): Promise<Respons
 
   const parsed = await parseBody(adjustmentCreate, context.request);
   if (!parsed.ok) return parsed.response;
-  const { delta, reason } = parsed.data;
+  const { clientRequestId, delta, reason } = parsed.data;
 
   const db = dbFromEnv(context.env);
   const existing = await fetchProduct(db, id);
   if (!existing) {
     return fail('NOT_FOUND', 404, 'Product not found');
+  }
+
+  // 1. Idempotency first: a replayed request returns the current DTO
+  //    without re-applying the delta.
+  const replayedProductId = await fetchMovementProductId(db, clientRequestId);
+  if (replayedProductId !== null) {
+    if (replayedProductId !== id) {
+      return fail(
+        'IDEMPOTENCY_CONFLICT',
+        409,
+        'clientRequestId was already used for a different product',
+      );
+    }
+    return json(toDto(existing));
   }
 
   const newOnHand = existing.on_hand + delta;
@@ -447,18 +490,43 @@ export async function onRequestAdjust(context: ProductsContext): Promise<Respons
           `UPDATE products
               SET on_hand = on_hand + ?,
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-            WHERE id = ? AND on_hand + ? >= 0`,
+            WHERE id = ?`,
         )
-        .bind(delta, id, delta),
+        .bind(delta, id),
       db
         .prepare(
           `INSERT INTO inventory_movements
-             (product_id, qty_delta, type, reason, note, reference_type, reference_id, actor)
-           VALUES (?, ?, 'adjustment', ?, ?, 'product', ?, ?)`,
+             (product_id, qty_delta, type, reason, note, reference_type, reference_id, actor,
+              client_request_id)
+           VALUES (?, ?, 'adjustment', ?, ?, 'product', ?, ?, ?)`,
         )
-        .bind(id, delta, reason, normalizeText(parsed.data.note), id, actorEmail),
+        .bind(
+          id,
+          delta,
+          reason,
+          normalizeText(parsed.data.note),
+          id,
+          actorEmail,
+          clientRequestId,
+        ),
     ]);
   } catch (err) {
+    // Concurrent retry of the same key won the unique index: return the
+    // original result instead of an error.
+    if (isUniqueConstraintError(err)) {
+      const winnerProductId = await fetchMovementProductId(db, clientRequestId);
+      if (winnerProductId !== null) {
+        if (winnerProductId !== id) {
+          return fail(
+            'IDEMPOTENCY_CONFLICT',
+            409,
+            'clientRequestId was already used for a different product',
+          );
+        }
+        const row = await fetchProduct(db, id);
+        if (row) return json(toDto(row));
+      }
+    }
     const message = err instanceof Error ? err.message : String(err);
     if (/check constraint/i.test(message)) {
       return fail('INSUFFICIENT_STOCK', 422, 'Adjustment would make stock negative');

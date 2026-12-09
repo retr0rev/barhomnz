@@ -84,6 +84,8 @@ export type ProductPatchInput = Omit<ProductInput, 'sku' | 'onHand' | 'costUsdCe
 
 /** `POST /api/products/:id/adjust` payload (Task 7). */
 export interface AdjustInput {
+  /** Idempotency key: a retry reuses it so stock moves at most once. */
+  clientRequestId: string
   delta: number
   reason: AdjustmentReason
   note?: string | null

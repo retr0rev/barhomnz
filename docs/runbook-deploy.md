@@ -21,13 +21,17 @@ npm test          # unit suite must be green
 npm run build     # tsc --noEmit && vite build → dist/
 ```
 
-## 2. Create remote D1 database
+## 2. Create remote D1 databases
+
+Production and preview each get a **separate** database (never share shop
+data between previews and production):
 
 ```bash
 npx wrangler d1 create barhomnz
+npx wrangler d1 create barhomnz-preview
 ```
 
-Copy the returned `database_id` into `wrangler.toml` for **both** environments
+Copy the returned `database_id`s into `wrangler.toml` for **both** environments
 (replace the zero-UUID placeholder set during local scaffolding):
 
 ```toml
@@ -38,8 +42,8 @@ database_id = "<real-id>"
 
 [[env.preview.d1_databases]]
 binding = "DB"
-database_name = "barhomnz"
-database_id = "<real-id>"
+database_name = "barhomnz-preview"
+database_id = "<preview-real-id>"
 ```
 
 Commit that change before deploying.
@@ -47,7 +51,8 @@ Commit that change before deploying.
 ## 3. Apply remote migrations
 
 ```bash
-npx wrangler d1 migrations apply barhomnz --remote
+npx wrangler d1 migrations apply barhomnz --remote          # production
+npx wrangler d1 migrations apply barhomnz-preview --remote  # preview database
 ```
 
 Expected: all migrations in `migrations/` applied; tables per spec §6;
@@ -69,10 +74,14 @@ Non-secret config (Pages project → Settings → Environment variables, or
 
 | Key | Value |
 |---|---|
-| `ENVIRONMENT` | `production` (preview: `preview`) |
+| `ENVIRONMENT` | `production` — for **both** production and preview (preview is also behind Access) |
 | `OWNER_EMAIL` | owner's email exactly as allowed in Access |
 | `ACCESS_TEAM_DOMAIN` | `<team>.cloudflareaccess.com` |
-| `ACCESS_AUD` | the Access application AUD tag (if set) |
+| `ACCESS_AUD` | **required** — the Access application AUD tag; missing → every `/api/*` request fails closed with 401 |
+
+Set the same values for the preview environment (Pages → Settings →
+Environment variables → Preview), and point preview at the
+`barhomnz-preview` database from §2.
 
 Secrets (dashboard or `npx wrangler pages secret put <KEY> --project-name barhomnz`):
 none required beyond the above today — Access JWT verification needs no
@@ -81,9 +90,16 @@ secrets in `wrangler.toml`.**
 
 Behavior that depends on these (already implemented, Task 3):
 
-- `ENVIRONMENT !== 'production'` → local fixed identity (`owner@local`).
-- Production → every `/api/*` request requires a valid `Cf-Access-Jwt-Assertion`
-  whose email equals `OWNER_EMAIL`; missing config fails closed (401/403).
+- Local dev: loopback hostname (`localhost` / `127.0.0.1` / `::1`) with
+  `ENVIRONMENT` unset (or `development` / `local`) → fixed local identity
+  (`owner@local`); no env vars needed.
+- Everywhere else — `ENVIRONMENT=production` (always, even on localhost),
+  or a non-loopback host with `ENVIRONMENT` unset/unknown — requires a valid
+  `Cf-Access-Jwt-Assertion` whose email equals `OWNER_EMAIL` and whose `aud`
+  equals `ACCESS_AUD`. Missing config fails closed (`401 UNAUTHORIZED`), and
+  a valid token with the wrong email/audience is `403 FORBIDDEN`.
+- All non-GET mutations must be same-origin `application/json`; otherwise
+  `403 CSRF_ORIGIN` / `403 CSRF_CONTENT_TYPE`.
 
 ## 6. Cloudflare Access (owner-only)
 
@@ -92,7 +108,10 @@ Behavior that depends on these (already implemented, Task 3):
    `barhomnz.pages.dev`).
 2. Policy: **Allow** only the owner's email; default deny everyone else.
 3. **Also protect preview hostnames** (`*.barhomnz.pages.dev` preview URLs) so
-   they cannot bypass the production policy.
+   they cannot bypass the production policy. Preview runs with
+   `ENVIRONMENT=production` against the `barhomnz-preview` database; if its
+   Access application has a different AUD tag, set the preview environment's
+   `ACCESS_AUD` to that tag.
 4. Copy the application AUD tag → `ACCESS_AUD`; note the team domain →
    `ACCESS_TEAM_DOMAIN`.
 
@@ -154,3 +173,8 @@ npx wrangler pages dev dist --port 8788                 # full stack (SPA + Func
 npm test                                                # unit suites
 node tests/api/<suite>.mjs                              # integration suites (sequential, own ports)
 ```
+
+Local dev needs **no env vars**: a loopback URL (`localhost` / `127.0.0.1` /
+`::1`) with `ENVIRONMENT` unset uses the fixed local identity
+(`owner@local`, §5). Production/preview set `ENVIRONMENT=production` and are
+always gated by Access.

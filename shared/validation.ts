@@ -11,8 +11,9 @@
  * - `unitsPerUsd` is a canonical decimal TEXT string (regex + positive),
  *   matching the parser in `./money`.
  * - `clientRequestId` (non-empty, trimmed) is required on
- *   `saleCreate`, `purchaseCreate` and `refundCreate` — the idempotency
- *   key every financial/stock POST carries.
+ *   `saleCreate`, `purchaseCreate`, `refundCreate` and
+ *   `adjustmentCreate` — the idempotency key every financial/stock POST
+ *   carries.
  * - `shamcashReceiptNo` is intentionally only *permissive* here
  *   (trimmed string or null, may be omitted/empty): the sale route
  *   (Task 11) enforces "required iff paymentMethod is shamcash".
@@ -254,6 +255,7 @@ export type RefundCreateInput = z.infer<typeof refundCreate>;
 
 /** `POST /api/products/:id/adjust` — Task 7 payload; reason is mandatory (C16). */
 export const adjustmentCreate = z.object({
+  clientRequestId,
   delta: z
     .number()
     .int()

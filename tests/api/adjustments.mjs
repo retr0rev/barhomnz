@@ -14,9 +14,11 @@
  * (no endpoint exposes the ledger yet). Exit code non-zero on failure.
  *
  * Flow: create product (opening stock 5) → adjust −2 (damage) → onHand 3
- * + `adjustment` movement row → adjust −99 → 422 INSUFFICIENT_STOCK with
+ * + `adjustment` movement row → replay the same clientRequestId → 200,
+ * onHand/movements unchanged → adjust −99 → 422 INSUFFICIENT_STOCK with
  * onHand and movement count unchanged → adjust without a reason → 400 →
- * adjust unknown product → 404.
+ * adjust unknown product → 404 → concurrent −5/−5 with distinct keys:
+ * exactly one 200, one 422, onHand 0, ledger sum matches the balance.
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -117,7 +119,9 @@ async function main() {
     );
 
   // ---- Adjust −2 (damage) → onHand 3 + movement row ---------------------
+  const damageKey = `adj-damage-${SUFFIX}`;
   const adjustRes = await req('POST', `/api/products/${product.id}/adjust`, {
+    clientRequestId: damageKey,
     delta: -2,
     reason: 'damage',
     note: `broken in transit ${SUFFIX}`,
@@ -126,12 +130,22 @@ async function main() {
   eq(productOf(adjustRes.body)?.id, product.id, 'adjust returns the same product');
   eq(productOf(adjustRes.body)?.onHand, 3, 'adjusted onHand = 3 (5 − 2)');
 
+  // ---- Replay the same clientRequestId → 200, stock moved once ----------
+  const replayRes = await req('POST', `/api/products/${product.id}/adjust`, {
+    clientRequestId: damageKey,
+    delta: -2,
+    reason: 'damage',
+    note: `broken in transit ${SUFFIX}`,
+  });
+  eq(replayRes.status, 200, 'replay of the same clientRequestId → 200');
+  eq(productOf(replayRes.body)?.onHand, 3, 'replay leaves onHand at 3 (delta applied once)');
+
   const listRes = await req('GET', `/api/products?q=${encodeURIComponent(sku)}`);
   eq(listRes.body?.[0]?.onHand, 3, 'GET /api/products confirms onHand = 3');
 
   // Opening stock (+5 count_correction) + this adjustment (−2 damage).
   const movements = movementRows();
-  eq(movements.length, 2, 'two adjustment movements (opening stock + damage)');
+  eq(movements.length, 2, 'two adjustment movements (opening stock + damage; replay wrote none)');
   const damage = movements[1];
   eq(damage?.qty_delta, -2, 'damage movement qty_delta = −2');
   eq(damage?.type, 'adjustment', "damage movement type = 'adjustment'");
@@ -146,6 +160,7 @@ async function main() {
 
   // ---- Adjust −99 → 422 INSUFFICIENT_STOCK, nothing changes -------------
   const belowZeroRes = await req('POST', `/api/products/${product.id}/adjust`, {
+    clientRequestId: `adj-below-${SUFFIX}`,
     delta: -99,
     reason: 'loss',
   });
@@ -158,6 +173,7 @@ async function main() {
 
   // ---- Missing reason → 400 ----------------------------------------------
   const missingReasonRes = await req('POST', `/api/products/${product.id}/adjust`, {
+    clientRequestId: `adj-no-reason-${SUFFIX}`,
     delta: -1,
   });
   eq(missingReasonRes.status, 400, 'adjust without reason → 400');
@@ -172,6 +188,7 @@ async function main() {
 
   // ---- Zero delta → 400 (adjustmentCreate refine) -------------------------
   const zeroRes = await req('POST', `/api/products/${product.id}/adjust`, {
+    clientRequestId: `adj-zero-${SUFFIX}`,
     delta: 0,
     reason: 'count_correction',
   });
@@ -180,11 +197,83 @@ async function main() {
   // ---- Unknown product → 404 ----------------------------------------------
   const ghostId = 900000000 + Math.floor(Math.random() * 99999999);
   const ghostRes = await req('POST', `/api/products/${ghostId}/adjust`, {
+    clientRequestId: `adj-ghost-${SUFFIX}`,
     delta: 1,
     reason: 'count_correction',
     note: 'ghost product adjustment',
   });
   eq(ghostRes.status, 404, 'adjust unknown product → 404');
+
+  // ---- Missing clientRequestId → 400 (idempotency key required) ----------
+  const noKeyRes = await req('POST', `/api/products/${product.id}/adjust`, {
+    delta: -1,
+    reason: 'loss',
+  });
+  eq(noKeyRes.status, 400, 'adjust without clientRequestId → 400');
+  eq(noKeyRes.body?.error?.code, 'VALIDATION_ERROR', 'missing-key error code = VALIDATION_ERROR');
+
+  // ---- Concurrent −5/−5 with distinct keys: one wins, one 422 -----------
+  const raceSku = `T7R-${SUFFIX}`;
+  const raceCreate = await req('POST', '/api/products', {
+    sku: raceSku,
+    nameEn: `Adjust race ${SUFFIX}`,
+    costUsdCents: 100,
+    priceUsdCents: 200,
+    onHand: 5,
+  });
+  eq(raceCreate.status, 201, 'race fixture product created (onHand 5)');
+  const raceProduct = productOf(raceCreate.body);
+  check(
+    Number.isSafeInteger(raceProduct?.id) && raceProduct.id > 0,
+    'race fixture has a positive id',
+  );
+  eq(raceProduct?.onHand, 5, 'race fixture opening onHand = 5');
+
+  const raceKeyA = `adj-race-a-${SUFFIX}`;
+  const raceKeyB = `adj-race-b-${SUFFIX}`;
+  const raceBody = (clientRequestId) => ({
+    clientRequestId,
+    delta: -5,
+    reason: 'count_correction',
+    note: `race ${SUFFIX}`,
+  });
+  const raceResponses = await Promise.all([
+    req('POST', `/api/products/${raceProduct.id}/adjust`, raceBody(raceKeyA)),
+    req('POST', `/api/products/${raceProduct.id}/adjust`, raceBody(raceKeyB)),
+  ]);
+  const okCount = raceResponses.filter((res) => res.status === 200).length;
+  const rejectedCount = raceResponses.filter((res) => res.status === 422).length;
+  eq(okCount, 1, 'concurrent −5/−5: exactly one 200');
+  eq(rejectedCount, 1, 'concurrent −5/−5: exactly one 422');
+  const rejectedRace = raceResponses.find((res) => res.status === 422);
+  eq(
+    rejectedRace?.body?.error?.code,
+    'INSUFFICIENT_STOCK',
+    'losing concurrent adjustment code = INSUFFICIENT_STOCK',
+  );
+
+  const raceList = await req('GET', `/api/products?q=${encodeURIComponent(raceSku)}`);
+  eq(raceList.body?.[0]?.onHand, 0, 'race product onHand = 0 after −5 applied once');
+
+  const raceLedger = d1Query(
+    `SELECT SUM(qty_delta) AS total, COUNT(*) AS rows
+       FROM inventory_movements
+      WHERE product_id = ${Number(raceProduct.id)}`,
+  );
+  eq(raceLedger[0]?.total, 0, 'race ledger sum = 0 (opening +5, one −5)');
+  eq(raceLedger[0]?.rows, 2, 'race ledger has exactly 2 rows (no losing movement)');
+  eq(
+    raceList.body?.[0]?.onHand,
+    raceLedger[0]?.total,
+    'race ledger sum equals onHand (ledger/balance agree)',
+  );
+
+  const raceKeys = d1Query(
+    `SELECT COUNT(*) AS c
+       FROM inventory_movements
+      WHERE client_request_id IN ('${raceKeyA}', '${raceKeyB}')`,
+  );
+  eq(raceKeys[0]?.c, 1, 'exactly one race key is recorded in the ledger');
 
   // ---- Summary -------------------------------------------------------------
   console.log(`\n${checks - failures}/${checks} checks passed.`);

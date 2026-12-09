@@ -5,7 +5,7 @@
  * public JWK is injected as the JWKS — `verifyAccessJwt` is exercised
  * end-to-end (RS256 signature included) with zero network access.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   getActor,
   verifyAccessJwt,
@@ -170,8 +170,20 @@ describe('verifyAccessJwt (injected JWKS)', () => {
 });
 
 describe('getActor local mode', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('returns owner@local without any Access header', async () => {
     const request = new Request('http://localhost/api/health');
+    await expect(getActor({ request, env: {} })).resolves.toEqual({
+      email: 'owner@local',
+      source: 'local',
+    });
+  });
+
+  it('treats http://127.0.0.1:8788 as local with no env', async () => {
+    const request = new Request('http://127.0.0.1:8788/api/health');
     await expect(getActor({ request, env: {} })).resolves.toEqual({
       email: 'owner@local',
       source: 'local',
@@ -185,6 +197,97 @@ describe('getActor local mode', () => {
       email: 'me@local.test',
       source: 'local',
     });
+  });
+
+  it('rejects an unset-env public hostname (401 fail-closed, no local identity)', async () => {
+    const err = await getActor({
+      request: new Request('https://shop.example.com/api/health'),
+      env: {},
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(401);
+    expect((err as ApiError).code).toBe('UNAUTHORIZED');
+  });
+
+  it('never uses local identity in production, even on localhost (401)', async () => {
+    const err = await getActor({
+      request: new Request('http://localhost/api/health'),
+      env: {
+        ENVIRONMENT: 'production',
+        OWNER_EMAIL,
+        ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
+        ACCESS_AUD: 'test-app-aud',
+      },
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(401);
+    expect((err as ApiError).code).toBe('UNAUTHORIZED');
+  });
+
+  it('fails closed in production when ACCESS_AUD is missing (valid token, 401)', async () => {
+    const token = await signToken(validClaims());
+    const err = await getActor({
+      request: new Request('https://shop.example.com/api/health', {
+        headers: { 'Cf-Access-Jwt-Assertion': token },
+      }),
+      env: {
+        ENVIRONMENT: 'production',
+        OWNER_EMAIL,
+        ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
+      },
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(401);
+    expect((err as ApiError).code).toBe('UNAUTHORIZED');
+    expect((err as ApiError).message).toBe('Server authentication is not configured');
+  });
+
+  it('verifies the aud claim in production and rejects a wrong one (403)', async () => {
+    // Injected JWKS via a stubbed global fetch (getActor caches per team domain).
+    vi.stubGlobal('fetch', async () =>
+      new Response(JSON.stringify(jwks), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const token = await signToken(validClaims({ aud: 'some-other-app' }));
+    const err = await getActor({
+      request: new Request('https://shop.example.com/api/health', {
+        headers: { 'Cf-Access-Jwt-Assertion': token },
+      }),
+      env: {
+        ENVIRONMENT: 'production',
+        OWNER_EMAIL,
+        ACCESS_TEAM_DOMAIN: 'team-wrong-aud.cloudflareaccess.com',
+        ACCESS_AUD: 'test-app-aud',
+      },
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(403);
+    expect((err as ApiError).code).toBe('FORBIDDEN');
+  });
+
+  it('accepts a valid production token with the right aud (access identity)', async () => {
+    vi.stubGlobal('fetch', async () =>
+      new Response(JSON.stringify(jwks), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const token = await signToken(validClaims());
+    await expect(
+      getActor({
+        request: new Request('https://shop.example.com/api/health', {
+          headers: { 'Cf-Access-Jwt-Assertion': token },
+        }),
+        env: {
+          ENVIRONMENT: 'production',
+          OWNER_EMAIL,
+          ACCESS_TEAM_DOMAIN: 'team-valid-aud.cloudflareaccess.com',
+          ACCESS_AUD: 'test-app-aud',
+        },
+      }),
+    ).resolves.toEqual({ email: OWNER_EMAIL, source: 'access' });
   });
 });
 
@@ -214,6 +317,7 @@ describe('auth middleware', () => {
         ENVIRONMENT: 'production',
         OWNER_EMAIL,
         ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
+        ACCESS_AUD: 'test-app-aud',
       } as Env,
       data: {} as { actor?: Actor },
       next: async () => {
