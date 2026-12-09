@@ -1,17 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import App from './App'
+import { I18nProvider } from './i18n'
 import './index.css'
-
-function App() {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-canvas text-ink">
-      <div className="rounded border border-border bg-card p-8 text-center">
-        <h1 className="text-xl font-semibold">Barhomnz برهومنز</h1>
-        <p className="mt-2 text-sm text-slate-500">Scaffold ready.</p>
-      </div>
-    </main>
-  )
-}
 
 const container = document.getElementById('root')
 if (!container) {
@@ -20,6 +11,8 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <I18nProvider>
+      <App />
+    </I18nProvider>
   </StrictMode>,
 )
