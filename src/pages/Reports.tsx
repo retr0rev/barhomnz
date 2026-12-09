@@ -30,6 +30,11 @@ import {
   type TopSellerRow,
 } from '../lib/api'
 import { formatMoneyMinor, formatUsdCents } from '../lib/format'
+import {
+  PROFIT_DAY_ROW_LIMIT,
+  generateDailyPdf,
+  generateProfitPdf,
+} from '../lib/reportPdf'
 import { useI18n } from '../i18n'
 import type { Lang, Messages } from '../i18n/en'
 
@@ -184,6 +189,8 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [errorCode, setErrorCode] = useState<string | null>(null)
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfError, setPdfError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -191,6 +198,7 @@ export default function ReportsPage() {
     setError(null)
     setErrorCode(null)
     setData(null)
+    setPdfError(null)
 
     const run = async () => {
       try {
@@ -278,6 +286,80 @@ export default function ReportsPage() {
 
   const dailyShownDate = filters.date || (data?.tab === 'daily' ? data.daily.date : '')
   const csvHref = reportsApi.exportCsvUrl(EXPORT_TYPES[tab], csvParams(tab, applied))
+
+  function downloadBlob(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = filename
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  /**
+   * PDF summaries exist for the Daily and Profit tabs only (spec §8.5:
+   * PDF for summaries, CSV-first for detail). The lib is string-agnostic,
+   * so the page passes its localized labels and pre-computed note.
+   */
+  async function handleDownloadPdf(): Promise<void> {
+    if (!data || pdfBusy) return
+    setPdfBusy(true)
+    setPdfError(null)
+    try {
+      if (data.tab === 'daily') {
+        const blob = await generateDailyPdf(data.daily, data.daily.date, {
+          title: s.tabDaily,
+          dateLabel: s.date,
+          totalsHeading: s.pdfTotals,
+          receiptsLabel: s.receipts,
+          grossLabel: s.gross,
+          discountLabel: s.discount,
+          refundsLabel: s.refunds,
+          netLabel: s.net,
+          bucketsHeading: s.pdfBuckets,
+          bucketHeader: [
+            s.method,
+            s.currency,
+            s.gross,
+            s.discount,
+            s.refunds,
+            s.net,
+            s.netUsd,
+            s.count,
+          ],
+          methodCash: t.history.methodCash,
+          methodShamcash: t.history.methodShamcash,
+        })
+        downloadBlob(blob, `report-daily-${data.daily.date}.pdf`)
+      } else if (data.tab === 'profit') {
+        const extraDays = Math.max(0, data.profit.byDay.length - PROFIT_DAY_ROW_LIMIT)
+        const blob = await generateProfitPdf(
+          data.profit,
+          {
+            title: s.tabProfit,
+            rangeLabel: s.pdfRange,
+            netRevenueLabel: s.netRevenue,
+            costLabel: s.cost,
+            profitLabel: s.profit,
+            marginLabel: s.margin,
+            byDayHeading: s.pdfByDay,
+            byDayHeader: [s.day, s.netRevenue, s.cost, s.profit],
+          },
+          extraDays > 0 ? { note: `+${extraDays} · ${s.pdfMoreDays}` } : {},
+        )
+        downloadBlob(blob, `report-profit-${data.profit.from}-${data.profit.to}.pdf`)
+      }
+    } catch {
+      setPdfError(s.pdfError)
+    } finally {
+      setPdfBusy(false)
+    }
+  }
+
+  const pdfTab = tab === 'daily' || tab === 'profit'
+  const pdfDisabled = loading || pdfBusy || !data || data.tab !== tab
 
   function moneyCell(minor: number | null, currency: CurrencyCode): string {
     return minor === null ? DASH : formatMoneyMinor(minor, currency, lang)
@@ -940,12 +1022,26 @@ export default function ReportsPage() {
         <div className="flex flex-wrap items-end gap-3">
           {renderControls()}
           <div className="ms-auto flex items-center gap-2">
+            {pdfTab ? (
+              <Button
+                variant="secondary"
+                onClick={() => void handleDownloadPdf()}
+                disabled={pdfDisabled}
+              >
+                {s.downloadPdf}
+              </Button>
+            ) : null}
             <a href={csvHref} download className={DOWNLOAD_CLASS}>
               {s.downloadCsv}
             </a>
           </div>
         </div>
         {hint ? <p className="mt-2 text-xs text-slate-500">{hint}</p> : null}
+        {pdfError ? (
+          <p role="alert" className="mt-2 text-xs text-rose-600">
+            {pdfError}
+          </p>
+        ) : null}
       </section>
 
       {error ? (

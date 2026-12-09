@@ -51,6 +51,12 @@ function decimalSeparator(locale: string): string {
  * → `"55.00 USD"`. The integer/fraction split uses BigInt so no
  * floating-point money math happens; Intl only supplies grouping and the
  * decimal separator. The currency code is always appended explicitly.
+ *
+ * Defensive (review M8): a malformed backend/report DTO can hand us
+ * `undefined`/`NaN`/`Infinity`; `BigInt()` would throw a `RangeError` and
+ * white-screen the page. Non-finite/non-number input therefore renders as
+ * `0` instead of crashing — reports rely on this guard rather than
+ * duplicating a mapper per report shape.
  */
 export function formatMoneyMinor(
   minor: number,
@@ -58,7 +64,7 @@ export function formatMoneyMinor(
   lang: Lang = 'en',
 ): string {
   const digits = MINOR_DIGITS[currency]
-  const safe = Math.trunc(minor)
+  const safe = typeof minor === 'number' && Number.isFinite(minor) ? Math.trunc(minor) : 0
   const negative = safe < 0
   const absolute = BigInt(Math.abs(safe))
   const scale = 10n ** BigInt(digits)

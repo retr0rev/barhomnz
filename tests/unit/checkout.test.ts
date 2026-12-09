@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { FxRate } from '../../shared/types'
+import { ApiRequestError } from '../../src/lib/api'
 import { DecimalParseError } from '../../src/components/ShiftBar'
 import {
+  isAmbiguousSaleError,
   parseMoneyInput,
   saleErrorKey,
   validateCheckout,
@@ -248,5 +250,30 @@ describe('saleErrorKey', () => {
     expect(saleErrorKey('SOMETHING_ELSE')).toBe('errGeneric')
     expect(saleErrorKey('')).toBe('errGeneric')
     expect(saleErrorKey('INTERNAL_ERROR')).toBe('errGeneric')
+  })
+})
+
+describe('isAmbiguousSaleError', () => {
+  it('treats a transport failure (status 0) as ambiguous', () => {
+    expect(isAmbiguousSaleError(new ApiRequestError('NETWORK_ERROR', 0, 'offline'))).toBe(true)
+  })
+
+  it('treats any 5xx as ambiguous (the batch may have committed)', () => {
+    expect(isAmbiguousSaleError(new ApiRequestError('HTTP_ERROR', 500, 'boom'))).toBe(true)
+    expect(isAmbiguousSaleError(new ApiRequestError('INTERNAL_ERROR', 503, 'down'))).toBe(true)
+    expect(isAmbiguousSaleError(new ApiRequestError('HTTP_ERROR', 599, 'edge'))).toBe(true)
+  })
+
+  it('treats every 4xx as definitive (nothing was posted)', () => {
+    expect(isAmbiguousSaleError(new ApiRequestError('VALIDATION_ERROR', 400, 'bad'))).toBe(false)
+    expect(isAmbiguousSaleError(new ApiRequestError('NO_OPEN_SHIFT', 422, 'closed'))).toBe(false)
+    expect(isAmbiguousSaleError(new ApiRequestError('DUPLICATE_SHAMCASH', 409, 'dup'))).toBe(false)
+    expect(isAmbiguousSaleError(new ApiRequestError('SALE_NOT_FOUND', 404, 'gone'))).toBe(false)
+  })
+
+  it('treats a non-API throw as ambiguous (unknown transport)', () => {
+    expect(isAmbiguousSaleError(new Error('boom'))).toBe(true)
+    expect(isAmbiguousSaleError('offline')).toBe(true)
+    expect(isAmbiguousSaleError(undefined)).toBe(true)
   })
 })

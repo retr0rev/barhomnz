@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { RefundDto } from '../../src/lib/api';
-import { refundToReceiptDto, saleToReceiptDto } from '../../src/lib/receiptFromSale';
+import {
+  formatSaleTime,
+  refundToReceiptDto,
+  saleToReceiptDto,
+} from '../../src/lib/receiptFromSale';
 import type { ReceiptDto, SaleDto, SaleLineDto } from '../../shared/types';
 
 function line(overrides: Partial<SaleLineDto> = {}): SaleLineDto {
@@ -226,6 +230,47 @@ describe('saleToReceiptDto', () => {
     expect(dto.shopNameAr).toBe('برهومنز دمشق');
     expect(dto.shopPhone).toBe('+963 911 111 111');
     expect(dto.shopAddress).toBe('Old City');
+  });
+
+  it('carries businessTime/timeZone from the runtime snapshot (M4)', () => {
+    const withSnapshot = {
+      ...sale(),
+      receipt: {
+        ...saleToReceiptDto(sale()),
+        businessTime: '19:45',
+        timeZone: 'Asia/Damascus',
+      },
+    } as unknown as SaleDto;
+    const dto = saleToReceiptDto(withSnapshot);
+    expect(dto.businessTime).toBe('19:45');
+    expect(dto.timeZone).toBe('Asia/Damascus');
+
+    const fromSaleFields = {
+      ...sale(),
+      businessTime: '08:15',
+      timeZone: 'Asia/Damascus',
+    } as unknown as SaleDto;
+    const direct = saleToReceiptDto(fromSaleFields);
+    expect(direct.businessTime).toBe('08:15');
+    expect(direct.timeZone).toBe('Asia/Damascus');
+  });
+});
+
+describe('formatSaleTime (M4)', () => {
+  it('prefers the snapshot businessTime over the UTC createdAt slice', () => {
+    const withSnapshot = {
+      ...sale(),
+      createdAt: '2026-12-09T16:45:00Z',
+      receipt: { ...saleToReceiptDto(sale()), businessTime: '19:45', items: [] },
+    } as unknown as SaleDto;
+    expect(formatSaleTime(withSnapshot)).toBe('19:45');
+  });
+
+  it('falls back to the sale businessTime, then the createdAt HH:MM slice', () => {
+    const direct = { ...sale(), businessTime: '19:45' } as unknown as SaleDto;
+    expect(formatSaleTime(direct)).toBe('19:45');
+    expect(formatSaleTime(sale())).toBe('14:30');
+    expect(formatSaleTime({ ...sale(), createdAt: 'not-a-date' })).toBeNull();
   });
 });
 

@@ -11,9 +11,14 @@
  *   only the client-side preview so the cashier never fires a doomed sale.
  * - `saleErrorKey` maps a server `ApiRequestError.code` to the
  *   `checkout.*` i18n suffix the component renders.
+ * - `isAmbiguousSaleError` decides whether a failed submit may have
+ *   posted server-side (network drop / 5xx / unknown transport). Only
+ *   definitive 4xx rejections may unlock the ticket for edits; an
+ *   ambiguous failure must be retried with the frozen payload first.
  */
 import { MINOR_DIGITS, type CurrencyCode, type FxRate, type PaymentMethod } from '../../shared/types'
 import { parseDecimalToMinor } from '../components/ShiftBar'
+import { ApiRequestError } from './api'
 import { CartError, previewTotals } from './cart'
 
 export type { CurrencyCode, PaymentMethod }
@@ -187,4 +192,32 @@ const SALE_ERROR_KEYS: Readonly<Record<string, CheckoutErrorKey>> = {
  */
 export function saleErrorKey(code: string): CheckoutErrorKey {
   return SALE_ERROR_KEYS[code] ?? 'errGeneric'
+}
+
+/**
+ * Whether a failed sale submit may have been posted server-side.
+ *
+ * Ambiguous (the client cannot know whether the sale exists):
+ * - `ApiRequestError.status === 0` — the transport failed (offline, DNS,
+ *   reset) after the request may have reached the server.
+ * - any 5xx — the server accepted the request but failed while handling
+ *   it (the atomic batch may or may not have committed).
+ * - a non-`ApiRequestError` throw — unknown transport/runtime failure.
+ *
+ * Definitive failures are 4xx `ApiRequestError`s: the server validated and
+ * rejected the request, so nothing was posted and the cashier may edit the
+ * ticket (a new intent regenerates the idempotency key).
+ *
+ * Ambiguous submits must be retried with the **frozen** payload and the
+ * same `clientRequestId` first: the replay either returns the original sale
+ * (posted) or posts it now, instead of silently double-posting.
+ */
+export function isAmbiguousSaleError(err: unknown): boolean {
+  if (err instanceof ApiRequestError) {
+    if (err.status === 0) return true
+    if (err.status >= 500) return true
+    return false
+  }
+  // Unknown non-API error: assume the request might have reached the server.
+  return true
 }

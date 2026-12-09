@@ -8,13 +8,12 @@
  * thank-you footer are bilingual static text (callers may override the
  * footer via `opts.footerText`).
  *
- * Shop-header fields are read defensively. The current `ReceiptDto`
- * carries flat `shopNameEn` / `shopNameAr` / `shopPhone` / `shopAddress`
- * fields, while the Task 11 snapshot is being extended with a nested
- * `shop { nameEn, nameAr, phone, addressEn, addressAr }` object. This
- * module prefers the nested shape when present, falls back to the flat
- * fields, and finally to the settings defaults (`Barhomnz` / `برهومنز`),
- * so it works with either DTO generation.
+ * Shop-header fields are read from the frozen `ReceiptDto.shop` snapshot
+ * (snake_case `ShopSnapshot` keys — the shape the sales/refunds API freezes
+ * at transaction time; review M5). Flat `shopNameEn` / `shopNameAr` /
+ * `shopPhone` / `shopAddress` fields remain as a fallback for older DTOs,
+ * and the module finally falls back to the settings defaults (`Barhomnz` /
+ * `برهومنز`).
  *
  * Refund variant: pass `kind: 'refund'` (opts win over `dto.isRefund`).
  * Task 14 wiring: build the refund `ReceiptDto` from the original sale
@@ -73,12 +72,6 @@ function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function objectRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object'
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 interface ResolvedShop {
   nameAr: string;
   nameEn: string;
@@ -88,16 +81,16 @@ interface ResolvedShop {
 
 function resolveShop(dto: ReceiptDto): ResolvedShop {
   const raw = dto as unknown as Record<string, unknown>;
-  const shop = objectRecord(raw['shop']);
-  const nameAr =
-    nonEmpty(shop['nameAr']) ?? nonEmpty(raw['shopNameAr']) ?? DEFAULT_SHOP_NAME_AR;
-  const nameEn =
-    nonEmpty(shop['nameEn']) ?? nonEmpty(raw['shopNameEn']) ?? DEFAULT_SHOP_NAME_EN;
-  const phone = nonEmpty(shop['phone']) ?? nonEmpty(raw['shopPhone']);
+  // `dto.shop` is the typed, snake_case snapshot frozen at sale time.
+  const shop = dto.shop;
+  const nameAr = nonEmpty(shop?.shop_name_ar) ?? nonEmpty(raw['shopNameAr']) ?? DEFAULT_SHOP_NAME_AR;
+  const nameEn = nonEmpty(shop?.shop_name_en) ?? nonEmpty(raw['shopNameEn']) ?? DEFAULT_SHOP_NAME_EN;
+  const phone = nonEmpty(shop?.shop_phone) ?? nonEmpty(raw['shopPhone']);
   const addressCandidates: unknown[] = [
-    shop['addressAr'],
-    shop['addressEn'],
-    shop['address'],
+    shop?.shop_address_ar,
+    shop?.shop_address_en,
+    raw['shopAddressAr'],
+    raw['shopAddressEn'],
     raw['shopAddress'],
   ];
   const addresses: string[] = [];
@@ -110,21 +103,37 @@ function resolveShop(dto: ReceiptDto): ResolvedShop {
   return { nameAr, nameEn, phone, addresses };
 }
 
-function resolveMetaDate(dto: ReceiptDto): string | null {
+interface ResolvedMetaDate {
+  /** Combined `date time` line (store-local time when frozen, review M4). */
+  text: string | null;
+  /** Store timezone shown small beside the timestamp, when the DTO has one. */
+  timeZone: string | null;
+}
+
+function resolveMetaDate(dto: ReceiptDto): ResolvedMetaDate {
   const raw = dto as unknown as Record<string, unknown>;
   const businessDate = nonEmpty(raw['businessDate']) ?? nonEmpty(raw['date']);
   const createdAt = nonEmpty(raw['createdAt']);
+  // Store-local wall clock frozen at sale time wins over the UTC createdAt
+  // slice; older snapshots have no `businessTime` and keep the old fallback.
+  const businessTime = nonEmpty(raw['businessTime']);
   const timePart =
-    createdAt !== null && /^\d{2}:\d{2}$/.test(createdAt.slice(11, 16))
-      ? createdAt.slice(11, 16)
-      : null;
+    businessTime !== null && /^\d{2}:\d{2}$/.test(businessTime)
+      ? businessTime
+      : createdAt !== null && /^\d{2}:\d{2}$/.test(createdAt.slice(11, 16))
+        ? createdAt.slice(11, 16)
+        : null;
   const datePart =
     businessDate ??
     (createdAt !== null && /^\d{4}-\d{2}-\d{2}$/.test(createdAt.slice(0, 10))
       ? createdAt.slice(0, 10)
       : null);
   const parts = [datePart, timePart].filter((part): part is string => part !== null);
-  return parts.length > 0 ? parts.join(' ') : null;
+  const timeZone = timePart !== null ? nonEmpty(raw['timeZone']) : null;
+  return {
+    text: parts.length > 0 ? parts.join(' ') : null,
+    timeZone,
+  };
 }
 
 /** Render the complete standalone 80mm thermal receipt document. */
@@ -162,7 +171,6 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
       : DEFAULT_FOOTER);
   const receiptNo = nonEmpty(raw['receiptNo']) ?? '';
   const metaDate = resolveMetaDate(dto);
-
   const itemBlocks = items.map((item) => {
     const nameAr = nonEmpty(item.nameAr);
     const nameEn = nonEmpty(item.nameEn);
@@ -267,8 +275,14 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
   const metaBlocks: string[] = [
     `<div>Receipt · إيصال: ${escapeHtml(receiptNo)}</div>`,
   ];
-  if (metaDate !== null) {
-    metaBlocks.push(`<div dir="ltr">${escapeHtml(metaDate)}</div>`);
+  if (metaDate.text !== null) {
+    metaBlocks.push(
+      `<div dir="ltr">${escapeHtml(metaDate.text)}${
+        metaDate.timeZone !== null
+          ? ` <span class="tz">(${escapeHtml(metaDate.timeZone)})</span>`
+          : ''
+      }</div>`,
+    );
   }
 
   return [
@@ -288,6 +302,7 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     '.shop-contact { font-size: 11px; text-align: center; overflow-wrap: anywhere; }',
     '.banner { font-size: 14px; font-weight: 700; border: 1px solid #000; padding: 2mm; margin: 3mm 0; text-align: center; overflow-wrap: anywhere; }',
     '.meta { font-size: 11px; text-align: center; margin: 2mm 0; overflow-wrap: anywhere; }',
+    '.meta .tz { font-size: 10px; color: #444; }',
     'hr.sep { border: none; border-top: 1px dashed #000; margin: 3mm 0; }',
     '.item { margin: 0 0 2.5mm; }',
     '.item-primary { font-weight: 700; overflow-wrap: anywhere; word-break: break-word; }',

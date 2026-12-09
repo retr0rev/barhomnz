@@ -156,6 +156,9 @@ function buildReceiptFromSale(sale: SaleDto): ReceiptDto {
   const totalDueMinor = Math.trunc(numberOr(sale.totalDueMinor, 0));
   const discountPaymentMinor = Math.trunc(numberOr(sale.discountPaymentMinor, 0));
   const shop = shopFromSale(sale);
+  const raw = sale as unknown as Record<string, unknown>;
+  const businessTime = text(raw['businessTime']);
+  const timeZone = text(raw['timeZone']);
   return {
     shopNameEn: shop.nameEn,
     shopNameAr: shop.nameAr,
@@ -164,6 +167,10 @@ function buildReceiptFromSale(sale: SaleDto): ReceiptDto {
     receiptNo: text(sale.receiptNo) ?? '',
     businessDate: text(sale.businessDate) ?? '',
     createdAt: text(sale.createdAt) ?? '',
+    // Store-local wall clock frozen in the snapshot (review M4); absent on
+    // older responses, in which case renderers fall back to `createdAt`.
+    ...(businessTime !== null ? { businessTime } : {}),
+    ...(timeZone !== null ? { timeZone } : {}),
     currency,
     paymentMethod,
     items: receiptItemsFromLines(lines, totalDueMinor),
@@ -250,6 +257,8 @@ function overlaySnapshot(
         : base.receiptNo,
     businessDate: text(snapshot['businessDate']) ?? base.businessDate,
     createdAt: text(snapshot['createdAt']) ?? base.createdAt,
+    businessTime: text(snapshot['businessTime']) ?? base.businessTime,
+    timeZone: text(snapshot['timeZone']) ?? base.timeZone,
     currency: currencyOf(snapshot['currency'], base.currency),
     paymentMethod: methodOf(snapshot['paymentMethod'], base.paymentMethod),
     items: items ?? base.items,
@@ -279,6 +288,30 @@ export function saleToReceiptDto(sale: SaleDto): ReceiptDto {
   const base = buildReceiptFromSale(sale);
   const snapshot = receiptSnapshotOf(sale);
   return snapshot !== null ? overlaySnapshot(base, snapshot) : base;
+}
+
+const HH_MM = /^\d{2}:\d{2}$/;
+
+/**
+ * Store-local `HH:MM` for a sale row (review M4).
+ *
+ * Prefers the `businessTime` frozen in the receipt snapshot at sale time
+ * (the wall clock the cashier saw), falls back to a runtime `businessTime`
+ * on the sale DTO, then to the UTC `createdAt` time slice. Returns null
+ * when none is parseable so the caller can skip the separator.
+ */
+export function formatSaleTime(sale: SaleDto): string | null {
+  const snapshot = receiptSnapshotOf(sale);
+  const snapshotTime = snapshot !== null ? text(snapshot['businessTime']) : null;
+  if (snapshotTime !== null && HH_MM.test(snapshotTime)) return snapshotTime;
+  const raw = sale as unknown as Record<string, unknown>;
+  const businessTime = text(raw['businessTime']);
+  if (businessTime !== null && HH_MM.test(businessTime)) return businessTime;
+  const createdAt = text(sale.createdAt);
+  if (createdAt !== null && HH_MM.test(createdAt.slice(11, 16))) {
+    return createdAt.slice(11, 16);
+  }
+  return null;
 }
 
 function withShopOverride(dto: ReceiptDto, shop: ReceiptShopInfo): ReceiptDto {

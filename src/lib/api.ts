@@ -18,8 +18,10 @@ import type {
   ProductUnit,
   RefundDto as CanonicalRefundDto,
   SaleDto,
+  SaleLineDto,
   SaleRequest,
   ShiftDto,
+  ShopSnapshot,
 } from '../../shared/types'
 
 /** Base path for every Pages Function endpoint. */
@@ -117,6 +119,38 @@ function finiteNumber(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
+function nullableFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function textOr(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function nullableTextOr(value: unknown): string | null {
+  return typeof value === 'string' ? value : null
+}
+
+function currencyOf(value: unknown, fallback: CurrencyCode): CurrencyCode {
+  return value === 'USD' || value === 'TL' || value === 'SYP' ? value : fallback
+}
+
+function paymentMethodOf(value: unknown): PaymentMethod {
+  return value === 'shamcash' ? 'shamcash' : 'cash'
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : []
+}
+
+function objectOrNull(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : null
+}
+
 function productUnit(value: unknown): ProductUnit {
   return value === 'box' || value === 'set' ? value : 'piece'
 }
@@ -148,6 +182,124 @@ function mapCategory(raw: unknown): CategorySummary {
     nameEn: nullableText(row.nameEn),
     nameAr: nullableText(row.nameAr),
     active: row.active !== false,
+  }
+}
+
+/** Defensive map of the frozen `shop` snapshot (extra flat fields kept). */
+function mapShop(value: unknown): ShopSnapshot | undefined {
+  const row = objectOrNull(value)
+  if (row === null) return undefined
+  return {
+    shop_name_en: textOr(row.shop_name_en, 'Barhomnz'),
+    shop_name_ar: textOr(row.shop_name_ar, 'برهومنز'),
+    shop_phone: nullableTextOr(row.shop_phone),
+    shop_address_en: nullableTextOr(row.shop_address_en),
+    shop_address_ar: nullableTextOr(row.shop_address_ar),
+  }
+}
+
+/** One sale line with every money field coalesced to a finite number. */
+function mapSaleLine(raw: unknown): SaleLineDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    productId: finiteNumber(row.productId),
+    sku: textOr(row.sku),
+    nameEn: nullableTextOr(row.nameEn),
+    nameAr: nullableTextOr(row.nameAr),
+    qty: finiteNumber(row.qty),
+    unitPriceUsdCents: finiteNumber(row.unitPriceUsdCents),
+    unitCostUsdCents: finiteNumber(row.unitCostUsdCents),
+    grossLineTotalUsdCents: finiteNumber(row.grossLineTotalUsdCents),
+    allocatedDiscountUsdCents: finiteNumber(row.allocatedDiscountUsdCents),
+    netLineTotalUsdCents: finiteNumber(row.netLineTotalUsdCents),
+    profitUsdCents: finiteNumber(row.profitUsdCents),
+    allocatedDiscountPaymentMinor: finiteNumber(row.allocatedDiscountPaymentMinor),
+    netLineTotalMinor: finiteNumber(row.netLineTotalMinor),
+  }
+}
+
+/** Runtime receipt snapshot keys some backends attach to a sale DTO. */
+const SALE_RUNTIME_KEYS = [
+  'receipt',
+  'receiptSnapshot',
+  'receipt_snapshot',
+  'snapshot',
+  'businessTime',
+  'timeZone',
+] as const
+
+/**
+ * Defensive map of a `SaleDto` (review M8). Every money field is
+ * coalesced to a finite number, nullable money stays `null`, and
+ * `warnings`/`lines` default to `[]` — a partial backend response renders
+ * zeros instead of throwing. Runtime receipt-snapshot keys are preserved
+ * so `receiptFromSale` keeps preferring the frozen snapshot.
+ */
+export function mapSaleDto(raw: unknown): SaleDto {
+  const row = objectOrNull(raw) ?? {}
+  const dto: SaleDto = {
+    id: finiteNumber(row.id),
+    receiptNo: textOr(row.receiptNo),
+    shiftId: finiteNumber(row.shiftId),
+    businessDate: textOr(row.businessDate),
+    createdAt: textOr(row.createdAt),
+    status: row.status === 'refunded' ? 'refunded' : 'completed',
+    subtotalUsdCents: finiteNumber(row.subtotalUsdCents),
+    discountUsdCents: finiteNumber(row.discountUsdCents),
+    netUsdCents: finiteNumber(row.netUsdCents),
+    paymentMethod: paymentMethodOf(row.paymentMethod),
+    paymentCurrency: currencyOf(row.paymentCurrency, 'USD'),
+    rateId: nullableFiniteNumber(row.rateId),
+    rateUnitsPerUsd: nullableTextOr(row.rateUnitsPerUsd),
+    convertedSubtotalMinor: finiteNumber(row.convertedSubtotalMinor),
+    discountPaymentMinor: finiteNumber(row.discountPaymentMinor),
+    discountCurrency: currencyOf(row.discountCurrency, 'USD'),
+    totalDueMinor: finiteNumber(row.totalDueMinor),
+    tenderedMinor: nullableFiniteNumber(row.tenderedMinor),
+    changeMinor: nullableFiniteNumber(row.changeMinor),
+    shamcashReceiptNo: nullableTextOr(row.shamcashReceiptNo),
+    duplicateAcknowledged: row.duplicateAcknowledged === true,
+    warnings: stringList(row.warnings),
+    lines: Array.isArray(row.lines) ? row.lines.map(mapSaleLine) : [],
+  }
+  const shop = mapShop(row.shop)
+  if (shop !== undefined) dto.shop = shop
+  const target = dto as unknown as Record<string, unknown>
+  for (const key of SALE_RUNTIME_KEYS) {
+    if (row[key] !== undefined) target[key] = row[key]
+  }
+  return dto
+}
+
+/**
+ * Defensive map of a canonical `RefundDto` (review M8). Same coalescing
+ * rule as {@link mapSaleDto}: missing/NaN money renders as 0, missing
+ * `receiptSnapshot` renders as `null`.
+ */
+export function mapRefundDto(raw: unknown): CanonicalRefundDto {
+  const row = objectOrNull(raw) ?? {}
+  const receiptSnapshot = objectOrNull(row.receiptSnapshot)
+  return {
+    id: finiteNumber(row.id),
+    saleId: finiteNumber(row.saleId),
+    shiftId: finiteNumber(row.shiftId),
+    businessDate: textOr(row.businessDate),
+    createdAt: textOr(row.createdAt),
+    subtotalUsdCents: finiteNumber(row.subtotalUsdCents),
+    discountUsdCents: finiteNumber(row.discountUsdCents),
+    netUsdCents: finiteNumber(row.netUsdCents),
+    paymentMethod: paymentMethodOf(row.paymentMethod),
+    paymentCurrency: currencyOf(row.paymentCurrency, 'USD'),
+    rateId: nullableFiniteNumber(row.rateId),
+    rateUnitsPerUsd: nullableTextOr(row.rateUnitsPerUsd),
+    convertedSubtotalMinor: finiteNumber(row.convertedSubtotalMinor),
+    discountPaymentMinor: finiteNumber(row.discountPaymentMinor),
+    totalDueMinor: finiteNumber(row.totalDueMinor),
+    externalRef: nullableTextOr(row.externalRef),
+    shamcashSentConfirmed: row.shamcashSentConfirmed === true,
+    actor: nullableTextOr(row.actor),
+    clientRequestId: textOr(row.clientRequestId),
+    receiptSnapshot: receiptSnapshot as CanonicalRefundDto['receiptSnapshot'],
   }
 }
 
@@ -449,12 +601,13 @@ export const salesApi = {
     if (params.to) search.set('to', params.to)
     if (params.shiftId !== undefined) search.set('shiftId', String(params.shiftId))
     const query = search.toString()
-    return requestJson<SaleDto[]>(`/sales${query ? `?${query}` : ''}`)
+    const rows = await requestJson<unknown[]>(`/sales${query ? `?${query}` : ''}`)
+    return Array.isArray(rows) ? rows.map(mapSaleDto) : []
   },
 
   /** GET `/api/sales/:id` — one sale with lines (`404 SALE_NOT_FOUND`). */
   async get(id: number): Promise<SaleDto> {
-    return requestJson<SaleDto>(`/sales/${id}`)
+    return mapSaleDto(await requestJson<unknown>(`/sales/${id}`))
   },
 
   /**
@@ -467,10 +620,12 @@ export const salesApi = {
    * returns the original sale (200).
    */
   async create(input: SaleRequest): Promise<SaleDto> {
-    return requestJson<SaleDto>('/sales', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    })
+    return mapSaleDto(
+      await requestJson<unknown>('/sales', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
   },
 }
 
@@ -496,10 +651,12 @@ export const refundsApi = {
    * returns the original refund.
    */
   async create(saleId: number, input: RefundCreateInput): Promise<RefundDto> {
-    return requestJson<RefundDto>(`/sales/${saleId}/refunds`, {
-      method: 'POST',
-      body: JSON.stringify(input),
-    })
+    return mapRefundDto(
+      await requestJson<unknown>(`/sales/${saleId}/refunds`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
   },
 }
 
@@ -585,6 +742,10 @@ export function closeShift(id: number, payload: ShiftClosePayload): Promise<Shif
 /*                                                                    */
 /* DTOs mirror `functions/api/reports.ts` field-for-field; the page   */
 /* reads them straight, so a rename there is a compile error here.    */
+/* They are NOT defensively mapped (review M8): every report cell is  */
+/* rendered through `formatMoneyMinor`/`formatUsdCents`, whose         */
+/* non-finite → 0 guard keeps a malformed payload from white-screening */
+/* the page.                                                          */
 /* ------------------------------------------------------------------ */
 
 // Appended import keeps the block self-contained (the top import list is

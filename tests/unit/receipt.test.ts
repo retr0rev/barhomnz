@@ -176,17 +176,17 @@ describe('receiptHtml', () => {
     expect(sale).not.toContain('استرداد');
   });
 
-  it('prefers nested dto.shop fields and falls back to settings defaults', () => {
+  it('prefers the frozen snake_case dto.shop fields and falls back to settings defaults', () => {
     const nested = receiptHtml({
       ...usdCashFixture,
       shop: {
-        nameEn: 'Nested EN',
-        nameAr: 'اسم متداخل',
-        phone: '+963 999 111 222',
-        addressEn: 'Nested Street',
-        addressAr: 'شارع متداخل',
+        shop_name_en: 'Nested EN',
+        shop_name_ar: 'اسم متداخل',
+        shop_phone: '+963 999 111 222',
+        shop_address_en: 'Nested Street',
+        shop_address_ar: 'شارع متداخل',
       },
-    } as unknown as ReceiptDto);
+    });
     expect(nested).toContain('اسم متداخل');
     expect(nested).toContain('Nested EN');
     expect(nested).toContain('+963 999 111 222');
@@ -202,6 +202,24 @@ describe('receiptHtml', () => {
     });
     expect(fallback).toContain('Barhomnz');
     expect(fallback).toContain('برهومنز');
+  })
+
+  it('prefers the frozen businessTime (+ timeZone) over the UTC createdAt slice (M4)', () => {
+    const html = receiptHtml({
+      ...usdCashFixture,
+      businessTime: '19:45',
+      timeZone: 'Asia/Damascus',
+    });
+    expect(html).toContain('2026-12-09 19:45');
+    expect(html).toContain('Asia/Damascus');
+    expect(html).not.toContain('14:30');
+
+    // Older DTOs without businessTime keep the createdAt fallback.
+    const legacy = receiptHtml({
+      ...usdCashFixture,
+      createdAt: '2026-12-09T09:05:00.000Z',
+    });
+    expect(legacy).toContain('2026-12-09 09:05');
   });
 
   it('never invents a meta date when the DTO carries none', () => {

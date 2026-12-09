@@ -13,12 +13,15 @@
  *
  * Idempotency-key lifecycle (`clientRequestId`, generated lazily at the
  * first submit attempt via a ref): the same key is kept across retries of
- * the same intent — including after errors and for the duplicate-ShamCash
- * "use anyway" resubmission — so the server can replay the original sale
- * instead of double-posting. It is regenerated only on success (ticket
- * cleared) or when the cart contents change after a failed attempt (a new
- * intent; detected by watching the cart signature while the post-error
- * dirty flag is set).
+ * the same intent — including for the duplicate-ShamCash "use anyway"
+ * resubmission — so the server can replay the original sale instead of
+ * double-posting. The exact payload is frozen at submit. Only a
+ * **definitive** 4xx rejection unlocks the ticket: a cart change after it
+ * is a new intent and regenerates the key. A network/5xx/unknown failure
+ * (see `isAmbiguousSaleError`) may have posted, so the ticket locks and
+ * the cashier must retry the frozen payload (same key) or explicitly
+ * discard (two-step inline confirm). The key is also regenerated on
+ * success (ticket cleared) and on discard.
  *
  * Shift state here is a read-only mirror of `GET /api/shifts/current`:
  * the TopBar `ShiftBar` owns open/close and does not push updates, so this
@@ -55,7 +58,7 @@ import {
   type CartState,
   type PreviewTotals,
 } from '../lib/cart'
-import { parseMoneyInput, saleErrorKey, validateCheckout } from '../lib/checkout'
+import { isAmbiguousSaleError, parseMoneyInput, saleErrorKey, validateCheckout } from '../lib/checkout'
 import { DecimalParseError, type DecimalParseReason } from '../components/ShiftBar'
 import { formatMoneyMinor, formatUsdCents } from '../lib/format'
 import { generateReceiptPdf } from '../lib/pdf'
@@ -268,9 +271,17 @@ export function Pos({ query }: PosProps) {
   const [completedSale, setCompletedSale] = useState<SaleDto | null>(null)
   const [pdfBusy, setPdfBusy] = useState(false)
   const [saleActionError, setSaleActionError] = useState<string | null>(null)
+  // Ambiguous-failure lifecycle (review I6): the last submit may have posted
+  // but the client never learned the result. The ticket stays locked until
+  // the cashier retries the frozen payload or explicitly discards it.
+  const [pendingUnknown, setPendingUnknown] = useState(false)
+  const [discardConfirm, setDiscardConfirm] = useState(false)
 
   const clientRequestIdRef = useRef<string | null>(null)
   const failedAttemptRef = useRef(false)
+  // Exact payload of the in-flight/ambiguous submit. A retry resends this
+  // frozen request (same clientRequestId) instead of rebuilding from state.
+  const pendingRequestRef = useRef<SaleRequest | null>(null)
 
   // Esc dismisses the success / duplicate-warning dialogs (Task 16 a11y).
   // Both handlers are hoisted function declarations defined below.
@@ -435,10 +446,17 @@ export function Pos({ query }: PosProps) {
     convertedSubtotalMinor,
   })
   const submitDisabled =
-    processing || validation !== null || discountParsed.reason !== null || tenderedParsed.reason !== null
+    processing ||
+    pendingUnknown ||
+    validation !== null ||
+    discountParsed.reason !== null ||
+    tenderedParsed.reason !== null
+  // While a sale result is unknown the whole ticket is frozen: editing it
+  // would silently change the intent behind the pending idempotency key.
+  const locked = processing || pendingUnknown
 
   function handleCurrencyChange(next: CurrencyCode) {
-    if (next === currency) return
+    if (locked || next === currency) return
     setCurrency(next)
     // Discount/tendered are entered in the payment currency (C4); carrying
     // the same digits into another currency would silently reinterpret
@@ -449,12 +467,13 @@ export function Pos({ query }: PosProps) {
   }
 
   function handleMethodChange(next: PaymentMethod) {
-    if (next === paymentMethod) return
+    if (locked || next === paymentMethod) return
     setPaymentMethod(next)
     setServerError(null)
   }
 
   function handleClearTicket() {
+    if (locked) return
     setCart(clearCart())
     setDiscountText('')
     setTenderedText('')
@@ -462,6 +481,7 @@ export function Pos({ query }: PosProps) {
     setServerError(null)
     clientRequestIdRef.current = null
     failedAttemptRef.current = false
+    pendingRequestRef.current = null
   }
 
   function parseMessageFor(text: string): string {
@@ -475,8 +495,79 @@ export function Pos({ query }: PosProps) {
     }
   }
 
-  async function submitSale(options?: { acknowledgeDuplicateShamcash?: boolean }) {
+  /**
+   * Send one exact `SaleRequest` and route the outcome:
+   * - success → clear the ticket and unlock;
+   * - `DUPLICATE_SHAMCASH` (definitive 409) → existing warning dialog; the
+   *   acknowledged retry resends this same frozen payload + flag;
+   * - ambiguous (network / 5xx / unknown) → keep the payload frozen and
+   *   lock the ticket behind the retry/discard panel;
+   * - any other 4xx → definitive rejection, unlock and let edits start a
+   *   new intent (key regenerated on the next cart change).
+   */
+  async function runSaleRequest(request: SaleRequest): Promise<void> {
     if (processing) return
+    setProcessing(true)
+    setServerError(null)
+    try {
+      const dto = await salesApi.create(request)
+      // Success: fresh intent next time, ticket + payment inputs cleared.
+      clientRequestIdRef.current = null
+      failedAttemptRef.current = false
+      pendingRequestRef.current = null
+      setPendingUnknown(false)
+      setDiscardConfirm(false)
+      setDuplicateEarlier(null)
+      setSaleActionError(null)
+      setCompletedSale(dto)
+      setCart(clearCart())
+      setDiscountText('')
+      setTenderedText('')
+      setShamcashNo('')
+      void reloadProducts()
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.code === 'DUPLICATE_SHAMCASH') {
+        // Definitive rejection, but the frozen payload is kept for the
+        // deliberate "use anyway" retry (same clientRequestId + ack flag).
+        failedAttemptRef.current = true
+        setPendingUnknown(false)
+        setDiscardConfirm(false)
+        const earlier = earlierFromDetails(error.details)
+        if (earlier) {
+          setDuplicateEarlier(earlier)
+        } else {
+          setServerError(t.checkout[saleErrorKey(error.code)])
+        }
+      } else if (isAmbiguousSaleError(error)) {
+        // The sale may have posted. Freeze the payload (same key on retry)
+        // and lock the ticket until the cashier retries or discards.
+        pendingRequestRef.current = request
+        setPendingUnknown(true)
+      } else if (error instanceof ApiRequestError) {
+        // Definitive 4xx: nothing was posted; editable again. The next
+        // cart change is a new intent and regenerates the key.
+        failedAttemptRef.current = true
+        pendingRequestRef.current = null
+        setPendingUnknown(false)
+        setDiscardConfirm(false)
+        setServerError(t.checkout[saleErrorKey(error.code)])
+        if (error.code === 'INSUFFICIENT_STOCK' || error.code === 'PRODUCT_NOT_FOUND') {
+          void reloadProducts()
+        }
+        if (error.code === 'NO_OPEN_SHIFT' || error.code === 'RATE_NOT_SET') {
+          void refreshShiftAndRates()
+        }
+      } else {
+        // Unreachable: non-API throws are classified as ambiguous above.
+        setServerError(t.checkout.errGeneric)
+      }
+    } finally {
+      setProcessing(false)
+    }
+  }
+
+  async function submitSale(options?: { acknowledgeDuplicateShamcash?: boolean }): Promise<void> {
+    if (processing || pendingUnknown) return
 
     const discountMinor = discountParsed.minor
     if (discountText.trim() !== '' && discountMinor === null) {
@@ -508,6 +599,7 @@ export function Pos({ query }: PosProps) {
         acknowledgeDuplicateShamcash: options?.acknowledgeDuplicateShamcash,
       })
     } catch (error) {
+      // A local validation failure is definitive: nothing left the browser.
       failedAttemptRef.current = true
       if (error instanceof CartError) {
         setServerError(t.checkout[saleErrorKey(error.code)])
@@ -519,44 +611,40 @@ export function Pos({ query }: PosProps) {
       throw error
     }
 
-    setProcessing(true)
-    setServerError(null)
-    try {
-      const dto = await salesApi.create(request)
-      // Success: fresh intent next time, ticket + payment inputs cleared.
-      clientRequestIdRef.current = null
-      failedAttemptRef.current = false
-      setDuplicateEarlier(null)
-      setSaleActionError(null)
-      setCompletedSale(dto)
-      setCart(clearCart())
-      setDiscountText('')
-      setTenderedText('')
-      setShamcashNo('')
-      void reloadProducts()
-    } catch (error) {
-      failedAttemptRef.current = true
-      if (error instanceof ApiRequestError && error.code === 'DUPLICATE_SHAMCASH') {
-        const earlier = earlierFromDetails(error.details)
-        if (earlier) {
-          setDuplicateEarlier(earlier)
-        } else {
-          setServerError(t.checkout[saleErrorKey(error.code)])
-        }
-      } else if (error instanceof ApiRequestError) {
-        setServerError(t.checkout[saleErrorKey(error.code)])
-        if (error.code === 'INSUFFICIENT_STOCK' || error.code === 'PRODUCT_NOT_FOUND') {
-          void reloadProducts()
-        }
-        if (error.code === 'NO_OPEN_SHIFT' || error.code === 'RATE_NOT_SET') {
-          void refreshShiftAndRates()
-        }
-      } else {
-        setServerError(t.checkout.errGeneric)
-      }
-    } finally {
-      setProcessing(false)
+    // Freeze the exact payload for this attempt (retry + ack use this).
+    pendingRequestRef.current = request
+    await runSaleRequest(request)
+  }
+
+  /** Retry the frozen payload unchanged (same clientRequestId). */
+  function retryFrozenSale(): void {
+    const frozen = pendingRequestRef.current
+    if (frozen === null || processing) return
+    setDiscardConfirm(false)
+    void runSaleRequest(frozen)
+  }
+
+  /** Two-step discard: first click arms, second click drops pending + key. */
+  function discardFrozenSale(): void {
+    if (processing) return
+    if (!discardConfirm) {
+      setDiscardConfirm(true)
+      return
     }
+    pendingRequestRef.current = null
+    setPendingUnknown(false)
+    setDiscardConfirm(false)
+    clientRequestIdRef.current = null
+    failedAttemptRef.current = false
+    setServerError(null)
+  }
+
+  /** "Use anyway" after the duplicate-ShamCash warning (same frozen intent). */
+  function acknowledgeDuplicateAndRetry(): void {
+    const frozen = pendingRequestRef.current
+    setDuplicateEarlier(null)
+    if (frozen === null || processing) return
+    void runSaleRequest({ ...frozen, acknowledgeDuplicateShamcash: true })
   }
 
   async function handleDownloadSalePdf(dto: SaleDto) {
@@ -588,6 +676,7 @@ export function Pos({ query }: PosProps) {
     // Back to the ticket with every input intact; the pending idempotency
     // key is kept so an unchanged retry stays the same intent.
     setDuplicateEarlier(null)
+    pendingRequestRef.current = null
   }
 
   const filteredOut = products.length > 0 && visibleProducts.length === 0
@@ -667,7 +756,7 @@ export function Pos({ query }: PosProps) {
               const state = stockState(product)
               const name = displayName(product, lang, product.sku)
               const qty = cartQty(cart, product.id)
-              const addDisabled = processing || state === 'outOfStock' || qty >= product.onHand
+              const addDisabled = locked || state === 'outOfStock' || qty >= product.onHand
               return (
                 <article
                   key={product.id}
@@ -702,7 +791,7 @@ export function Pos({ query }: PosProps) {
                           <IconButton
                             aria-label={`${t.ticket.decrement}: ${name}`}
                             onClick={() => setCart((previous) => decrement(previous, product.id))}
-                            disabled={processing}
+                            disabled={locked}
                           >
                             <Icon name="minus" className="h-4 w-4" />
                           </IconButton>
@@ -740,7 +829,7 @@ export function Pos({ query }: PosProps) {
               <Button
                 variant="ghost"
                 onClick={handleClearTicket}
-                disabled={processing || ticketLines.length === 0}
+                disabled={locked || ticketLines.length === 0}
                 className="px-2 py-1 text-xs"
               >
                 {t.ticket.clear}
@@ -804,7 +893,7 @@ export function Pos({ query }: PosProps) {
                       <IconButton
                         aria-label={`${t.ticket.decrement}: ${name}`}
                         onClick={() => setCart((previous) => decrement(previous, line.product.id))}
-                        disabled={processing}
+                        disabled={locked}
                       >
                         <Icon name="minus" className="h-4 w-4" />
                       </IconButton>
@@ -814,14 +903,14 @@ export function Pos({ query }: PosProps) {
                       <IconButton
                         aria-label={`${t.ticket.increment}: ${name}`}
                         onClick={() => setCart((previous) => increment(previous, line.product))}
-                        disabled={processing || line.qty >= line.product.onHand}
+                        disabled={locked || line.qty >= line.product.onHand}
                       >
                         <Icon name="plus" className="h-4 w-4" />
                       </IconButton>
                       <IconButton
                         aria-label={`${t.ticket.remove}: ${name}`}
                         onClick={() => setCart((previous) => removeLine(previous, line.product.id))}
-                        disabled={processing}
+                        disabled={locked}
                       >
                         <Icon name="trash" className="h-4 w-4" />
                       </IconButton>
@@ -837,7 +926,7 @@ export function Pos({ query }: PosProps) {
           <SegmentedControl
             label={t.checkout.paymentMethod}
             value={paymentMethod}
-            disabled={processing}
+            disabled={locked}
             options={[
               { value: 'cash', label: t.checkout.cash },
               { value: 'shamcash', label: t.checkout.shamcash },
@@ -847,7 +936,7 @@ export function Pos({ query }: PosProps) {
           <SegmentedControl
             label={t.checkout.currency}
             value={currency}
-            disabled={processing}
+            disabled={locked}
             options={CURRENCIES.map((code) => ({ value: code, label: code }))}
             onChange={(next) => handleCurrencyChange(next as CurrencyCode)}
           />
@@ -895,7 +984,7 @@ export function Pos({ query }: PosProps) {
                 inputMode="decimal"
                 autoComplete="off"
                 value={discountText}
-                disabled={processing}
+                disabled={locked}
                 onChange={(event) => setDiscountText(event.target.value)}
                 placeholder="0"
                 className="w-28 rounded-lg border border-border bg-card px-2 py-1 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
@@ -928,7 +1017,7 @@ export function Pos({ query }: PosProps) {
                   inputMode="decimal"
                   autoComplete="off"
                   value={tenderedText}
-                  disabled={processing}
+                  disabled={locked}
                   onChange={(event) => setTenderedText(event.target.value)}
                   placeholder="0"
                   className="w-28 rounded-lg border border-border bg-card px-2 py-1 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
@@ -968,7 +1057,7 @@ export function Pos({ query }: PosProps) {
                 dir="ltr"
                 autoComplete="off"
                 value={shamcashNo}
-                disabled={processing}
+                disabled={locked}
                 onChange={(event) => setShamcashNo(event.target.value)}
                 placeholder={t.checkout.shamcashNoPlaceholder}
                 className={INPUT_CLASS}
@@ -985,6 +1074,34 @@ export function Pos({ query }: PosProps) {
               {totalDueMinor !== null ? formatMoneyMinor(totalDueMinor, currency, lang) : '—'}
             </span>
           </div>
+
+          {pendingUnknown ? (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="space-y-2 rounded-lg bg-amber-50 px-3 py-2 ring-1 ring-inset ring-amber-600/20"
+            >
+              <p className="text-sm font-medium text-amber-900">{t.checkout.errAmbiguous}</p>
+              <p className="text-xs text-amber-800">{t.checkout.cartLockedHint}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  onClick={retryFrozenSale}
+                  disabled={processing}
+                  className="px-3 py-1.5 text-xs"
+                >
+                  {processing ? t.checkout.processing : t.checkout.retrySameSale}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={discardFrozenSale}
+                  disabled={processing}
+                  className="px-3 py-1.5 text-xs"
+                >
+                  {discardConfirm ? t.checkout.discardConfirm : t.checkout.discardSale}
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           {serverError ? (
             <p role="alert" className="text-sm text-rose-600">
@@ -1117,10 +1234,7 @@ export function Pos({ query }: PosProps) {
                 {t.history.cancel}
               </Button>
               <Button
-                onClick={() => {
-                  setDuplicateEarlier(null)
-                  void submitSale({ acknowledgeDuplicateShamcash: true })
-                }}
+                onClick={acknowledgeDuplicateAndRetry}
                 disabled={processing}
               >
                 {processing ? t.checkout.processing : t.checkout.useAnyway}

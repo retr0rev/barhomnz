@@ -25,7 +25,11 @@ import {
 import { formatMoneyMinor } from '../lib/format'
 import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt, type ReceiptPrintOptions } from '../lib/receipt'
-import { refundToReceiptDto, saleToReceiptDto } from '../lib/receiptFromSale'
+import {
+  formatSaleTime,
+  refundToReceiptDto,
+  saleToReceiptDto,
+} from '../lib/receiptFromSale'
 import { useI18n } from '../i18n'
 import { Badge, Button, Icon, IconButton, useEscapeKey } from './ui'
 
@@ -46,11 +50,6 @@ function truncateMiddle(value: string, max = 14): string {
   const tail = Math.ceil((max - 1) / 2)
   const head = max - 1 - tail
   return `${value.slice(0, head)}…${value.slice(-tail)}`
-}
-
-/** `HH:MM` from a UTC ISO timestamp, or null when not parseable. */
-function timeFromIso(value: string): string | null {
-  return /^\d{2}:\d{2}$/.test(value.slice(11, 16)) ? value.slice(11, 16) : null
 }
 
 export interface SalesHistoryProps {
@@ -348,7 +347,7 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                   0,
                 )
                 const shamcashNo = sale.shamcashReceiptNo?.trim() ?? ''
-                const time = timeFromIso(sale.createdAt)
+                const time = formatSaleTime(sale)
                 return (
                   <li key={sale.id} className="px-5 py-3">
                     <div className="flex flex-wrap items-start justify-between gap-3">

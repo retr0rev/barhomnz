@@ -25,6 +25,9 @@ import type { Bidi } from 'bidi-js';
 
 const FONT_FILE = 'NotoSansArabic-Regular.ttf';
 const FONT_FAMILY = 'NotoSansArabic';
+/** Font file/family exported for the report PDF renderer (same VFS font). */
+export const ARABIC_FONT_FILE = FONT_FILE;
+export const ARABIC_FONT_FAMILY = FONT_FAMILY;
 const ARABIC_PATTERN = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const PAGE_WIDTH_MM = 80;
 const PAGE_HEIGHT_MM = 220;
@@ -57,17 +60,10 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
-function objectRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object'
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 /**
- * Resolve shop-header fields defensively (same rule as `receipt.ts`):
- * prefer a nested `shop { nameEn, nameAr, phone, addressEn, addressAr }`
- * snapshot when present, fall back to the flat `ReceiptDto` fields, then
- * to the settings defaults.
+ * Resolve shop-header fields from the typed, snake_case `ReceiptDto.shop`
+ * snapshot frozen at sale time (review M5), falling back to the flat
+ * `ReceiptDto` fields for older DTOs, then to the settings defaults.
  */
 function resolveShopForPdf(dto: ReceiptDto): {
   nameAr: string;
@@ -76,12 +72,13 @@ function resolveShopForPdf(dto: ReceiptDto): {
   addresses: string[];
 } {
   const raw = dto as unknown as Record<string, unknown>;
-  const shop = objectRecord(raw['shop']);
+  const shop = dto.shop;
   const addresses: string[] = [];
   for (const candidate of [
-    shop['addressAr'],
-    shop['addressEn'],
-    shop['address'],
+    shop?.shop_address_ar,
+    shop?.shop_address_en,
+    raw['shopAddressAr'],
+    raw['shopAddressEn'],
     raw['shopAddress'],
   ]) {
     const text = nonEmptyString(candidate);
@@ -91,19 +88,19 @@ function resolveShopForPdf(dto: ReceiptDto): {
   }
   return {
     nameAr:
-      nonEmptyString(shop['nameAr']) ??
+      nonEmptyString(shop?.shop_name_ar) ??
       nonEmptyString(raw['shopNameAr']) ??
       DEFAULT_SHOP_NAME_AR,
     nameEn:
-      nonEmptyString(shop['nameEn']) ??
+      nonEmptyString(shop?.shop_name_en) ??
       nonEmptyString(raw['shopNameEn']) ??
       DEFAULT_SHOP_NAME_EN,
-    phone: nonEmptyString(shop['phone']) ?? nonEmptyString(raw['shopPhone']),
+    phone: nonEmptyString(shop?.shop_phone) ?? nonEmptyString(raw['shopPhone']),
     addresses,
   };
 }
 
-function hasArabic(text: string): boolean {
+export function hasArabic(text: string): boolean {
   return ARABIC_PATTERN.test(text);
 }
 
@@ -112,7 +109,7 @@ interface ArabicReshaperModule {
   convertArabic(text: string): string;
 }
 
-interface ArabicShaper {
+export interface ArabicShaper {
   /** Logical-order text -> visual-order, presentation-form text. */
   shape(text: string): string;
 }
@@ -120,7 +117,7 @@ interface ArabicShaper {
 let shaperPromise: Promise<ArabicShaper> | null = null;
 
 /** Lazily load the shaping libraries; cached after the first receipt. */
-function loadShaper(): Promise<ArabicShaper> {
+export function loadShaper(): Promise<ArabicShaper> {
   shaperPromise ??= (async () => {
     // @ts-expect-error arabic-reshaper ships no type declarations
     const reshaperImport = await import('arabic-reshaper');
@@ -157,10 +154,12 @@ let fontBase64Promise: Promise<string> | null = null;
  * fall back to reading the committed file from disk — the dynamic
  * `node:` imports are marked `@vite-ignore` so the browser bundle never
  * tries to resolve them, and they are only reached if the fetch failed.
+ *
+ * Exported for the report PDF renderer (`reportPdf.ts`), which embeds the
+ * same Noto Sans Arabic font.
  */
-function loadFontBase64(): Promise<string> {
-  fontBase64Promise ??= (async () => {
-    try {
+export function loadFontBase64(): Promise<string> {
+  fontBase64Promise ??= (async () => {    try {
       // Root-served SPA: public/ assets live at /fonts/... (no BASE_URL
       // subpath deployment in this app).
       const response = await fetch(`/fonts/${FONT_FILE}`);
@@ -460,15 +459,24 @@ export async function generateReceiptPdf(
   drawDivider();
   drawLine(`Receipt ${dto.receiptNo}`, { size: 10 });
   const createdAtText = typeof dto.createdAt === 'string' ? dto.createdAt : '';
-  const timePart = /^\d{2}:\d{2}$/.test(createdAtText.slice(11, 16))
-    ? createdAtText.slice(11, 16)
-    : '';
+  // Store-local wall clock frozen at sale time (review M4) wins over the
+  // UTC `createdAt` slice; older snapshots keep the old fallback.
+  const frozenTime = nonEmptyString(dto.businessTime);
+  const timePart =
+    frozenTime !== null && /^\d{2}:\d{2}$/.test(frozenTime)
+      ? frozenTime
+      : /^\d{2}:\d{2}$/.test(createdAtText.slice(11, 16))
+        ? createdAtText.slice(11, 16)
+        : '';
   const businessDateText = typeof dto.businessDate === 'string' ? dto.businessDate : '';
   const metaDateText = timePart
     ? `${businessDateText}  ${timePart}`.trim()
     : businessDateText;
   if (metaDateText.length > 0) {
-    drawLine(metaDateText, { size: 9, gapAfter: 3 });
+    drawLine(metaDateText, { size: 9, gapAfter: timePart ? 1 : 3 });
+  }
+  if (timePart && dto.timeZone) {
+    drawLine(`(${dto.timeZone})`, { size: 7, gapAfter: 3 });
   }
   drawDivider();
 

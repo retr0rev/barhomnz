@@ -7,11 +7,15 @@
  * of a broken form.
  *
  * One `newClientRequestId()` is generated per form intent. It is shown
- * beside the form, kept unchanged on submit failure (retry with the same
- * key is idempotent server-side) and regenerated only after a successful
- * post or an explicit reset.
+ * beside the form and frozen into the submitted payload. A **definitive**
+ * 4xx rejection leaves the form editable: the next edit is a new intent and
+ * regenerates the key (so a corrected retry never replays the old
+ * purchase). A network/5xx/unknown failure may have posted, so the form
+ * locks and the cashier must retry the frozen payload (same key) or
+ * explicitly discard it — the documented escape hatch for checking the
+ * history first.
  */
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ApiRequestError,
   newClientRequestId,
@@ -20,8 +24,10 @@ import {
   suppliersApi,
   type ProductSummary,
   type PurchaseDto,
+  type PurchaseInput,
   type SupplierDto,
 } from '../lib/api'
+import { isAmbiguousSaleError } from '../lib/checkout'
 import { formatUsdCents } from '../lib/format'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
@@ -105,6 +111,12 @@ export function Purchases() {
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  // Ambiguous-failure lifecycle (review I6): a network/5xx failure may have
+  // posted, so the form locks until the frozen payload is retried/discarded.
+  const [pendingUnknown, setPendingUnknown] = useState(false)
+  const [discardConfirm, setDiscardConfirm] = useState(false)
+  const pendingRequestRef = useRef<PurchaseInput | null>(null)
+  const definitiveFailureRef = useRef(false)
 
   const [history, setHistory] = useState<PurchaseDto[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
@@ -160,6 +172,24 @@ export function Purchases() {
 
   const totalUsdCents = parsedLines.reduce((sum, entry) => sum + (entry.lineTotal ?? 0), 0)
 
+  // A payload edit after a definitive rejection is a new intent: drop the
+  // old idempotency key so the corrected retry cannot replay the rejected
+  // receipt. Ambiguous failures never set the flag (the form is locked).
+  const formSignature = [
+    supplierId,
+    invoiceRef,
+    note,
+    ...lines.map((line) => `${line.key}:${line.productId}:${line.qty}:${line.unitCost}`),
+  ].join('|')
+  useEffect(() => {
+    if (!definitiveFailureRef.current) return
+    definitiveFailureRef.current = false
+    setClientRequestId(newClientRequestId())
+    setFormError(null)
+  }, [formSignature])
+
+  const locked = submitting || pendingUnknown
+
   function updateLine(key: number, patch: Partial<LineDraft>) {
     setLines((previous) =>
       previous.map((line) => (line.key === key ? { ...line, ...patch } : line)),
@@ -182,6 +212,10 @@ export function Purchases() {
     setClientRequestId(newClientRequestId())
     setFormError(null)
     setSuccessMessage(null)
+    pendingRequestRef.current = null
+    definitiveFailureRef.current = false
+    setPendingUnknown(false)
+    setDiscardConfirm(false)
   }
 
   function validate(): string | null {
@@ -205,6 +239,7 @@ export function Purchases() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (locked) return
     const invalid = validate()
     if (invalid) {
       setSuccessMessage(null)
@@ -212,30 +247,74 @@ export function Purchases() {
       return
     }
 
+    const payload: PurchaseInput = {
+      clientRequestId,
+      supplierId: Number(supplierId),
+      invoiceRef: invoiceRef.trim() || null,
+      note: note.trim() || null,
+      lines: parsedLines.map((entry) => ({
+        productId: Number(entry.line.productId),
+        qty: entry.qty as number,
+        unitCostUsdCents: entry.cost as number,
+      })),
+    }
+    // Freeze the exact payload for this intent; retries resend it verbatim.
+    pendingRequestRef.current = payload
+    await runPurchaseRequest(payload)
+  }
+
+  /**
+   * Post one exact payload and route the outcome. Ambiguous failures keep
+   * the payload frozen and lock the form; definitive 4xx failures unlock it
+   * and arm key regeneration for the next edit.
+   */
+  async function runPurchaseRequest(payload: PurchaseInput): Promise<void> {
+    if (submitting) return
     setSubmitting(true)
     setFormError(null)
     setSuccessMessage(null)
     try {
-      await purchasesApi.create({
-        clientRequestId,
-        supplierId: Number(supplierId),
-        invoiceRef: invoiceRef.trim() || null,
-        note: note.trim() || null,
-        lines: parsedLines.map((entry) => ({
-          productId: Number(entry.line.productId),
-          qty: entry.qty as number,
-          unitCostUsdCents: entry.cost as number,
-        })),
-      })
+      await purchasesApi.create(payload)
+      setPendingUnknown(false)
+      setDiscardConfirm(false)
       resetForm()
       setSuccessMessage(t.purchases.posted)
       await loadHistory()
     } catch (err) {
-      // Keep the same clientRequestId so a retry is idempotent.
-      setFormError(submitError(err))
+      if (isAmbiguousSaleError(err)) {
+        pendingRequestRef.current = payload
+        setPendingUnknown(true)
+      } else {
+        definitiveFailureRef.current = true
+        pendingRequestRef.current = null
+        setPendingUnknown(false)
+        setDiscardConfirm(false)
+        setFormError(submitError(err))
+      }
     } finally {
       setSubmitting(false)
     }
+  }
+
+  function retryFrozenPurchase(): void {
+    const frozen = pendingRequestRef.current
+    if (frozen === null || submitting) return
+    setDiscardConfirm(false)
+    void runPurchaseRequest(frozen)
+  }
+
+  function discardFrozenPurchase(): void {
+    if (submitting) return
+    if (!discardConfirm) {
+      setDiscardConfirm(true)
+      return
+    }
+    pendingRequestRef.current = null
+    setPendingUnknown(false)
+    setDiscardConfirm(false)
+    definitiveFailureRef.current = false
+    setClientRequestId(newClientRequestId())
+    setFormError(null)
   }
 
   const noProducts = !loadingData && products.length === 0
@@ -285,6 +364,7 @@ export function Purchases() {
                     id="purchase-supplier"
                     required
                     value={supplierId}
+                    disabled={locked}
                     onChange={(event) => setSupplierId(event.target.value)}
                     className={INPUT_CLASS}
                   >
@@ -308,6 +388,7 @@ export function Purchases() {
                     id="purchase-invoice"
                     maxLength={100}
                     value={invoiceRef}
+                    disabled={locked}
                     onChange={(event) => setInvoiceRef(event.target.value)}
                     placeholder={t.purchases.invoiceRefPlaceholder}
                     className={INPUT_CLASS}
@@ -323,6 +404,7 @@ export function Purchases() {
                   id="purchase-note"
                   maxLength={1000}
                   value={note}
+                  disabled={locked}
                   onChange={(event) => setNote(event.target.value)}
                   placeholder={t.purchases.notePlaceholder}
                   className={INPUT_CLASS}
@@ -338,7 +420,7 @@ export function Purchases() {
                     variant="secondary"
                     className="px-2.5 py-1 text-xs"
                     onClick={addLine}
-                    disabled={submitting}
+                    disabled={locked}
                   >
                     <Icon name="plus" className="h-3.5 w-3.5" />
                     {t.purchases.addLine}
@@ -363,6 +445,7 @@ export function Purchases() {
                           <select
                             id={`purchase-product-${line.key}`}
                             value={line.productId}
+                            disabled={locked}
                             onChange={(event) =>
                               updateLine(line.key, { productId: event.target.value })
                             }
@@ -385,6 +468,7 @@ export function Purchases() {
                             id={`purchase-qty-${line.key}`}
                             inputMode="numeric"
                             value={line.qty}
+                            disabled={locked}
                             onChange={(event) => updateLine(line.key, { qty: event.target.value })}
                             placeholder={t.purchases.qty}
                             className={INPUT_CLASS}
@@ -399,6 +483,7 @@ export function Purchases() {
                             id={`purchase-cost-${line.key}`}
                             inputMode="decimal"
                             value={line.unitCost}
+                            disabled={locked}
                             onChange={(event) =>
                               updateLine(line.key, { unitCost: event.target.value })
                             }
@@ -417,7 +502,7 @@ export function Purchases() {
                           <IconButton
                             aria-label={t.purchases.removeLine}
                             onClick={() => removeLine(line.key)}
-                            disabled={submitting}
+                            disabled={locked}
                           >
                             <Icon name="trash" className="h-4 w-4" />
                           </IconButton>
@@ -433,6 +518,36 @@ export function Purchases() {
                 <span className="tabular-nums">{formatUsdCents(totalUsdCents, lang)}</span>
               </div>
 
+              {pendingUnknown ? (
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="space-y-2 rounded-lg bg-amber-50 px-3 py-2 ring-1 ring-inset ring-amber-600/20"
+                >
+                  <p className="text-sm font-medium text-amber-900">
+                    {t.purchases.errAmbiguous}
+                  </p>
+                  <p className="text-xs text-amber-800">{t.purchases.lockedHint}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      onClick={retryFrozenPurchase}
+                      disabled={submitting}
+                      className="px-3 py-1.5 text-xs"
+                    >
+                      {submitting ? t.purchases.submitting : t.purchases.retrySamePurchase}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onClick={discardFrozenPurchase}
+                      disabled={submitting}
+                      className="px-3 py-1.5 text-xs"
+                    >
+                      {discardConfirm ? t.purchases.discardConfirm : t.purchases.discardPurchase}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
               {formError ? (
                 <p role="alert" className="text-sm text-rose-600">
                   {formError}
@@ -445,10 +560,10 @@ export function Purchases() {
               ) : null}
 
               <div className="flex items-center justify-end gap-2">
-                <Button variant="secondary" onClick={resetForm} disabled={submitting}>
+                <Button variant="secondary" onClick={resetForm} disabled={locked}>
                   {t.purchases.reset}
                 </Button>
-                <Button type="submit" disabled={submitting || noProducts}>
+                <Button type="submit" disabled={locked || noProducts}>
                   {submitting ? t.purchases.submitting : t.purchases.submit}
                 </Button>
               </div>
