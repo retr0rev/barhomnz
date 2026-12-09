@@ -54,12 +54,45 @@ export default function App() {
     setLowStockCount(kpis.lowStockCount)
   }, [])
 
+  // Global '/' shortcut: focus the top-bar product search (Task 16 a11y).
+  // Skipped while typing (input/textarea/select/contentEditable), with a
+  // modifier held, and while a dialog or drawer is open so focus never
+  // escapes a modal.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName?.toLowerCase()
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        target?.isContentEditable
+      ) {
+        return
+      }
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      const search = document.getElementById('global-search')
+      if (!(search instanceof HTMLInputElement)) return
+      event.preventDefault()
+      search.focus()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   return (
     <div className="flex h-screen overflow-hidden bg-canvas text-ink">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:border focus:border-border focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-ink focus:shadow-lg"
+      >
+        {t.a11y.skipToContent}
+      </a>
       <Sidebar view={view} onNavigate={setView} lowStockCount={lowStockCount} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar query={query} onQueryChange={setQuery} />
-        <main className="min-h-0 flex-1 overflow-y-auto">
+        <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus:outline-none">
           {view === 'pos' ? (
             <Pos query={query} />
           ) : view === 'inventory' ? (

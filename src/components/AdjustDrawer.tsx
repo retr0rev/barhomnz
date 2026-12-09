@@ -11,7 +11,7 @@ import type { AdjustmentReason } from '../../shared/types'
 import { ApiRequestError, productsApi, type ProductSummary } from '../lib/api'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
-import { Button, Icon, IconButton } from './ui'
+import { Button, Icon, IconButton, useEscapeKey } from './ui'
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -66,6 +66,10 @@ export function AdjustDrawer({ product, onClose, onAdjusted }: AdjustDrawerProps
       setSubmitting(false)
     }
   }, [product?.id])
+
+  // Esc closes the drawer unless a submit is in flight (Task 16 a11y).
+  // `close` is a hoisted function declaration defined below.
+  useEscapeKey(product !== null, close)
 
   if (!product) return null
 

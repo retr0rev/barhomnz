@@ -11,6 +11,9 @@ export const ar: Messages = {
     name: 'برهومنز',
     tagline: 'نقطة البيع والمخزون',
   },
+  a11y: {
+    skipToContent: 'تجاوز إلى المحتوى',
+  },
   nav: {
     pos: 'نقطة البيع',
     inventory: 'المخزون والتخزين',

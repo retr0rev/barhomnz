@@ -14,6 +14,9 @@ export const en = {
     name: 'Barhomnz',
     tagline: 'POS & Storage',
   },
+  a11y: {
+    skipToContent: 'Skip to content',
+  },
   nav: {
     pos: 'POS Checkout',
     inventory: 'Inventory & Storage',

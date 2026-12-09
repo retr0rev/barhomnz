@@ -63,7 +63,7 @@ import { printReceipt } from '../lib/receipt'
 import { saleToReceiptDto } from '../lib/receiptFromSale'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
-import { Badge, Button, IconButton, Icon, type BadgeTone } from '../components/ui'
+import { Badge, Button, IconButton, Icon, useEscapeKey, type BadgeTone } from '../components/ui'
 import { SalesHistory } from '../components/SalesHistory'
 
 interface PosProps {
@@ -225,7 +225,7 @@ function SegmentedControl({
               aria-pressed={active}
               disabled={disabled}
               onClick={() => onChange(option.value)}
-              className={`flex-1 px-2 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+              className={`flex-1 px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/40 disabled:opacity-50 ${
                 active
                   ? 'bg-primary text-white'
                   : 'bg-card text-slate-600 hover:bg-slate-50 hover:text-ink'
@@ -271,6 +271,11 @@ export function Pos({ query }: PosProps) {
 
   const clientRequestIdRef = useRef<string | null>(null)
   const failedAttemptRef = useRef(false)
+
+  // Esc dismisses the success / duplicate-warning dialogs (Task 16 a11y).
+  // Both handlers are hoisted function declarations defined below.
+  useEscapeKey(completedSale !== null, closeCompletedSale)
+  useEscapeKey(duplicateEarlier !== null && !processing, cancelDuplicate)
 
   const productsById = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
@@ -610,7 +615,7 @@ export function Pos({ query }: PosProps) {
             type="button"
             onClick={() => setCategoryId('all')}
             aria-pressed={categoryId === 'all'}
-            className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${
+            className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/40 ${
               categoryId === 'all'
                 ? 'border-primary bg-primary text-white'
                 : 'border-border bg-card text-slate-600 hover:border-primary/40 hover:text-ink'
@@ -626,7 +631,7 @@ export function Pos({ query }: PosProps) {
                 type="button"
                 onClick={() => setCategoryId(category.id)}
                 aria-pressed={active}
-                className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/40 ${
                   active
                     ? 'border-primary bg-primary text-white'
                     : 'border-border bg-card text-slate-600 hover:border-primary/40 hover:text-ink'

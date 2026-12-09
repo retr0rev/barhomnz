@@ -24,6 +24,7 @@ export function TopBar({ query, onQueryChange, onShiftChange }: TopBarProps) {
           className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
         />
         <input
+          id="global-search"
           type="search"
           value={query}
           onChange={event => onQueryChange(event.target.value)}
@@ -55,11 +56,11 @@ export function TopBar({ query, onQueryChange, onShiftChange }: TopBarProps) {
           lang={lang === 'en' ? 'ar' : 'en'}
         >
           <Icon name="globe" className="h-4 w-4" />
-          <span className="text-sm">{t.topbar.langToggle}</span>
+          <span className="hidden text-sm sm:inline">{t.topbar.langToggle}</span>
         </Button>
 
         <div
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary ring-1 ring-primary/20"
+          className="hidden h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary ring-1 ring-primary/20 sm:grid"
           title={t.topbar.ownerMenu}
           aria-label={t.topbar.ownerMenu}
           role="img"

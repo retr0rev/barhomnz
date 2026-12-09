@@ -34,7 +34,7 @@ import {
 import { formatUsdCents } from '../lib/format'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
-import { Badge, Button, Icon, IconButton, type BadgeTone } from '../components/ui'
+import { Badge, Button, Icon, IconButton, useEscapeKey, type BadgeTone } from '../components/ui'
 import { AdjustDrawer } from '../components/AdjustDrawer'
 
 const INPUT_CLASS =
@@ -157,6 +157,10 @@ export function Inventory({ onKpisChange }: InventoryProps) {
   const [suggestedBusy, setSuggestedBusy] = useState(false)
   const [suggestedMessage, setSuggestedMessage] = useState<string | null>(null)
   const [suggestedError, setSuggestedError] = useState<string | null>(null)
+
+  // Esc closes the product form modal (Task 16 a11y). `closeForm` is a
+  // hoisted function declaration defined below.
+  useEscapeKey(formOpen, closeForm)
 
   const load = useCallback(async () => {
     setLoading(true)

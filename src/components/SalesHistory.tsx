@@ -27,7 +27,7 @@ import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt, type ReceiptPrintOptions } from '../lib/receipt'
 import { refundToReceiptDto, saleToReceiptDto } from '../lib/receiptFromSale'
 import { useI18n } from '../i18n'
-import { Badge, Button, Icon, IconButton } from './ui'
+import { Badge, Button, Icon, IconButton, useEscapeKey } from './ui'
 
 const INPUT_CLASS =
   'rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -223,6 +223,11 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
       setRefundSubmitting(false)
     }
   }
+
+  // Esc closes the topmost surface only: the refund dialog when it is open,
+  // otherwise the history drawer itself (Task 16 a11y).
+  useEscapeKey(open && refundSale !== null, closeRefund)
+  useEscapeKey(open && refundSale === null, onClose)
 
   if (!open) return null
 

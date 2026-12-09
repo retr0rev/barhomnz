@@ -6,7 +6,7 @@
  * `text-ink`, `primary`. Logical spacing utilities (`ps-`/`pe-`) keep the
  * layout mirrored under `dir="rtl"`.
  */
-import type { ButtonHTMLAttributes, ReactNode, SVGProps } from 'react'
+import { useEffect, type ButtonHTMLAttributes, type ReactNode, type SVGProps } from 'react'
 
 export type IconName =
   | 'pos'
@@ -200,4 +200,22 @@ export function IconButton({ className = '', type = 'button', ...rest }: IconBut
       {...rest}
     />
   )
+}
+
+/**
+ * Close-on-Escape for a dialog/drawer: one shared `keydown` listener on
+ * `document` while `active` is true. Dialogs keep their own backdrop-click
+ * handling; this only adds the keyboard path (Task 16 a11y). Call it
+ * unconditionally from the component and gate on `active` so the hook order
+ * stays stable while the dialog mounts and unmounts.
+ */
+export function useEscapeKey(active: boolean, handler: () => void): void {
+  useEffect(() => {
+    if (!active) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handler()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [active, handler])
 }
