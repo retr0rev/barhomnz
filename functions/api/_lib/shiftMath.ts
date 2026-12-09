@@ -255,3 +255,34 @@ export function businessDateInTz(instant: Date, timeZone: string): string {
   }
   return `${year}-${month}-${day}`;
 }
+
+/**
+ * Local wall-clock time of an instant in the store timezone, `HH:MM`
+ * (24-hour). Frozen into receipt snapshots alongside the business date
+ * (M4) so a receipt shows the time the sale was rung up in local terms
+ * even though `createdAt` stays UTC ISO.
+ */
+export function businessTimeInTz(instant: Date, timeZone: string): string {
+  if (Number.isNaN(instant.getTime())) {
+    throw new RangeError('businessTimeInTz received an invalid Date');
+  }
+
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+
+  let hour = '';
+  let minute = '';
+  for (const part of formatter.formatToParts(instant)) {
+    if (part.type === 'hour') hour = part.value;
+    else if (part.type === 'minute') minute = part.value;
+  }
+
+  if (hour.length === 0 || minute.length === 0) {
+    throw new Error(`Could not resolve a business time in timezone "${timeZone}"`);
+  }
+  return `${hour}:${minute}`;
+}

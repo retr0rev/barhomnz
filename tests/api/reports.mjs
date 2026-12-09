@@ -447,7 +447,7 @@ async function main() {
           converted_subtotal_minor, discount_payment_minor, total_due_minor,
           receipt_snapshot, client_request_id, actor)
        VALUES (${saleId}, ${shiftId}, 4000, 0, 4000, 'cash', 'USD', NULL, NULL,
-               4000, 0, 4000, '{"fixture":true}', ${sql(refundKey)}, 'owner@local')`,
+               4000, 0, 4000, ${sql(JSON.stringify({ fixture: true, businessDate: today }))}, ${sql(refundKey)}, 'owner@local')`,
     );
     d1Exec(`UPDATE sales SET status = 'refunded' WHERE id = ${saleId}`);
     d1Exec(`UPDATE products SET on_hand = on_hand + 2 WHERE id = ${product.id}`);
@@ -517,6 +517,43 @@ async function main() {
     2,
     'daily receipt count delta = 2',
   );
+
+  // ---- Refund bucket is timezone-stable (M3) ---------------------------
+  // The refund's business date is frozen in its receipt snapshot, so
+  // flipping settings.timezone must not move the fixture refund to a
+  // different daily bucket. The explicit ?date= pins the bucket being
+  // compared (the default date would itself move with the timezone).
+  const dailyTzBefore = await req('GET', `/api/reports/daily?date=${today}`);
+  eq(dailyTzBefore.status, 200, 'GET /api/reports/daily?date=today (pre-tz-flip) → 200');
+  const tzBeforeB = bucketOf(dailyTzBefore.body, 'cash', 'USD');
+  try {
+    const tzPut = await req('PUT', '/api/settings', { values: { timezone: 'UTC' } });
+    eq(tzPut.status, 200, 'PUT /api/settings timezone=UTC → 200');
+    const dailyTzAfter = await req('GET', `/api/reports/daily?date=${today}`);
+    eq(dailyTzAfter.status, 200, 'GET /api/reports/daily?date=today (UTC tz) → 200');
+    eq(dailyTzAfter.body?.date, today, 'daily date unchanged after timezone flip');
+    const tzAfterB = bucketOf(dailyTzAfter.body, 'cash', 'USD');
+    eq(
+      tzAfterB.refundsDueMinor,
+      tzBeforeB.refundsDueMinor,
+      'cash/USD refundsDueMinor unchanged after timezone flip (frozen snapshot date)',
+    );
+    eq(
+      tzAfterB.refundsUsdCents,
+      tzBeforeB.refundsUsdCents,
+      'cash/USD refundsUsdCents unchanged after timezone flip',
+    );
+    eq(
+      tzAfterB.netDueMinor,
+      tzBeforeB.netDueMinor,
+      'cash/USD netDueMinor unchanged after timezone flip',
+    );
+  } finally {
+    const tzRestore = await req('PUT', '/api/settings', {
+      values: { timezone: 'Asia/Damascus' },
+    });
+    eq(tzRestore.status, 200, 'PUT /api/settings timezone restored to Asia/Damascus → 200');
+  }
 
   // ---- Profit ---------------------------------------------------------
   const profitAfter = await req('GET', '/api/reports/profit', undefined);

@@ -11,11 +11,18 @@
  * - Sales are grouped by `sales.business_date` (per-transaction date in the
  *   store timezone, `settings.timezone`).
  * - The `refunds` table has **no `business_date` column** (migration
- *   0001_init.sql), so the refund-date path taken here is: select refunds
- *   whose UTC `created_at` falls in a padded window (`from − 1 day` ..
- *   `to + 2 days`, exclusive) and then keep only those where
- *   {@link businessDateInTz}`(created_at, tz)` lies in `[from, to]`. A
- *   ±1 day pad is enough for any UTC offset in use.
+ *   0001_init.sql), but the refund's own business date is frozen in
+ *   `refunds.receipt_snapshot.businessDate` at issue time (M3), so a
+ *   later `settings.timezone` change can never move a past refund to a
+ *   different day. The SQL `created_at` window stays only a ±1 day
+ *   prefilter (`from − 1 day` .. `to + 2 days`, exclusive); the exact
+ *   bucket is the snapshot date, falling back to
+ *   {@link businessDateInTz}`(created_at, tz)` only when the snapshot
+ *   is missing/unreadable.
+ * - Purchases have no frozen business date either: the SQL side is a
+ *   ±1 day UTC prefilter on `received_at` and the exact bucket is
+ *   {@link businessDateInTz}`(received_at, tz)` resolved in JS (M3) —
+ *   never SQL `date(received_at)` (UTC).
  * - `from`/`to` are inclusive `YYYY-MM-DD`; when omitted they default to
  *   today in the store timezone. `from > to` is a 400.
  *
@@ -173,18 +180,44 @@ interface RefundWindowRow {
   payment_currency: string;
   total_due_minor: number;
   net_usd_cents: number;
+  receipt_snapshot: string | null;
 }
 
 const REFUND_WINDOW_SELECT = `
   SELECT id, sale_id, created_at, payment_method, payment_currency,
-         total_due_minor, net_usd_cents
+         total_due_minor, net_usd_cents, receipt_snapshot
     FROM refunds`;
 
 /**
- * Refunds whose *business date in the store timezone* falls in
- * `[from, to]`. The SQL widens the UTC window by a day on each side and
- * the exact date is resolved in JS with {@link businessDateInTz} — the
- * documented path for the missing `refunds.business_date` column.
+ * Refund business date (M3): the date frozen in
+ * `refunds.receipt_snapshot.businessDate` at issue time, so reports
+ * stay stable when `settings.timezone` changes later. The snapshot is
+ * parsed defensively — only a real calendar `YYYY-MM-DD` is trusted;
+ * anything missing/unreadable falls back to {@link businessDateInTz}
+ * on `created_at` in the *current* store timezone.
+ */
+function refundBusinessDate(row: RefundWindowRow, timeZone: string): string {
+  if (typeof row.receipt_snapshot === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(row.receipt_snapshot);
+      if (typeof parsed === 'object' && parsed !== null) {
+        const frozen = (parsed as Record<string, unknown>).businessDate;
+        if (typeof frozen === 'string' && DATE_PATTERN.test(frozen) && isCalendarDate(frozen)) {
+          return frozen;
+        }
+      }
+    } catch {
+      // Unreadable snapshot: fall through to the created_at fallback.
+    }
+  }
+  return businessDateInTz(new Date(row.created_at), timeZone);
+}
+
+/**
+ * Refunds whose business date falls in `[from, to]`. The SQL window is
+ * only a ±1 day UTC prefilter on `created_at` (the frozen snapshot
+ * date can sit at most a day from the UTC date); the exact bucket is
+ * {@link refundBusinessDate} resolved in JS.
  */
 async function fetchRefundsInRange(
   db: D1Database,
@@ -200,14 +233,9 @@ async function fetchRefundsInRange(
     .all<RefundWindowRow>();
 
   return results.filter((row) => {
-    const date = businessDateInTz(new Date(row.created_at), timeZone);
+    const date = refundBusinessDate(row, timeZone);
     return date >= from && date <= to;
   });
-}
-
-/** Refund business date (`YYYY-MM-DD` in the store timezone). */
-function refundBusinessDate(row: RefundWindowRow, timeZone: string): string {
-  return businessDateInTz(new Date(row.created_at), timeZone);
 }
 
 /* ------------------------------------------------------------------ */
@@ -845,12 +873,24 @@ interface PurchaseReportDbRow {
   total_qty: number;
 }
 
-/** Receiving history in `[from, to]` (on `date(received_at)`), newest first. */
+/**
+ * Receiving history in `[from, to]`, newest first. Purchases carry no
+ * frozen business date, so the SQL side is a ±1 day UTC prefilter on
+ * `received_at` and the exact bucket is
+ * {@link businessDateInTz}`(received_at, tz)` resolved in JS (M3) —
+ * never SQL `date(received_at)`, which is UTC and would mis-bucket
+ * receipts near local midnight. `timeZone` defaults to the store
+ * timezone when omitted (handlers always pass it explicitly).
+ */
 export async function fetchPurchases(
   db: D1Database,
   from: string,
   to: string,
+  timeZone?: string,
 ): Promise<PurchaseReportRow[]> {
+  const tz = timeZone ?? (await storeTimezone(db));
+  const lower = `${addDays(from, -1)}T00:00:00Z`;
+  const upper = `${addDays(to, 2)}T00:00:00Z`;
   const { results } = await db
     .prepare(
       `SELECT p.id, p.received_at, p.supplier_id, s.name AS supplier_name,
@@ -861,23 +901,30 @@ export async function fetchPurchases(
                 WHERE pi.purchase_id = p.id) AS total_qty
          FROM purchases p
          JOIN suppliers s ON s.id = p.supplier_id
-        WHERE date(p.received_at) >= ? AND date(p.received_at) <= ?
+        WHERE p.received_at >= ? AND p.received_at < ?
         ORDER BY p.received_at DESC, p.id DESC`,
     )
-    .bind(from, to)
+    .bind(lower, upper)
     .all<PurchaseReportDbRow>();
 
-  return results.map((row) => ({
-    id: row.id,
-    receivedAt: row.received_at,
-    supplierId: row.supplier_id,
-    supplierName: row.supplier_name,
-    invoiceRef: normalizeText(row.invoice_ref),
-    totalCostUsdCents: row.total_cost_usd_cents,
-    actor: row.actor,
-    lineCount: row.line_count,
-    totalQty: row.total_qty,
-  }));
+  return results
+    .filter((row) => {
+      const instant = new Date(row.received_at);
+      if (Number.isNaN(instant.getTime())) return false;
+      const date = businessDateInTz(instant, tz);
+      return date >= from && date <= to;
+    })
+    .map((row) => ({
+      id: row.id,
+      receivedAt: row.received_at,
+      supplierId: row.supplier_id,
+      supplierName: row.supplier_name,
+      invoiceRef: normalizeText(row.invoice_ref),
+      totalCostUsdCents: row.total_cost_usd_cents,
+      actor: row.actor,
+      lineCount: row.line_count,
+      totalQty: row.total_qty,
+    }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -996,7 +1043,8 @@ async function handleReconciliation(db: D1Database, url: URL): Promise<Response>
 async function handlePurchases(db: D1Database, url: URL): Promise<Response> {
   const range = await resolveRange(db, url);
   if (!range.ok) return range.response;
-  return json(await fetchPurchases(db, range.range.from, range.range.to));
+  const timeZone = await storeTimezone(db);
+  return json(await fetchPurchases(db, range.range.from, range.range.to, timeZone));
 }
 
 const EXPORT_TYPES = [
@@ -1196,7 +1244,8 @@ async function exportCsv(db: D1Database, url: URL, type: ExportType): Promise<Re
   } else {
     const range = await resolveRange(db, url);
     if (!range.ok) return range.response;
-    const rows = await fetchPurchases(db, range.range.from, range.range.to);
+    const timeZone = await storeTimezone(db);
+    const rows = await fetchPurchases(db, range.range.from, range.range.to, timeZone);
     payload = {
       headers: [
         'id',

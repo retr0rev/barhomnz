@@ -171,6 +171,44 @@ describe('priceSale', () => {
     expect(priced.warnings).toEqual([]);
   });
 
+  it('throws RATE_INVALID for a sub-1 rate (0.5)', () => {
+    let caught: unknown;
+    try {
+      priceSale({
+        lines: [line()],
+        discountPaymentMinor: 0,
+        paymentCurrency: 'TL',
+        rate: tlRate('0.5'),
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(PricingError);
+    expect((caught as PricingError).code).toBe('RATE_INVALID');
+    expect((caught as PricingError).details).toEqual({
+      currency: 'TL',
+      unitsPerUsd: '0.5',
+    });
+  });
+
+  it('accepts a rate of exactly 1 (USD→TL edge) with sane identity totals', () => {
+    const priced = priceSale({
+      lines: [line()],
+      discountPaymentMinor: 500,
+      paymentCurrency: 'TL',
+      rate: tlRate('1'),
+    });
+
+    expect(priced.subtotalUsdCents).toBe(6000);
+    expect(priced.convertedSubtotalMinor).toBe(6000);
+    expect(priced.totalDueMinor).toBe(5500);
+    expect(priced.netUsdCents).toBe(5500);
+    expect(priced.discountUsdCents).toBe(500);
+    expect(priced.lines[0].profitUsdCents).toBe(4500);
+    expect(priced.warnings).toEqual([]);
+  });
+
   it('throws INVALID_QTY for a non-positive or non-integer quantity', () => {
     expect(() =>
       priceSale({

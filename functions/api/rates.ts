@@ -6,16 +6,17 @@
  * Routes:
  *
  * - `GET /api/rates?date=YYYY-MM-DD` — latest revision per non-USD currency
- *   with `effective_date <= date` (`ORDER BY effective_date DESC,
- *   created_at DESC, id DESC LIMIT 1`). `date` defaults to today's business
- *   date in `settings.timezone` (fallback `Asia/Damascus`). Response:
+ *   effective **exactly** on `date` (`ORDER BY created_at DESC, id DESC
+ *   LIMIT 1` among that date's revisions; spec §7/C1 — no silent
+ *   stale-rate reuse). `date` defaults to today's business date in
+ *   `settings.timezone` (fallback `Asia/Damascus`). Response:
  *   `{ date, rates: { TL: FxRate | null, SYP: FxRate | null } }` — a
- *   currency with no revision on/before `date` is `null`, never a stale
- *   future rate.
+ *   currency with no revision effective exactly on `date` is `null`.
  * - `POST /api/rates` — append a revision (`{ currency, effectiveDate,
  *   unitsPerUsd }`, validated by `rateCreate` in shared/validation.ts).
  *   Rates are append-only: correcting a rate inserts a new row; history is
- *   never edited. Returns `201 FxRate`.
+ *   never edited. A rate `< 1` is rejected `400 VALIDATION_ERROR` with
+ *   `details { reason: 'RATE_TOO_SMALL' }` (M6). Returns `201 FxRate`.
  *
  * USD has no rate rows: it is the base currency (C5/§7).
  */
@@ -24,6 +25,7 @@ import type { FxRate } from '../../shared/types';
 import { fail, json } from './_lib/errors';
 import { dbFromEnv } from './_lib/db';
 import type { Actor } from './_lib/auth';
+import { isRateAtLeastOne } from './_lib/pricing';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
 
 interface RatesEnv {
@@ -57,7 +59,10 @@ function isCalendarDate(value: string): boolean {
   );
 }
 
-/** Latest revision of one currency effective on or before `date`, or null. */
+/**
+ * Latest revision of one currency effective **exactly** on `date`, or
+ * null (C1: a revision from an earlier day is never silently reused).
+ */
 async function latestRate(
   db: D1Database,
   currency: FxRate['currency'],
@@ -67,8 +72,8 @@ async function latestRate(
     .prepare(
       `SELECT id, currency, effective_date, units_per_usd
          FROM exchange_rates
-        WHERE currency = ? AND effective_date <= ?
-        ORDER BY effective_date DESC, created_at DESC, id DESC
+        WHERE currency = ? AND effective_date = ?
+        ORDER BY created_at DESC, id DESC
         LIMIT 1`,
     )
     .bind(currency, date)
@@ -112,6 +117,17 @@ export async function onRequestPost(context: RatesContext): Promise<Response> {
   if (!parsed.ok) return parsed.response;
 
   const { currency, effectiveDate, unitsPerUsd } = parsed.data;
+
+  // M6: a sub-1 rate would invert the USD→payment conversion (and the
+  // derived USD net could exceed the subtotal). Exact BigInt compare
+  // shared with the pricing core — malformed values already failed
+  // `rateCreate`, so anything reaching here parses as a decimal.
+  if (!isRateAtLeastOne(unitsPerUsd)) {
+    return fail('VALIDATION_ERROR', 400, 'unitsPerUsd must be at least 1', {
+      reason: 'RATE_TOO_SMALL',
+    });
+  }
+
   const db = dbFromEnv(context.env);
   const actor = context.data?.actor?.email ?? null;
 

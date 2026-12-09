@@ -223,6 +223,10 @@ export interface ReceiptDto {
   netUsdCents?: number;
   /** Set on refund receipts: receipt number of the original sale. */
   originalReceiptNo?: string | null;
+  /** Store-local `HH:MM` at sale time (frozen in snapshot since review M4). */
+  businessTime?: string;
+  /** Store timezone the `businessTime`/`businessDate` are in, when frozen. */
+  timeZone?: string;
 }
 
 /** Per-currency drawer/ShamCash buckets of a shift (spec §6/§8.2). */

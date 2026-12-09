@@ -83,6 +83,26 @@ export class PricingError extends Error {
   }
 }
 
+/**
+ * Whether a canonical decimal rate string parses to a value `>= 1`,
+ * compared exactly with scaled BigInt arithmetic (mirrors the parsing
+ * in `shared/money.ts`, which keeps its parser private): `numerator`
+ * is the decimal digits with the point removed and `scale` the count
+ * of fractional digits, so the rate is `>= 1` iff
+ * `numerator >= 10^scale`. Malformed, zero and sub-1 rates are all
+ * `false` — a rate below 1 USD→TL/SYP would invert the conversion and
+ * could make the derived USD net exceed the subtotal (M6).
+ */
+export function isRateAtLeastOne(unitsPerUsd: string): boolean {
+  const text = unitsPerUsd.trim();
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) return false;
+  const dot = text.indexOf('.');
+  const intPart = dot === -1 ? text : text.slice(0, dot);
+  const fracPart = dot === -1 ? '' : text.slice(dot + 1);
+  const numerator = BigInt(`${intPart}${fracPart}` || '0');
+  return numerator >= 10n ** BigInt(fracPart.length);
+}
+
 function assertNonNegativeInt(value: number, name: string, productId: number): void {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new PricingError('INVALID_LINE', `${name} must be a non-negative safe integer`, {
@@ -102,6 +122,8 @@ function assertNonNegativeInt(value: number, name: string, productId: number): v
  *   its `onHand` (details `{ productId }`).
  * - `DISCOUNT_EXCEEDS_SUBTOTAL` — the payment-currency discount exceeds
  *   the converted subtotal.
+ * - `RATE_INVALID` — a non-USD rate is missing, malformed or `< 1`, or
+ *   the derived USD net exceeds the subtotal (M6 defense in depth).
  */
 export function priceSale(input: {
   lines: PriceLineInput[];
@@ -151,6 +173,16 @@ export function priceSale(input: {
     throw new PricingError('INVALID_LINE', 'subtotal exceeds the safe integer range');
   }
 
+  // M6: a non-USD rate below 1 would inflate the derived USD net
+  // above the subtotal; reject it (and any malformed/missing rate)
+  // before converting. Exact scaled-BigInt compare, no floats.
+  if (currency !== 'USD' && (rate === null || !isRateAtLeastOne(rate.unitsPerUsd))) {
+    throw new PricingError('RATE_INVALID', 'exchange rate must be a decimal >= 1', {
+      currency,
+      unitsPerUsd: rate?.unitsPerUsd ?? null,
+    });
+  }
+
   // Convert the ticket subtotal once, half-up (spec §7). The money
   // helpers throw on a missing/mismatched rate — callers must resolve
   // the pinned rate first (the route does; USD passes `null`).
@@ -166,6 +198,16 @@ export function priceSale(input: {
 
   const totalDueMinor = convertedSubtotalMinor - discountPaymentMinor;
   const netUsdCents = netUsdCentsFromPaymentMinor(totalDueMinor, rate, currency);
+  // M6 defense in depth: the derived USD net can never legitimately
+  // exceed the subtotal (the payment discount only lowers it).
+  if (netUsdCents > subtotalUsdCents) {
+    throw new PricingError('RATE_INVALID', 'derived USD net exceeds the subtotal', {
+      currency,
+      unitsPerUsd: rate?.unitsPerUsd ?? null,
+      subtotalUsdCents,
+      netUsdCents,
+    });
+  }
   const discountUsdCents = subtotalUsdCents - netUsdCents;
 
   // Allocate the USD discount by largest remainder over line grosses.

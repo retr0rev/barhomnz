@@ -15,9 +15,11 @@
  *   3. Every product must exist, else `422 PRODUCT_NOT_FOUND`
  *      (details `{ productId }`).
  *   4. `business_date` = today in the store timezone; non-USD requires
- *      the latest rate revision effective on/before it, else
- *      `422 RATE_NOT_SET` (details `{ currency, businessDate }`).
- *      USD always uses a null rate.
+ *      a rate revision effective **exactly** on it (spec §7/C1 — no
+ *      silent stale-rate reuse), else `422 RATE_NOT_SET` (details
+ *      `{ currency, businessDate, staleEffectiveDate }`, the latter the
+ *      most recent earlier effective date or null). USD always uses a
+ *      null rate.
  *   5. ShamCash requires a non-empty trimmed receipt number, else
  *      `400 SHAMCASH_NO_REQUIRED`.
  *   6. `priceSale` — pricing failures map to 422 (`INSUFFICIENT_STOCK`,
@@ -66,7 +68,7 @@ import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { PricingError, priceSale, type PricedSale } from './_lib/pricing';
-import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import { businessDateInTz, businessTimeInTz, storeTimezone } from './_lib/shiftMath';
 
 export interface SalesEnv {
   DB: D1Database;
@@ -356,7 +358,13 @@ async function fetchByClientRequestId(
   return toDto(row, items.get(row.id) ?? []);
 }
 
-/** Latest revision of one currency effective on or before `date`, or null. */
+/**
+ * Latest revision of one currency effective **exactly** on `date`, or
+ * null (C1: a revision from an earlier day is never silently reused —
+ * callers surface {@link staleEffectiveDate} in the error instead).
+ * Among that date's revisions the newest wins
+ * (`created_at DESC, id DESC`).
+ */
 async function latestRate(
   db: D1Database,
   currency: FxRate['currency'],
@@ -366,8 +374,8 @@ async function latestRate(
     .prepare(
       `SELECT id, currency, effective_date, units_per_usd
          FROM exchange_rates
-        WHERE currency = ? AND effective_date <= ?
-        ORDER BY effective_date DESC, created_at DESC, id DESC
+        WHERE currency = ? AND effective_date = ?
+        ORDER BY created_at DESC, id DESC
         LIMIT 1`,
     )
     .bind(currency, date)
@@ -379,6 +387,30 @@ async function latestRate(
     effectiveDate: row.effective_date,
     unitsPerUsd: row.units_per_usd,
   };
+}
+
+/**
+ * Most recent `effective_date` strictly before `date` for one currency,
+ * or null when no earlier revision exists. Diagnostic only — carried in
+ * `RATE_NOT_SET` details so the owner can see how stale the last rate
+ * is; the stale revision itself is never applied to a sale.
+ */
+async function staleEffectiveDate(
+  db: D1Database,
+  currency: FxRate['currency'],
+  date: string,
+): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `SELECT effective_date
+         FROM exchange_rates
+        WHERE currency = ? AND effective_date < ?
+        ORDER BY effective_date DESC, created_at DESC, id DESC
+        LIMIT 1`,
+    )
+    .bind(currency, date)
+    .first<Pick<RateRow, 'effective_date'>>();
+  return row?.effective_date ?? null;
 }
 
 /**
@@ -596,8 +628,12 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     }
   }
 
-  // 4. Business date (per transaction, store tz) + pinned rate.
-  const businessDate = businessDateInTz(new Date(), await storeTimezone(db));
+  // 4. Business date (per transaction, store tz) + pinned rate. One
+  // `now`/`tz` pair feeds the business date, the snapshot local time
+  // (M4) and `createdAt`, so the three can never straddle midnight.
+  const tz = await storeTimezone(db);
+  const now = new Date();
+  const businessDate = businessDateInTz(now, tz);
   let rate: FxRate | null = null;
   if (data.paymentCurrency !== 'USD') {
     rate = await latestRate(db, data.paymentCurrency, businessDate);
@@ -605,6 +641,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
       return fail('RATE_NOT_SET', 422, 'No exchange rate is set for this currency', {
         currency: data.paymentCurrency,
         businessDate,
+        staleEffectiveDate: await staleEffectiveDate(db, data.paymentCurrency, businessDate),
       });
     }
   }
@@ -712,7 +749,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   // number is the pending marker for now — the final batch statement
   // rewrites it to the canonical `BH-<yyyymmdd>-<saleId>` in both the
   // column and this JSON (see the module doc).
-  const createdAt = utcTimestamp(new Date());
+  const createdAt = utcTimestamp(now);
   const shop = await loadShopSettings(db);
   const payments = paymentAllocations(
     priced.lines.map((line) => line.grossUsdCents),
@@ -721,8 +758,14 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   );
   // Flat fields keep the typed ReceiptDto shape; `shop` additionally
   // freezes the raw settings keys (see ShopSnapshot) for renderers
-  // reading the stored snapshot JSON directly.
-  const receiptSnapshot: ReceiptDto & { shop: ShopSnapshot } = {
+  // reading the stored snapshot JSON directly. `businessTime`/
+  // `timeZone` (M4) freeze the local wall-clock time (and the zone it
+  // was taken in) beside the UTC `createdAt`/`businessDate`.
+  const receiptSnapshot: ReceiptDto & {
+    shop: ShopSnapshot;
+    businessTime: string;
+    timeZone: string;
+  } = {
     shopNameEn: shop.shopNameEn,
     shopNameAr: shop.shopNameAr,
     shopPhone: shop.shopPhone,
@@ -736,6 +779,8 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     },
     receiptNo: PENDING_RECEIPT_MARKER,
     businessDate,
+    businessTime: businessTimeInTz(now, tz),
+    timeZone: tz,
     createdAt,
     currency: data.paymentCurrency,
     paymentMethod: data.paymentMethod,

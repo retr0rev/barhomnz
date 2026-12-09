@@ -27,8 +27,10 @@
  * same-key acknowledged retry 201, idempotent replay 200 (stock once),
  * oversell 422, discount > converted 422, zero-total ShamCash 422 vs
  * zero-total cash 201, unknown product 422, missing SYP rate 422 then
- * restored, below-cost 201 with BELOW_COST warning, GET by id/list,
- * receipt snapshot integrity, and NO_OPEN_SHIFT after close.
+ * restored, stale TL rate (yesterday only) 422 RATE_NOT_SET with
+ * staleEffectiveDate then today's rate restored → 201, below-cost 201
+ * with BELOW_COST warning, GET by id/list, receipt snapshot integrity,
+ * and NO_OPEN_SHIFT after close.
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -464,6 +466,11 @@ async function main() {
   eq(errorCode(sypMissingRes), 'RATE_NOT_SET', 'error code RATE_NOT_SET');
   eq(sypMissingRes.body?.error?.details?.currency, 'SYP', 'RATE_NOT_SET details currency');
   eq(sypMissingRes.body?.error?.details?.businessDate, today, 'RATE_NOT_SET details businessDate');
+  eq(
+    sypMissingRes.body?.error?.details?.staleEffectiveDate,
+    null,
+    'RATE_NOT_SET details staleEffectiveDate null when no earlier SYP rate remains',
+  );
   eq(await stockOf(productId), stockBeforeSyp, 'missing rate left stock untouched');
   eq(await saleRowCount(sypKey), 0, 'missing rate created no sale row');
 
@@ -479,6 +486,84 @@ async function main() {
   eq(sypOkRes.body?.totalDueMinor, 870000, 'SYP due = 870000');
   eq(sypOkRes.body?.rateUnitsPerUsd, '14500', 'SYP rate snapshot pinned');
   eq((await stockOf(productId)) - baseline, -5, 'SYP sale decremented stock');
+
+  // ---- Stale rate: yesterday-only TL rate must not be reused (C1) --------
+  // Remove today's TL rows (same harness pattern as SYP above: delete
+  // unreferenced, future-date FK-referenced, restore exactly in finally),
+  // post yesterday's TL rate, and prove a TL sale is rejected with
+  // staleEffectiveDate=yesterday instead of silently pricing at the
+  // stale rate. Today's rate is then re-posted and the same payload
+  // (new idempotency key) succeeds — that sale is the -6th stock delta.
+  const [todayYear, todayMonth, todayDay] = today.split('-').map(Number);
+  const yesterday = new Date(Date.UTC(todayYear, todayMonth - 1, todayDay - 1))
+    .toISOString()
+    .slice(0, 10);
+  const staleKey = `sale-${SUFFIX}-tlstale`;
+  const stockBeforeStale = await stockOf(productId);
+  const tlTodayRows = d1Exec(
+    `SELECT id, effective_date FROM exchange_rates
+      WHERE currency = 'TL' AND effective_date = '${today}' ORDER BY id ASC`,
+  );
+  const movedTlRates = [];
+  for (const rateRow of tlTodayRows) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rateRow.effective_date)) continue;
+    try {
+      d1Exec(`DELETE FROM exchange_rates WHERE id = ${Number(rateRow.id)}`, 1);
+    } catch {
+      d1Exec(
+        `UPDATE exchange_rates SET effective_date = '9999-12-31' WHERE id = ${Number(rateRow.id)}`,
+        1,
+      );
+      movedTlRates.push(rateRow);
+    }
+  }
+  const staleBody = {
+    lines: [{ productId, qty: 1 }],
+    paymentMethod: 'cash',
+    paymentCurrency: 'TL',
+  };
+  let staleRes;
+  try {
+    const yesterdayRate = await req('POST', '/api/rates', {
+      currency: 'TL',
+      effectiveDate: yesterday,
+      unitsPerUsd: '38.50',
+    });
+    eq(yesterdayRate.status, 201, `POST yesterday's TL rate (${yesterday}) → 201`);
+    staleRes = await req('POST', '/api/sales', { ...staleBody, clientRequestId: staleKey });
+  } finally {
+    for (const rateRow of movedTlRates) {
+      d1Exec(
+        `UPDATE exchange_rates SET effective_date = '${rateRow.effective_date}' WHERE id = ${Number(rateRow.id)}`,
+        1,
+      );
+    }
+    const restoreTl = await req('POST', '/api/rates', {
+      currency: 'TL',
+      effectiveDate: today,
+      unitsPerUsd: '38.50',
+    });
+    eq(restoreTl.status, 201, "today's TL rate restored after the stale-rate case");
+  }
+  eq(staleRes.status, 422, 'TL sale with only a stale (yesterday) rate → 422');
+  eq(errorCode(staleRes), 'RATE_NOT_SET', 'stale-rate error code RATE_NOT_SET');
+  eq(staleRes.body?.error?.details?.currency, 'TL', 'stale RATE_NOT_SET details currency');
+  eq(staleRes.body?.error?.details?.businessDate, today, 'stale RATE_NOT_SET details businessDate');
+  eq(
+    staleRes.body?.error?.details?.staleEffectiveDate,
+    yesterday,
+    'stale RATE_NOT_SET details staleEffectiveDate = yesterday',
+  );
+  eq(await stockOf(productId), stockBeforeStale, 'stale rate left stock untouched');
+  eq(await saleRowCount(staleKey), 0, 'stale rate created no sale row');
+
+  const staleOkKey = `sale-${SUFFIX}-tlstaleok`;
+  const staleOkRes = await req('POST', '/api/sales', { ...staleBody, clientRequestId: staleOkKey });
+  eq(staleOkRes.status, 201, "same TL payload after today's rate → 201 (new key)");
+  eq(staleOkRes.body?.convertedSubtotalMinor, 231000, 'restored TL converted = 231000');
+  eq(staleOkRes.body?.totalDueMinor, 231000, 'restored TL due = 231000');
+  eq(staleOkRes.body?.rateUnitsPerUsd, '38.50', 'restored TL rate snapshot pinned');
+  eq((await stockOf(productId)) - baseline, -6, 'restored-rate TL sale decremented stock');
 
   // ---- Below-cost sale warns but completes --------------------------------
   const lowBaseline = await stockOf(lowProductId);
@@ -530,6 +615,14 @@ async function main() {
   check('shop_phone' in (snapshot?.shop ?? {}), 'snapshot shop has shop_phone');
   check('shop_address_en' in (snapshot?.shop ?? {}), 'snapshot shop has shop_address_en');
   check('shop_address_ar' in (snapshot?.shop ?? {}), 'snapshot shop has shop_address_ar');
+  check(
+    typeof snapshot?.businessTime === 'string' && /^\d{2}:\d{2}$/.test(snapshot.businessTime),
+    `snapshot businessTime is HH:MM local time (got ${snapshot?.businessTime})`,
+  );
+  check(
+    typeof snapshot?.timeZone === 'string' && snapshot.timeZone.length > 0,
+    `snapshot timeZone is a non-empty string (got ${snapshot?.timeZone})`,
+  );
   eq(
     cashSale?.shop?.shop_name_en,
     snapshot?.shop?.shop_name_en,
@@ -591,7 +684,7 @@ async function main() {
   });
   eq(noShiftRes.status, 422, 'sale with no open shift → 422');
   eq(errorCode(noShiftRes), 'NO_OPEN_SHIFT', 'error code NO_OPEN_SHIFT');
-  eq((await stockOf(productId)) - baseline, -5, 'no-open-shift rejection left stock unchanged');
+  eq((await stockOf(productId)) - baseline, -6, 'no-open-shift rejection left stock unchanged');
 
   console.log(`\n${checks - failures}/${checks} checks passed.`);
   if (failures > 0) {
