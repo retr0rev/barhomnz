@@ -118,8 +118,24 @@ fn wait_until_ready() -> bool {
     false
 }
 
+/// Save bytes to a path chosen by the user in a native dialog.
+///
+/// The webview cannot perform `anchor.download` blob downloads, so the UI
+/// routes every export (receipt PDF, report PDF, CSV) through this
+/// command. Returns `Some(path)` when written, `None` when the user
+/// cancels — never an error for a cancel.
+#[tauri::command]
+fn save_file(name: String, bytes: Vec<u8>) -> Result<Option<String>, String> {
+    let Some(path) = rfd::FileDialog::new().set_file_name(&name).save_file() else {
+        return Ok(None);
+    };
+    std::fs::write(&path, &bytes).map_err(|err| err.to_string())?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
 pub fn run() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![save_file])
         .setup(|app| {
             let handle = app.handle().clone();
             let data_dir = handle

@@ -17,6 +17,9 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Native "Save as" dialog for PDF/CSV exports. Tauri's webview cannot
+# handle `anchor.download` blob downloads, so files are written by Rust.
+rfd = "0.15"
 
 [profile.release]
 codegen-units = 1

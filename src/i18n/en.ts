@@ -442,6 +442,7 @@ export const en = {
     apply: 'Apply',
     downloadCsv: 'Download CSV',
     downloadPdf: 'Download PDF',
+    errDownload: 'Could not save the file.',
     pdfTotals: 'Totals (USD)',
     pdfBuckets: 'By method and currency',
     pdfByDay: 'By day',

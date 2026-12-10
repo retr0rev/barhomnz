@@ -31,6 +31,7 @@ import {
   saleToReceiptDto,
 } from '../lib/receiptFromSale'
 import { useI18n } from '../i18n'
+import { saveBlob } from '../lib/download'
 import { Badge, Button, Icon, IconButton, useEscapeKey } from './ui'
 
 const INPUT_CLASS =
@@ -139,14 +140,7 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
     setActionError(null)
     try {
       const blob = await generateReceiptPdf(receiptFor(sale), printOptions(sale))
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `receipt-${sale.receiptNo}.pdf`
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      URL.revokeObjectURL(url)
+      await saveBlob(blob, `receipt-${sale.receiptNo}.pdf`)
     } catch {
       setActionError(t.history.errGeneric)
     } finally {

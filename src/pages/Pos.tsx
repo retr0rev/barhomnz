@@ -65,6 +65,7 @@ import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt } from '../lib/receipt'
 import { saleToReceiptDto } from '../lib/receiptFromSale'
 import { useI18n } from '../i18n'
+import { saveBlob } from '../lib/download'
 import type { Lang } from '../i18n/en'
 import { Badge, Button, IconButton, Icon, useEscapeKey, type BadgeTone } from '../components/ui'
 import { SalesHistory } from '../components/SalesHistory'
@@ -652,14 +653,7 @@ export function Pos({ query }: PosProps) {
     setSaleActionError(null)
     try {
       const blob = await generateReceiptPdf(saleToReceiptDto(dto), { lang })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `receipt-${dto.receiptNo}.pdf`
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      URL.revokeObjectURL(url)
+      await saveBlob(blob, `receipt-${dto.receiptNo}.pdf`)
     } catch {
       setSaleActionError(t.checkout.errGeneric)
     } finally {

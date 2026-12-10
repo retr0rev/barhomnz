@@ -19,6 +19,7 @@
     "app:build": "tauri build"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "arabic-reshaper": "^1.1.0",
     "bidi-js": "^1.1.0",
     "jspdf": "^2.5.2",

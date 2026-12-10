@@ -35,6 +35,7 @@ import {
   generateProfitPdf,
 } from '../lib/reportPdf'
 import { useI18n } from '../i18n'
+import { saveBlob, saveUrl } from '../lib/download'
 import type { Lang, Messages } from '../i18n/en'
 
 type ReportsStrings = Messages['reports']
@@ -284,14 +285,17 @@ export default function ReportsPage() {
   const csvHref = reportsApi.exportCsvUrl(EXPORT_TYPES[tab], csvParams(tab, applied))
 
   function downloadBlob(blob: Blob, filename: string): void {
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = filename
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
+    void saveBlob(blob, filename).catch(() => setPdfError(s.errDownload))
+  }
+
+  /** CSV export: fetched then saved, so the desktop app can write a file. */
+  async function handleDownloadCsv(): Promise<void> {
+    setPdfError(null)
+    try {
+      await saveUrl(csvHref, `report-${tab}-${new Date().toISOString().slice(0, 10)}.csv`)
+    } catch {
+      setPdfError(s.errDownload)
+    }
   }
 
   /**
@@ -1027,9 +1031,13 @@ export default function ReportsPage() {
                 {s.downloadPdf}
               </Button>
             ) : null}
-            <a href={csvHref} download className={DOWNLOAD_CLASS}>
+            <Button
+              variant="secondary"
+              className={DOWNLOAD_CLASS}
+              onClick={() => void handleDownloadCsv()}
+            >
               {s.downloadCsv}
-            </a>
+            </Button>
           </div>
         </div>
         {hint ? <p className="mt-2 text-xs text-slate-500">{hint}</p> : null}

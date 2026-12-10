@@ -437,6 +437,7 @@ export const ar: Messages = {
     apply: 'تطبيق',
     downloadCsv: 'تنزيل CSV',
     downloadPdf: 'تنزيل PDF',
+    errDownload: 'تعذّر حفظ الملف.',
     pdfTotals: 'الإجماليات (بالدولار)',
     pdfBuckets: 'حسب الطريقة والعملة',
     pdfByDay: 'حسب اليوم',
