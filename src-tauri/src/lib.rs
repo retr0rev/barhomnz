@@ -118,6 +118,14 @@ fn wait_until_ready() -> bool {
     false
 }
 
+/// Trivial IPC round-trip. Used to prove from the webview side that the
+/// capability/permission wiring is actually working (a rejected IPC
+/// bridge is what silently broke every export once).
+#[tauri::command]
+fn app_ping() -> String {
+    "pong".to_string()
+}
+
 /// Save bytes to a path chosen by the user in a native dialog.
 ///
 /// The webview cannot perform `anchor.download` blob downloads, so the UI
@@ -135,7 +143,7 @@ fn save_file(name: String, bytes: Vec<u8>) -> Result<Option<String>, String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![save_file])
+        .invoke_handler(tauri::generate_handler![save_file, app_ping])
         .setup(|app| {
             let handle = app.handle().clone();
             let data_dir = handle

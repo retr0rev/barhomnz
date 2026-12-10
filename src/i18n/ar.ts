@@ -98,6 +98,7 @@ export const ar: Messages = {
   },
   checkout: {
     paymentMethod: 'طريقة الدفع',
+    errDownload: 'تعذّر حفظ ملف الإيصال.',
     cash: 'نقداً',
     shamcash: 'شام كاش',
     currency: 'العملة',

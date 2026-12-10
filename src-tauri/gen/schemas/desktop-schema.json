@@ -123,6 +123,18 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "IPC health check used to verify the bridge works.",
+          "type": "string",
+          "const": "allow-app-ping",
+          "markdownDescription": "IPC health check used to verify the bridge works."
+        },
+        {
+          "description": "Save an exported PDF/CSV through the native Save dialog.",
+          "type": "string",
+          "const": "allow-save-file",
+          "markdownDescription": "Save an exported PDF/CSV through the native Save dialog."
+        },
+        {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
           "type": "string",
           "const": "core:default",

@@ -101,6 +101,7 @@ export const en = {
   },
   checkout: {
     paymentMethod: 'Payment method',
+    errDownload: 'Could not save the receipt file.',
     cash: 'Cash',
     shamcash: 'ShamCash',
     currency: 'Currency',

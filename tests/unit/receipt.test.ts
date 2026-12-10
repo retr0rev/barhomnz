@@ -267,32 +267,43 @@ describe('receiptHtml', () => {
 });
 
 describe('printReceipt', () => {
-  it('prints via a hidden srcdoc iframe and cleans up on afterprint', () => {
+  it('renders the receipt into a print root, prints, then cleans up', async () => {
+    const originalPrint = window.print;
+    const printSpy = vi.fn();
+    // jsdom has no print implementation; spy instead of opening a dialog.
+    window.print = printSpy as unknown as typeof window.print;
+
     try {
       printReceipt(usdCashFixture);
-      const iframe = document.querySelector<HTMLIFrameElement>(
-        'iframe[title="Receipt print"]',
-      );
-      expect(iframe).not.toBeNull();
-      expect(iframe?.srcdoc ?? '').toContain('R-2001');
-      expect(iframe?.srcdoc ?? '').toContain('@page { size: 80mm auto; margin: 0 }');
 
-      const win = iframe?.contentWindow;
-      expect(win).not.toBeNull();
-      const printSpy = vi.fn();
-      if (win) {
-        win.print = printSpy;
-        win.focus = vi.fn();
-      }
-      iframe?.dispatchEvent(new Event('load'));
+      const root = document.getElementById('bh-print-root');
+      const style = document.getElementById('bh-print-style');
+      expect(root).not.toBeNull();
+      expect(style).not.toBeNull();
+
+      // The receipt content must be in the DOM that actually prints.
+      expect(root?.textContent ?? '').toContain('R-2001');
+      expect(root?.textContent ?? '').toContain('Barhomnz');
+
+      const css = style?.textContent ?? '';
+      // 80mm thermal roll page size is preserved.
+      expect(css).toContain('@page { size: 80mm auto; margin: 0 }');
+      // Everything except the receipt is hidden when printing.
+      expect(css).toContain('body > *:not(#bh-print-root)');
+      // The receipt body must not be visible on screen.
+      expect(css).toContain('#bh-print-root { display: none !important }');
+
+      // Printing waits a frame + a short delay so layout has settled.
+      await new Promise((resolve) => setTimeout(resolve, 250));
       expect(printSpy).toHaveBeenCalledTimes(1);
 
-      win?.dispatchEvent(new Event('afterprint'));
-      expect(document.querySelector('iframe[title="Receipt print"]')).toBeNull();
+      window.dispatchEvent(new Event('afterprint'));
+      expect(document.getElementById('bh-print-root')).toBeNull();
+      expect(document.getElementById('bh-print-style')).toBeNull();
     } finally {
-      document
-        .querySelectorAll('iframe[title="Receipt print"]')
-        .forEach((el) => el.remove());
+      window.print = originalPrint;
+      document.getElementById('bh-print-root')?.remove();
+      document.getElementById('bh-print-style')?.remove();
     }
   });
 });

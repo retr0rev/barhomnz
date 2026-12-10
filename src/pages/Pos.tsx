@@ -655,7 +655,7 @@ export function Pos({ query }: PosProps) {
       const blob = await generateReceiptPdf(saleToReceiptDto(dto), { lang })
       await saveBlob(blob, `receipt-${dto.receiptNo}.pdf`)
     } catch {
-      setSaleActionError(t.checkout.errGeneric)
+      setSaleActionError(t.checkout.errDownload)
     } finally {
       setPdfBusy(false)
     }

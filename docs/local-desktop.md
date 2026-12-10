@@ -1,5 +1,29 @@
 # Barhomnz — local desktop app
 
+## Where things live
+
+| What | Path |
+| --- | --- |
+| **Project (source)** | `C:\Users\MFSYR\OneDrive\Documents\Barhomnz` |
+| **Installer to share** | `C:\Users\MFSYR\OneDrive\Documents\Barhomnz\src-tauri\target\release\bundle\nsis\Barhomnz_0.1.0_x64-setup.exe` |
+| **Installed app** | `C:\Users\MFSYR\AppData\Local\Barhomnz\barhomnz.exe` |
+| **Your shop data (back this up)** | `C:\Users\MFSYR\AppData\Roaming\com.barhomnz.pos\barhomnz.db` |
+| **Startup / server logs** | `C:\Users\MFSYR\AppData\Roaming\com.barhomnz.pos\startup.log`, `server.log` |
+
+## Printing
+
+Receipts print through the browser/WebView2 print dialog onto an **80mm**
+roll (`@page { size: 80mm auto }`), so a thermal receipt printer works out
+of the box, and A4 also works. Only the receipt is printed — the app UI is
+excluded by print-only CSS.
+
+## PDF / CSV exports
+
+The Tauri webview cannot save `blob:` downloads, so exports go through a
+Rust command that opens a **native Save dialog**. If saving ever fails,
+check `startup.log` and confirm the capability grants `allow-save-file`
+(`src-tauri/capabilities/default.json`).
+
 The shop app is fully local. No Cloudflare, no Worker, no deploy: the UI
 and API run on `127.0.0.1` inside a Tauri window, backed by one SQLite
 file. The machine needs nothing installed — Node, the server bundle and

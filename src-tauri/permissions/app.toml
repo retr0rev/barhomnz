@@ -1,0 +1,18 @@
+# Explicit permissions for this app's own commands.
+#
+# The window loads the bundled server over HTTP, which Tauri treats as a
+# REMOTE origin. For remote origins the ACL is a strict whitelist: core
+# permissions alone are not enough, and app commands have no generated
+# ACL entries, so `invoke` is rejected with "Command ... not allowed by
+# ACL". Declaring each command here makes them grantable from the
+# capability.
+
+[[permission]]
+identifier = "allow-save-file"
+description = "Save an exported PDF/CSV through the native Save dialog."
+commands.allow = ["save_file"]
+
+[[permission]]
+identifier = "allow-app-ping"
+description = "IPC health check used to verify the bridge works."
+commands.allow = ["app_ping"]

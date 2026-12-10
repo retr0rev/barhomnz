@@ -341,75 +341,81 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
 }
 
 /**
- * Print the receipt through a hidden iframe (`srcdoc` + `print()`), so
- * printing never depends on a popup window surviving a blocker. The
- * iframe is removed on `afterprint` or after a 60s fallback timeout.
+ * Print the receipt.
+ *
+ * The previous implementation printed a hidden `srcdoc` iframe. That
+ * fails in the Tauri/WebView2 shell in two ways: a `visibility: hidden`
+ * iframe prints an empty page, and the engine ended up printing the main
+ * app window instead of the receipt.
+ *
+ * This version prints a dedicated in-document container instead, which is
+ * deterministic in both a browser and WebView2:
+ *
+ *  1. parse the receipt HTML into its own `<style>` text and body markup,
+ *  2. append that markup under `#bh-print-root`,
+ *  3. add print CSS that hides every other body child,
+ *  4. `window.print()`, then remove everything on `afterprint`.
+ *
+ * The receipt stylesheet's own `@page { size: 80mm auto }` is kept, so an
+ * 80mm thermal roll prints correctly; a normal A4 printer still works.
  */
 export function printReceipt(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): void {
   if (typeof document === 'undefined' || !document.body) {
     return;
   }
-  const iframe = document.createElement('iframe');
-  iframe.setAttribute('sandbox', 'allow-modals allow-same-origin');
-  iframe.setAttribute('aria-hidden', 'true');
-  iframe.setAttribute('title', 'Receipt print');
-  iframe.tabIndex = -1;
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.style.visibility = 'hidden';
+
+  const html = receiptHtml(dto, opts);
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const receiptCss = Array.from(parsed.querySelectorAll('style'))
+    .map((node) => node.textContent ?? '')
+    .join('\n');
+  const receiptMarkup = parsed.body.innerHTML;
+
+  const root = document.createElement('div');
+  root.id = 'bh-print-root';
+  root.innerHTML = receiptMarkup;
+
+  const style = document.createElement('style');
+  style.id = 'bh-print-style';
+  style.textContent = [
+    // Page size lives at the top level: @page is not allowed inside @media.
+    '@page { size: 80mm auto; margin: 0 }',
+    '@media screen { #bh-print-root { display: none !important } }',
+    '@media print {',
+    '  body > *:not(#bh-print-root) { display: none !important }',
+    '  html, body { margin: 0 !important; padding: 0 !important; background: #fff !important }',
+    receiptCss
+      .split('\n')
+      .map((line) => `  ${line}`)
+      .join('\n'),
+    '}',
+  ].join('\n');
 
   let cleaned = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const cleanup = (): void => {
-    if (cleaned) {
-      return;
-    }
+    if (cleaned) return;
     cleaned = true;
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-    iframe.remove();
-  };
-  const armFallbackTimer = (): void => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-    timer = setTimeout(cleanup, 60_000);
+    window.removeEventListener('afterprint', cleanup);
+    root.remove();
+    style.remove();
   };
 
-  try {
-    iframe.contentWindow?.addEventListener?.('afterprint', cleanup);
-  } catch {
-    // Some embeddings expose a read-only contentWindow; onload retries.
-  }
+  document.body.appendChild(style);
+  document.body.appendChild(root);
 
-  iframe.onload = () => {
-    const win = iframe.contentWindow;
-    try {
-      win?.addEventListener?.('afterprint', cleanup);
-    } catch {
-      // Fall back to the timeout cleanup below.
-    }
-    try {
-      win?.focus();
-    } catch {
-      // Focus is a nicety only; printing must still be attempted.
-    }
-    try {
-      win?.print();
-    } catch {
-      cleanup();
-      return;
-    }
-    armFallbackTimer();
-  };
+  window.addEventListener('afterprint', cleanup);
+  // Fallback for engines that never fire afterprint.
+  setTimeout(cleanup, 60_000);
 
-  document.body.appendChild(iframe);
-  iframe.srcdoc = receiptHtml(dto, opts);
-  armFallbackTimer();
+  // One frame + a short delay so the receipt is laid out before printing;
+  // printing before layout is what produced blank pages before.
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      try {
+        window.print();
+      } catch {
+        cleanup();
+      }
+    }, 60);
+  });
 }
