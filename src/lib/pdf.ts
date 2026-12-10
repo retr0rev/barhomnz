@@ -287,21 +287,17 @@ export async function generateReceiptPdf(
   };
 
   /**
-   * Hard-break a single line that still exceeds the printable width
-   * (an unbroken token: a long SKU/name with no spaces). jsPDF's
-   * `splitTextToSize` only breaks at spaces, so a 40+ character token
-   * would otherwise run off the 80mm page and clip. Breaking the shaped
-   * visual string by code point keeps every chunk within the width;
-   * Arabic presentation forms are single code points, so chunks stay
-   * glyph-safe. Widths are measured in the font `setFontFor` just set.
+   * Hard-break a single unbroken token that exceeds the printable width
+   * (a long SKU/name with no spaces). Widths are measured in the font
+   * `applyFont` just set.
    */
-  const hardBreakLine = (line: string): string[] => {
-    if (line.length === 0 || doc.getTextWidth(line) <= MAX_TEXT_WIDTH_MM) {
-      return [line];
+  const hardBreakToken = (token: string): string[] => {
+    if (token.length === 0 || doc.getTextWidth(token) <= MAX_TEXT_WIDTH_MM) {
+      return [token];
     }
     const chunks: string[] = [];
     let current = '';
-    for (const char of Array.from(line)) {
+    for (const char of Array.from(token)) {
       const candidate = current + char;
       if (current.length > 0 && doc.getTextWidth(candidate) > MAX_TEXT_WIDTH_MM) {
         chunks.push(current);
@@ -313,73 +309,61 @@ export async function generateReceiptPdf(
     if (current.length > 0) {
       chunks.push(current);
     }
-    return chunks.length > 0 ? chunks : [line];
+    return chunks.length > 0 ? chunks : [token];
   };
 
-  /** Split shaped text to the printable width, then hard-break long tokens. */
-  const wrapShapedText = (text: string): string[] => {
-    const split = doc.splitTextToSize(text, MAX_TEXT_WIDTH_MM) as string[];
-    const lines = split.flatMap((line) => hardBreakLine(line));
-    return lines.length > 0 ? lines : [text];
+  /**
+   * Wrap LOGICAL text to the printable width.
+   *
+   * Wrapping happens BEFORE shaping on purpose: a visual (already reordered)
+   * string split at spaces puts the tail of the sentence on the first painted
+   * line, so multi-line Arabic reads upside down. Each finished line is
+   * shaped and reordered independently by `drawLine`.
+   */
+  const wrapText = (rawText: string, size: number, bold = false): string[] => {
+    applyFont(rawText, size, bold);
+    const words = rawText.split(/\s+/).filter((word) => word.length > 0);
+    if (words.length === 0) {
+      return [rawText];
+    }
+
+    const lines: string[] = [];
+    let current = '';
+    for (const word of words) {
+      const candidate = current.length === 0 ? word : `${current} ${word}`;
+      if (doc.getTextWidth(candidate) <= MAX_TEXT_WIDTH_MM) {
+        current = candidate;
+        continue;
+      }
+      if (current.length > 0) {
+        lines.push(current);
+      }
+      const chunks = hardBreakToken(word);
+      for (let index = 0; index < chunks.length - 1; index += 1) {
+        lines.push(chunks[index] ?? '');
+      }
+      current = chunks[chunks.length - 1] ?? '';
+    }
+    if (current.length > 0) {
+      lines.push(current);
+    }
+    return lines.length > 0 ? lines : [rawText];
   };
 
   const drawLine = (rawText: string, options: DrawOptions = {}): void => {
     const { size = 11, align = 'center', bold = false } = options;
-    const text = setFontFor(rawText, size, bold, options.preShaped ?? false);
-    const lines =
-      doc.getTextWidth(text) > MAX_TEXT_WIDTH_MM ? wrapShapedText(text) : [text];
+    const preShaped = options.preShaped ?? false;
+    const lines = preShaped ? [rawText] : wrapText(rawText, size, bold);
     for (let index = 0; index < lines.length; index += 1) {
       ensureSpace(size * 0.6 + 2);
-      // Re-apply the font per line: `ensureSpace` may add a page, and a
-      // wrapped chunk can be a pure-Latin run inside an Arabic string.
-      applyFont(lines[index] ?? '', size, bold);
-      doc.text(lines[index] ?? '', xFor(align), y, { align });
+      const line = lines[index] ?? '';
+      // Shape (and bidi-reorder) the finished line, then tell jsPDF the
+      // string is already visual — its own RTL pass would reverse it back.
+      const visual = setFontFor(line, size, bold, preShaped);
+      doc.text(visual, xFor(align), y, { align, isInputVisual: true, isOutputVisual: true });
       const isLast = index === lines.length - 1;
       y += size * 0.5 + (isLast ? (options.gapAfter ?? 2) : 1);
     }
-  };
-
-  const drawDivider = (): void => {
-    ensureSpace(6);
-    doc.setDrawColor(160, 160, 160);
-    doc.setLineWidth(0.2);
-    doc.line(MARGIN_MM, y, PAGE_WIDTH_MM - MARGIN_MM, y);
-    y += 4.5;
-  };
-
-  /** Label on the left, amount on the right (both Latin runs). */
-  const drawAmountRow = (label: string, value: string, bold = false, size = 11): void => {
-    const applyRowFont = (): void => {
-      doc.setFont('helvetica', bold ? 'bold' : 'normal');
-      doc.setFontSize(size);
-    };
-    ensureSpace(size * 0.6 + 2);
-    applyRowFont();
-    const labelWidth = doc.getTextWidth(label);
-    const valueWidth = doc.getTextWidth(value);
-    if (labelWidth + valueWidth + 4 <= MAX_TEXT_WIDTH_MM) {
-      doc.text(label, MARGIN_MM, y, { align: 'left' });
-      doc.text(value, PAGE_WIDTH_MM - MARGIN_MM, y, { align: 'right' });
-      y += size * 0.5 + 2;
-      return;
-    }
-    // Over-wide label (e.g. a very long SKU): wrap the label onto its own
-    // left-aligned lines, then the amount on the next line — never clip.
-    for (const labelLine of wrapShapedText(label)) {
-      ensureSpace(size * 0.6 + 2);
-      applyRowFont();
-      doc.text(labelLine, MARGIN_MM, y, { align: 'left' });
-      y += size * 0.5 + 1;
-    }
-    ensureSpace(size * 0.6 + 2);
-    applyRowFont();
-    doc.text(value, PAGE_WIDTH_MM - MARGIN_MM, y, { align: 'right' });
-    y += size * 0.5 + 2;
-  };
-
-  const wrapText = (rawText: string, size: number): string[] => {
-    const text = setFontFor(rawText, size, false);
-    return wrapShapedText(text);
   };
 
   const raw = dto as unknown as Record<string, unknown>;
@@ -436,28 +420,174 @@ export async function generateReceiptPdf(
     y = MARGIN_MM + 4;
   };
 
-  // Header: shop identity (Arabic name shaped, English name beneath).
-  drawLine(shop.nameAr, { size: 18, bold: true, gapAfter: 3 });
-  drawLine(shop.nameEn, { size: 10, bold: true, gapAfter: 3 });
+  /* ------------------------------------------------------------------ */
+  /* Colour theme                                                        */
+  /* ------------------------------------------------------------------ */
+  type Rgb = [number, number, number];
+  const C: Record<string, Rgb> = {
+    navy: [30, 41, 59],
+    navySoft: [51, 65, 85],
+    gold: [176, 132, 58],
+    ink: [17, 24, 39],
+    slate: [71, 85, 105],
+    muted: [100, 116, 139],
+    line: [226, 232, 240],
+    tint: [248, 250, 252],
+    tintNavy: [241, 245, 249],
+    white: [255, 255, 255],
+    band1: [226, 232, 240],
+  };
+
+  /** Run `draw` with a text colour, then restore ink. */
+  const withColor = (color: Rgb, draw: () => void): void => {
+    doc.setTextColor(color[0], color[1], color[2]);
+    draw();
+    doc.setTextColor(C.ink![0], C.ink![1], C.ink![2]);
+  };
+
+  /** Centre a shaped string on the coloured header band. */
+  const drawOnBand = (
+    text: string,
+    size: number,
+    atY: number,
+    color: Rgb,
+    bold = false,
+  ): void => {
+    if (text.trim().length === 0) return;
+    const shaped = setFontFor(text, size, bold);
+    doc.setTextColor(color[0], color[1], color[2]);
+    doc.text(shaped, PAGE_WIDTH_MM / 2, atY, { align: 'center', isInputVisual: true, isOutputVisual: true });
+    doc.setTextColor(C.ink![0], C.ink![1], C.ink![2]);
+  };
+
+  /**
+   * Shrink a font size until the shaped string fits `maxWidth`.
+   * Shaping sets the font, so width is measured on what is actually drawn.
+   */
+  const fitSize = (
+    rawText: string,
+    maxWidth: number,
+    size: number,
+    bold: boolean,
+    floor = 5.8,
+  ): number => {
+    let current = size;
+    for (;;) {
+      const visual = setFontFor(rawText, current, bold);
+      if (doc.getTextWidth(visual) <= maxWidth || current <= floor) {
+        return current;
+      }
+      current = Math.round((current - 0.3) * 10) / 10;
+    }
+  };
+
+  /** Small pill used for the payment method. Always fitted inside its box. */
+  const drawPill = (
+    text: string,
+    top: number,
+    height: number,
+    fill: Rgb,
+    textColor: Rgb,
+    size: number,
+    bold = true,
+  ): void => {
+    doc.setFillColor(fill[0], fill[1], fill[2]);
+    doc.roundedRect(MARGIN_MM, top, MAX_TEXT_WIDTH_MM, height, height / 2, height / 2, 'F');
+    const inner = MAX_TEXT_WIDTH_MM - 8;
+    const fitted = fitSize(text, inner, size, bold);
+    const shaped = setFontFor(text, fitted, bold);
+    doc.setTextColor(textColor[0], textColor[1], textColor[2]);
+    doc.text(shaped, PAGE_WIDTH_MM / 2, top + height / 2 + fitted * 0.115, {
+      align: 'center',
+      isInputVisual: true,
+      isOutputVisual: true,
+    });
+    doc.setTextColor(C.ink![0], C.ink![1], C.ink![2]);
+  };
+
+  /**
+   * Receipt-number block: the Arabic label sits above the number so the
+   * number never has to compete for room with words. Returns the height
+   * used, so the caller can advance `y` without guessing.
+   */
+  const drawReceiptPill = (label: string, value: string, top: number): number => {
+    const height = 13;
+    const inner = MAX_TEXT_WIDTH_MM - 10;
+    doc.setFillColor(C.tintNavy![0], C.tintNavy![1], C.tintNavy![2]);
+    doc.roundedRect(MARGIN_MM, top, MAX_TEXT_WIDTH_MM, height, 2.4, 2.4, 'F');
+
+    const labelFit = fitSize(label, inner, 7.2, true);
+    const labelVisual = setFontFor(label, labelFit, true);
+    doc.setTextColor(C.muted![0], C.muted![1], C.muted![2]);
+    doc.text(labelVisual, PAGE_WIDTH_MM / 2, top + 5, {
+      align: 'center',
+      isInputVisual: true,
+      isOutputVisual: true,
+    });
+
+    const valueFit = fitSize(value, inner, 10.5, true);
+    const valueVisual = setFontFor(value, valueFit, true);
+    doc.setTextColor(C.navy![0], C.navy![1], C.navy![2]);
+    doc.text(valueVisual, PAGE_WIDTH_MM / 2, top + 10.6, {
+      align: 'center',
+      isInputVisual: true,
+      isOutputVisual: true,
+    });
+
+    doc.setTextColor(C.ink![0], C.ink![1], C.ink![2]);
+    return height;
+  };
+
+  /** Left label / right amount pair at an explicit baseline. */
+  const drawRowAt = (
+    label: string,
+    value: string,
+    atY: number,
+    labelColor: Rgb,
+    valueColor: Rgb,
+    size = 8.4,
+    bold = false,
+  ): void => {
+    const labelShaped = setFontFor(label, size, bold);
+    doc.setTextColor(labelColor[0], labelColor[1], labelColor[2]);
+    doc.text(labelShaped, MARGIN_MM + 3.5, atY, { align: 'left', isInputVisual: true, isOutputVisual: true });
+    const valueShaped = setFontFor(value, size, true);
+    doc.setTextColor(valueColor[0], valueColor[1], valueColor[2]);
+    doc.text(valueShaped, PAGE_WIDTH_MM - MARGIN_MM - 3.5, atY, {
+      align: 'right',
+      isInputVisual: true,
+      isOutputVisual: true,
+    });
+    doc.setTextColor(C.ink![0], C.ink![1], C.ink![2]);
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Header band                                                         */
+  /* ------------------------------------------------------------------ */
+  // Header: one deep navy block with a single gold hairline. No bands or
+  // stripes — it should read as a printed receipt, not decorated.
+  doc.setFillColor(C.navy![0], C.navy![1], C.navy![2]);
+  doc.rect(0, 0, PAGE_WIDTH_MM, 28, 'F');
+  doc.setFillColor(C.gold![0], C.gold![1], C.gold![2]);
+  doc.rect(0, 28, PAGE_WIDTH_MM, 0.8, 'F');
+
+  drawOnBand(shop.nameAr, 13.5, 10.6, C.white!, true);
+  drawOnBand(shop.nameEn, 8, 15.6, C.band1!, true);
   if (shop.phone) {
-    drawLine(shop.phone, { size: 9 });
+    drawOnBand(shop.phone, 7, 19.8, C.band1!);
   }
   for (let index = 0; index < shop.addresses.length; index += 1) {
-    drawLine(shop.addresses[index] ?? '', {
-      size: 9,
-      gapAfter: index === shop.addresses.length - 1 ? 3 : 1,
-    });
+    drawOnBand(shop.addresses[index] ?? '', 6.5, 23.2 + index * 3, C.band1!);
   }
 
-  if (isRefund) {
-    drawLine('استرداد — REFUND', { size: 13, bold: true, gapAfter: 3 });
-    if (originalReceiptNo !== null) {
-      drawLine(`الإيصال الأصلي: ${originalReceiptNo}`, { size: 9, gapAfter: 3 });
-    }
-  }
+  y = 34.5;
+  doc.setTextColor(C.ink![0], C.ink![1], C.ink![2]);
 
-  drawDivider();
-  drawLine(`Receipt ${dto.receiptNo}`, { size: 10 });
+  /* ------------------------------------------------------------------ */
+  /* Receipt number + meta                                               */
+  /* ------------------------------------------------------------------ */
+  y += drawReceiptPill('إيصال رقم', dto.receiptNo, y) + 2.6;
+
   const createdAtText = typeof dto.createdAt === 'string' ? dto.createdAt : '';
   // Store-local wall clock frozen at sale time (review M4) wins over the
   // UTC `createdAt` slice; older snapshots keep the old fallback.
@@ -473,85 +603,226 @@ export async function generateReceiptPdf(
     ? `${businessDateText}  ${timePart}`.trim()
     : businessDateText;
   if (metaDateText.length > 0) {
-    drawLine(metaDateText, { size: 9, gapAfter: timePart ? 1 : 3 });
+    withColor(C.muted!, () => {
+      drawLine(metaDateText, { size: 7.4, align: 'center', gapAfter: 0.5 });
+    });
   }
   if (timePart && dto.timeZone) {
-    drawLine(`(${dto.timeZone})`, { size: 7, gapAfter: 3 });
+    withColor(C.muted!, () => {
+      drawLine(`(${dto.timeZone})`, { size: 6.5, align: 'center', gapAfter: 2 });
+    });
   }
-  drawDivider();
 
-  // Items: primary name (Arabic when present), English name second, then
-  // SKU/qty on the left and the net line total on the right.
+  if (isRefund) {
+    y += 1;
+    drawPill('استرداد  REFUND', y, 8, C.tint!, C.gold!, 10);
+    y += 11;
+    if (originalReceiptNo !== null) {
+      withColor(C.gold!, () => {
+        drawLine(`الإيصال الأصلي: ${originalReceiptNo}`, { size: 8.5, gapAfter: 2 });
+      });
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Items header                                                        */
+  /* ------------------------------------------------------------------ */
+  y += 1;
+  const itemsHeader = setFontFor('الأصناف  /  ITEMS', 8, true);
+  withColor(C.navy!, () => {
+    doc.text(itemsHeader, MARGIN_MM + 4.6, y + 3.6, { align: 'left', isInputVisual: true, isOutputVisual: true });
+  });
+  y += 8;
+
+  /* ------------------------------------------------------------------ */
+  /* Items: zebra rows with a coloured accent bar                        */
+  /* ------------------------------------------------------------------ */
+  let itemIndex = 0;
   for (const item of dto.items) {
     const primaryName = item.nameAr ?? item.nameEn ?? item.sku;
     const primaryAlign: TextAlign = hasArabic(primaryName) ? 'right' : 'left';
-    for (const nameLine of wrapText(primaryName, 11)) {
-      drawLine(nameLine, { size: 11, align: primaryAlign, gapAfter: 1, preShaped: true });
+
+    // Measure first so the tinted row can be drawn behind the text.
+    const nameLines = wrapText(primaryName, 9.4);
+    const showEnglish =
+      Boolean(item.nameAr) && Boolean(item.nameEn) && item.nameEn !== item.nameAr;
+    const englishLines = showEnglish ? wrapText(item.nameEn ?? '', 7.4) : [];
+
+    const nameLineHeight = 3.9;
+    const rowHeight =
+      3.4 + nameLines.length * nameLineHeight + englishLines.length * 3.1 + 4.4;
+
+    ensureSpace(rowHeight + 2);
+    const rowTop = y - 3.1;
+
+    const isEven = itemIndex % 2 === 0;
+    doc.setFillColor(
+      isEven ? C.tintNavy![0] : 255,
+      isEven ? C.tintNavy![1] : 255,
+      isEven ? C.tintNavy![2] : 255,
+    );
+    doc.roundedRect(MARGIN_MM, rowTop, MAX_TEXT_WIDTH_MM, rowHeight, 1.8, 1.8, 'F');
+
+    for (const nameLine of nameLines) {
+      drawLine(nameLine, {
+        size: 9.4,
+        align: primaryAlign,
+        bold: true,
+        gapAfter: 1,
+      });
     }
-    if (item.nameAr && item.nameEn && item.nameEn !== item.nameAr) {
-      doc.setTextColor(100, 100, 100);
-      for (const nameLine of wrapText(item.nameEn, 9)) {
-        drawLine(nameLine, { size: 9, align: 'left', gapAfter: 1, preShaped: true });
-      }
-      doc.setTextColor(0, 0, 0);
+    if (englishLines.length > 0) {
+      withColor(C.muted!, () => {
+        for (const nameLine of englishLines) {
+          drawLine(nameLine, { size: 7.4, align: 'left', gapAfter: 1 });
+        }
+      });
     }
-    drawAmountRow(
-      `${item.sku} x${item.qty}`,
+
+    const skuText = setFontFor(`${item.sku} ×${item.qty}`, 7.2, false);
+    const amountText = setFontFor(
       `${formatMinorAmount(item.lineTotalMinor, dto.currency)} ${dto.currency}`,
-      false,
-      10,
+      8.8,
+      true,
     );
-    y += 1;
+    doc.setTextColor(C.muted![0], C.muted![1], C.muted![2]);
+    doc.text(skuText, MARGIN_MM + 4.4, y, { align: 'left', isInputVisual: true, isOutputVisual: true });
+    doc.setTextColor(C.navy![0], C.navy![1], C.navy![2]);
+    doc.text(amountText, PAGE_WIDTH_MM - MARGIN_MM - 3.2, y, {
+      align: 'right',
+      isInputVisual: true,
+      isOutputVisual: true,
+    });
+    doc.setTextColor(C.ink![0], C.ink![1], C.ink![2]);
+
+    y += 4.6;
+    itemIndex += 1;
   }
 
-  // Closing-block keep-together: totals + payment + footer move as one
-  // unit so the footer never lands alone on a fresh page.
+  /* ------------------------------------------------------------------ */
+  /* Totals card                                                         */
+  /* ------------------------------------------------------------------ */
   ensureTotalsBlockFits();
-  drawDivider();
+  y += 2;
 
-  // Totals: converted subtotal, ticket discount, amount due, rate/USD echo.
-  drawAmountRow('Subtotal', `${formatMinorAmount(dto.convertedSubtotalMinor, dto.currency)} ${dto.currency}`);
+  const summaryRows: Array<[string, string]> = [
+    ['المجموع  Subtotal', `${formatMinorAmount(dto.convertedSubtotalMinor, dto.currency)} ${dto.currency}`],
+  ];
   if (dto.discountPaymentMinor > 0) {
-    drawAmountRow(
-      'Discount',
+    summaryRows.push([
+      'الخصم  Discount',
       `-${formatMinorAmount(dto.discountPaymentMinor, dto.currency)} ${dto.currency}`,
-    );
-  }
-  drawAmountRow('Total', `${formatMinorAmount(dto.totalDueMinor, dto.currency)} ${dto.currency}`, true, 13);
-  if (dto.currency !== 'USD' && dto.rateUnitsPerUsd !== null) {
-    drawLine(`USD 1 = ${dto.rateUnitsPerUsd} ${dto.currency}`, { size: 9 });
+    ]);
   }
   if (dto.currency !== 'USD') {
-    drawAmountRow('Subtotal (USD)', `${formatMinorAmount(dto.subtotalUsdCents, 'USD')} USD`, false, 9);
+    summaryRows.push([
+      'المجموع (دولار)  USD',
+      `${formatMinorAmount(dto.subtotalUsdCents, 'USD')} USD`,
+    ]);
+  }
+  if (dto.currency !== 'USD' && dto.rateUnitsPerUsd !== null) {
+    summaryRows.push(['سعر الصرف  Rate', `1 USD = ${dto.rateUnitsPerUsd} ${dto.currency}`]);
   }
 
-  drawDivider();
+  const cardHeight = 6 + summaryRows.length * 4.9 + 13.5;
+  ensureSpace(cardHeight + 4);
+  doc.setFillColor(C.tintNavy![0], C.tintNavy![1], C.tintNavy![2]);
+  doc.roundedRect(MARGIN_MM, y, MAX_TEXT_WIDTH_MM, cardHeight, 2.5, 2.5, 'F');
+  doc.setFillColor(C.navySoft![0], C.navySoft![1], C.navySoft![2]);
+  doc.rect(MARGIN_MM, y, MAX_TEXT_WIDTH_MM, 1.6, 'F');
 
-  // Payment block.
+  let rowY = y + 6.8;
+  for (const [label, value] of summaryRows) {
+    drawRowAt(label, value, rowY, C.muted!, C.ink!, 7.5);
+    rowY += 4.9;
+  }
+
+  // The headline: one solid navy bar, gold hairline at its left edge.
+  const barTop = rowY - 2.5;
+  doc.setFillColor(C.navy![0], C.navy![1], C.navy![2]);
+  doc.roundedRect(MARGIN_MM + 1.5, barTop, MAX_TEXT_WIDTH_MM - 3, 10.5, 2, 2, 'F');
+
+  const totalLabel = setFontFor('الإجمالي  Total', 7.8, true);
+  doc.setTextColor(C.white![0], C.white![1], C.white![2]);
+  doc.text(totalLabel, MARGIN_MM + 3.5, barTop + 6.6, { align: 'left', isInputVisual: true, isOutputVisual: true });
+  const totalValue = setFontFor(
+    `${formatMinorAmount(dto.totalDueMinor, dto.currency)} ${dto.currency}`,
+    10.6,
+    true,
+  );
+  doc.text(totalValue, PAGE_WIDTH_MM - MARGIN_MM - 3.2, barTop + 7, {
+    align: 'right',
+    isInputVisual: true,
+    isOutputVisual: true,
+  });
+  doc.setTextColor(C.ink![0], C.ink![1], C.ink![2]);
+
+  y += cardHeight + 2.6;
+
+  /* ------------------------------------------------------------------ */
+  /* Payment                                                             */
+  /* ------------------------------------------------------------------ */
   if (dto.paymentMethod === 'shamcash') {
-    drawLine('شام كاش ShamCash', { size: 11, bold: true });
+    drawPill('شام كاش  ShamCash', y, 7.2, C.navySoft!, C.white!, 8.4);
+    y += 9.4;
     if (dto.shamcashReceiptNo) {
-      drawLine(`رقم إيصال شام كاش: ${dto.shamcashReceiptNo}`, { size: 11 });
+      withColor(C.navySoft!, () => {
+        drawLine(`رقم إيصال شام كاش: ${dto.shamcashReceiptNo}`, { size: 7.4, gapAfter: 2 });
+      });
     }
   } else {
-    drawLine('Cash — نقداً', { size: 11, bold: true });
+    drawPill('نقداً  CASH', y, 7.2, C.slate!, C.white!, 8.4);
+    y += 9.4;
     if (dto.tenderedMinor !== null) {
-      drawAmountRow('Tendered', `${formatMinorAmount(dto.tenderedMinor, dto.currency)} ${dto.currency}`, false, 10);
+      drawRowAt(
+        'المدفوع  Tendered',
+        `${formatMinorAmount(dto.tenderedMinor, dto.currency)} ${dto.currency}`,
+        y,
+        C.muted!,
+        C.ink!,
+        7.5,
+      );
+      y += 4.9;
     }
     if (dto.changeMinor !== null) {
-      drawAmountRow('Change', `${formatMinorAmount(dto.changeMinor, dto.currency)} ${dto.currency}`, false, 10);
+      drawRowAt(
+        'الباقي  Change',
+        `${formatMinorAmount(dto.changeMinor, dto.currency)} ${dto.currency}`,
+        y,
+        C.slate!,
+        C.slate!,
+        8.4,
+        true,
+      );
+      y += 4.9;
     }
   }
 
-  drawDivider();
+  /* ------------------------------------------------------------------ */
+  /* Footer                                                              */
+  /* ------------------------------------------------------------------ */
+  y += 3;
+  ensureSpace(20);
+  // Footer banner: text baselines start INSIDE the banner, not on its top
+  // edge (which put the Arabic thank-you above the coloured area).
+  doc.setFillColor(C.tint![0], C.tint![1], C.tint![2]);
+  doc.roundedRect(MARGIN_MM, y, MAX_TEXT_WIDTH_MM, 13.5, 2.2, 2.2, 'F');
+  y += 5.6;
+
   const footerText = nonEmptyString(opts.footerText);
   if (footerText !== null) {
-    drawLine(footerText, { size: 11 });
+    withColor(C.ink!, () => {
+      drawLine(footerText, { size: 8.8, gapAfter: 1 });
+    });
   } else if (opts.showBothLangs === false) {
-    drawLine(opts.lang === 'ar' ? 'شكراً لزيارتكم' : 'Thank you!', { size: 11 });
+    withColor(C.ink!, () => {
+      drawLine(opts.lang === 'ar' ? 'شكراً لزيارتكم' : 'Thank you!', { size: 9, bold: true, gapAfter: 1 });
+    });
   } else {
-    drawLine('شكراً لزيارتكم', { size: 11 });
-    drawLine('Thank you!', { size: 10 });
+    withColor(C.ink!, () => {
+      drawLine('شكراً لزيارتكم', { size: 9, bold: true, gapAfter: 1 });
+      drawLine('Thank you!', { size: 7.4, gapAfter: 1 });
+    });
   }
 
   return new Blob([doc.output('arraybuffer')], { type: 'application/pdf' });
