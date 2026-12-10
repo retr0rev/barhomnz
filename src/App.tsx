@@ -8,7 +8,9 @@ import { Sidebar, type View } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { useI18n } from './i18n'
 import { inventoryApi } from './lib/api'
+import { fetchSession, logout, type SessionUser } from './lib/auth'
 import { Inventory } from './pages/Inventory'
+import { LoginPage } from './pages/Login'
 import { Pos } from './pages/Pos'
 import { Purchases } from './pages/Purchases'
 import SettingsPage from './pages/Settings'
@@ -31,11 +33,31 @@ export default function App() {
   const [view, setView] = useState<View>('pos')
   const [query, setQuery] = useState('')
   const [lowStockCount, setLowStockCount] = useState(0)
+  // `undefined` = still checking for a session; `null` = signed out.
+  const [session, setSession] = useState<SessionUser | null | undefined>(undefined)
+
+  useEffect(() => {
+    let cancelled = false
+    void fetchSession().then((user) => {
+      if (!cancelled) setSession(user)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const handleSignOut = useCallback(async () => {
+    await logout()
+    setSession(null)
+    setView('pos')
+    setQuery('')
+  }, [])
 
   // Sidebar low-stock badge: fetch KPIs on mount and refetch whenever the
   // user navigates back to POS or Inventory (the Inventory page also
   // pushes fresh KPIs up via `handleKpisChange` after its own loads).
   useEffect(() => {
+    if (!session) return
     if (view !== 'pos' && view !== 'inventory') return
     let cancelled = false
     inventoryApi
@@ -49,7 +71,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [view])
+  }, [view, session])
 
   const handleKpisChange = useCallback((kpis: { lowStockCount: number }) => {
     setLowStockCount(kpis.lowStockCount)
@@ -82,6 +104,22 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  // Session still being checked: neutral splash, so an already-signed-in
+  // owner never sees the login form flash.
+  if (session === undefined) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas">
+        <p className="text-sm text-slate-500">{t.auth.signingIn}</p>
+      </div>
+    )
+  }
+
+  // Signed out: the app shell is never mounted, so no page can fetch
+  // shop data before authentication.
+  if (session === null) {
+    return <LoginPage onSignedIn={setSession} />
+  }
+
   return (
     <div className="flex h-screen overflow-hidden bg-canvas text-ink">
       <a
@@ -92,7 +130,13 @@ export default function App() {
       </a>
       <Sidebar view={view} onNavigate={setView} lowStockCount={lowStockCount} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar query={query} onQueryChange={setQuery} />
+        <TopBar
+          query={query}
+          onQueryChange={setQuery}
+          searchEnabled={view === 'pos'}
+          username={session.username}
+          onSignOut={() => void handleSignOut()}
+        />
         <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus:outline-none">
           {view === 'pos' ? (
             <Pos query={query} />

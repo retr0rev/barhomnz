@@ -10,5 +10,19 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/unit/**/*.test.ts'],
+    // `node:sqlite` is a Node builtin the local D1 shim imports; it must
+    // stay a runtime require, not be bundled by Vite's dep scanner.
+    server: {
+      deps: {
+        external: [/^node:/, 'node:sqlite'],
+      },
+    },
+  },
+  // Same builtin, seen by the SSR/rollup resolvers.
+  ssr: {
+    external: ['node:sqlite'],
+  },
+  optimizeDeps: {
+    exclude: ['node:sqlite'],
   },
 })

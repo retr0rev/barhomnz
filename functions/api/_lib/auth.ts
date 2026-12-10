@@ -1,338 +1,235 @@
 /**
- * Owner authentication for Pages Functions (Task 3, spec §9).
+ * Owner authentication: username + password sessions (local desktop app).
  *
- * Production is the default: anything that is not an explicit local
- * development request goes through Cloudflare Access.
+ * Cloudflare Access is gone. The shop owner signs in with a username and
+ * password stored (hashed) in the local SQLite database and receives an
+ * HttpOnly session cookie. Nothing is reachable without a valid session.
  *
- * - **Local** (opt-in): a fixed local identity, no header required.
- *   Available only when `ENVIRONMENT !== 'production'` AND one of:
- *   `ENVIRONMENT === 'development'`, `ENVIRONMENT === 'local'`, or the
- *   request hostname is `localhost` / `127.0.0.1` / `::1`. Email is
- *   `env.LOCAL_OWNER_EMAIL` (trimmed) or `'owner@local'` when unset/blank.
- *   A public hostname with `ENVIRONMENT` unset is NOT local (fail-closed:
- *   it takes the Access path).
- * - **Production / everything else** (`ENVIRONMENT === 'production'`, or
- *   any non-local request): fail-closed Cloudflare Access validation.
- *   Requires `OWNER_EMAIL`, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` config
- *   and the `Cf-Access-Jwt-Assertion` header, verifies its RS256
- *   signature against the Access JWKS
- *   (`https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`, matched by
- *   `kid`), checks `exp`, requires the `email` claim to equal
- *   `env.OWNER_EMAIL` exactly, and ALWAYS requires the `aud` claim to
- *   match `env.ACCESS_AUD`. `ENVIRONMENT === 'production'` never uses
- *   the local identity — even on localhost.
+ * - **Login** (`POST /api/auth/login`): constant-shape failure —
+ *   `401 INVALID_CREDENTIALS` with identical bytes for an unknown
+ *   username and a wrong password, plus a dummy PBKDF2 verify on the
+ *   unknown-user path so timing does not reveal which accounts exist.
+ *   On success a fresh opaque token is minted; only its SHA-256 is
+ *   stored, and the cookie is `HttpOnly; SameSite=Strict; Path=/`
+ *   (no `Secure`, because the app is served over http://127.0.0.1 and a
+ *   Secure cookie would never be sent back — login would silently fail).
+ * - **Session cookie** (`bh_session`): resolved on every request. Valid
+ *   only while unexpired AND `sessions.password_version` still equals
+ *   the user's current `password_version`, so changing the password
+ *   instantly revokes every previously minted session.
+ * - **Actor**: handlers read `context.data.actor.email` and write it
+ *   onto financial/stock rows. For password sessions that carries the
+ *   username, so the audit trail reads `actor = Ahmad`.
  *
- * Failure contract (middleware turns these into the error envelope):
- *
- * - `401 UNAUTHORIZED` — missing/unparseable header, malformed token,
- *   unknown `kid`, bad signature, expired/missing `exp`, missing
- *   `email` claim, missing `OWNER_EMAIL`/`ACCESS_TEAM_DOMAIN`/
- *   `ACCESS_AUD` config, or a JWKS fetch/parse failure. Any unexpected
- *   verification error also fails closed as 401.
- * - `403 FORBIDDEN` — the token is authentic and unexpired, but its
- *   `email` does not equal `OWNER_EMAIL`, or its `aud` does not match
- *   `ACCESS_AUD`. (Authenticated, but not the owner / not for this app.)
- *
- * The pure core {@link verifyAccessJwt} takes an injected JWKS so unit
- * tests never touch the network; {@link getActor} fetches (and briefly
- * caches) the real JWKS in production.
+ * Failure contract: `401 UNAUTHORIZED` for a missing/unknown/expired/
+ * revoked session or a missing DB binding. There is no 403 path: one
+ * owner, one password, a valid session or nothing.
  */
 import { ApiError } from './errors';
+import { hashSessionToken, newSessionId, newSessionToken } from './password';
+
+export { hashPassword, verifyPassword, DUMMY_PASSWORD_HASH } from './password';
 
 /** Authenticated actor attached to `context.data.actor` by the middleware. */
 export interface Actor {
+  /** The owner's username; named `email` so existing handlers are unchanged. */
   email: string;
-  source: 'access' | 'local';
+  source: 'password';
 }
 
-/**
- * Environment variables read by auth. Handlers typically widen this with
- * their bindings (e.g. `DB`) — extra properties are structurally fine.
- */
+/** Environment bindings read by auth. `DB` is required in every mode. */
 export interface Env {
-  ENVIRONMENT?: string;
-  LOCAL_OWNER_EMAIL?: string;
-  OWNER_EMAIL?: string;
-  ACCESS_TEAM_DOMAIN?: string;
-  ACCESS_AUD?: string;
+  DB?: D1Database;
+  [key: string]: unknown;
 }
 
-/** Minimal Pages Functions context needed to resolve the actor. */
+/** Minimal context needed to resolve the actor. */
 export interface AuthContext {
   request: Request;
   env: Env;
 }
 
-/**
- * One Access signing key. Extends the WebCrypto `JsonWebKey` with the
- * `kid` selector (RFC 7517 member the DOM lib types omit).
- */
-export interface AccessJwk extends JsonWebKey {
-  kid?: string;
-}
+export const SESSION_COOKIE = 'bh_session';
+export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Access JWKS document (`GET /cdn-cgi/access/certs`). */
-export interface AccessJwks {
-  keys: AccessJwk[];
-}
-
-export interface VerifyAccessJwtOptions {
-  jwks: AccessJwks;
-  ownerEmail: string;
-  audience?: string;
-  /** Seconds since epoch; defaults to the current time. */
-  nowSeconds?: number;
-}
-
-const ACCESS_JWT_HEADER = 'Cf-Access-Jwt-Assertion';
-const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
-
-/** Loopback hostnames that may use the fixed local identity. */
-const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1']);
-
-/**
- * True when the request URL's hostname is loopback. Malformed URLs are
- * treated as non-local so the caller falls back to the Access path.
- */
-function isLocalRequest(request: Request): boolean {
-  try {
-    const hostname = new URL(request.url).hostname.replace(/^\[|\]$/g, '');
-    return LOCAL_HOSTNAMES.has(hostname);
-  } catch {
-    return false;
-  }
-}
-
-const jwksCache = new Map<string, { expiresAt: number; jwks: AccessJwks }>();
+/** Loopback HTTP origin: no `Secure` flag, Strict same-site. */
+const SESSION_COOKIE_ATTRS = 'HttpOnly; SameSite=Strict; Path=/';
 
 function unauthorized(message = 'Unauthorized'): ApiError {
   return new ApiError('UNAUTHORIZED', 401, message);
 }
 
-function forbidden(message: string): ApiError {
-  return new ApiError('FORBIDDEN', 403, message);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Decode one base64url JWT segment to bytes. Throws 401 on malformed input. */
-function base64UrlToBytes(segment: string): Uint8Array<ArrayBuffer> {
-  if (!/^[A-Za-z0-9_-]+$/.test(segment)) {
-    throw unauthorized('Malformed access token');
-  }
-  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
-  let binary: string;
-  try {
-    binary = atob(padded);
-  } catch {
-    throw unauthorized('Malformed access token');
-  }
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-/** Decode one base64url JWT segment into a JSON object. Throws 401 if malformed. */
-function decodeJsonObjectSegment(segment: string): Record<string, unknown> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(base64UrlToBytes(segment)));
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw unauthorized('Malformed access token');
-  }
-  if (!isRecord(parsed)) {
-    throw unauthorized('Malformed access token');
-  }
-  return parsed;
-}
-
-/**
- * Verify an Access JWT against an injected JWKS and return the owner
- * email. Throws {@link ApiError} (401/403, see module doc) on any
- * failure — callers never receive an unverified identity.
- */
-export async function verifyAccessJwt(
-  token: string,
-  options: VerifyAccessJwtOptions,
-): Promise<{ email: string }> {
-  const { jwks, ownerEmail, audience } = options;
-  const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
-
-  if (!ownerEmail) {
-    throw unauthorized('Server authentication is not configured');
-  }
-
-  const segments = token.trim().split('.');
-  if (segments.length !== 3 || segments.some((segment) => segment.length === 0)) {
-    throw unauthorized('Malformed access token');
-  }
-  const [headerSegment, payloadSegment, signatureSegment] = segments;
-
-  const header = decodeJsonObjectSegment(headerSegment);
-  if (header.alg !== 'RS256') {
-    throw unauthorized('Unexpected token algorithm');
-  }
-  const kid = header.kid;
-  if (typeof kid !== 'string' || kid.length === 0) {
-    throw unauthorized('Malformed access token');
-  }
-
-  const jwk = jwks.keys.find((key) => key.kid === kid);
-  if (!jwk) {
-    throw unauthorized('Unknown signing key');
-  }
-
-  let cryptoKey: CryptoKey;
-  try {
-    cryptoKey = await crypto.subtle.importKey(
-      'jwk',
-      jwk,
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['verify'],
-    );
-  } catch {
-    throw unauthorized('Signing key is unusable');
-  }
-
-  const signingInput = `${headerSegment}.${payloadSegment}`;
-  let signatureValid: boolean;
-  try {
-    signatureValid = await crypto.subtle.verify(
-      { name: 'RSASSA-PKCS1-v1_5' },
-      cryptoKey,
-      base64UrlToBytes(signatureSegment),
-      new TextEncoder().encode(signingInput),
-    );
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw unauthorized('Invalid token signature');
-  }
-  if (!signatureValid) {
-    throw unauthorized('Invalid token signature');
-  }
-
-  // Claims are only trusted after the signature above verifies.
-  const payload = decodeJsonObjectSegment(payloadSegment);
-
-  const exp = payload.exp;
-  if (typeof exp !== 'number' || !Number.isFinite(exp)) {
-    throw unauthorized('Token is missing an expiry');
-  }
-  if (nowSeconds >= exp) {
-    throw unauthorized('Token has expired');
-  }
-
-  if (audience !== undefined) {
-    const aud = payload.aud;
-    const matches =
-      typeof aud === 'string'
-        ? aud === audience
-        : Array.isArray(aud) && aud.includes(audience);
-    if (!matches) {
-      throw forbidden('Token audience does not match this application');
+/** Read the `bh_session` cookie value. */
+export function sessionTokenFromRequest(request: Request): string | null {
+  const header = request.headers.get('cookie');
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(`${SESSION_COOKIE}=`)) {
+      const value = trimmed.slice(SESSION_COOKIE.length + 1).trim();
+      return value.length > 0 ? value : null;
     }
   }
-
-  const email = payload.email;
-  if (typeof email !== 'string' || email.length === 0) {
-    throw unauthorized('Token is missing an email claim');
-  }
-  if (email !== ownerEmail) {
-    throw forbidden('Token email does not match the owner email');
-  }
-
-  return { email };
+  return null;
 }
 
-/** Fetch (with a short in-isolate cache) and validate the Access JWKS. */
-async function fetchAccessJwks(teamDomain: string): Promise<AccessJwks> {
-  const cached = jwksCache.get(teamDomain);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.jwks;
-  }
+/** `Set-Cookie` value that installs a session. */
+export function sessionCookieHeader(token: string, expiresAt: Date): string {
+  return `${SESSION_COOKIE}=${token}; ${SESSION_COOKIE_ATTRS}; Expires=${expiresAt.toUTCString()}`;
+}
 
-  let response: Response;
-  try {
-    response = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`);
-  } catch {
-    throw unauthorized('Could not fetch access signing keys');
-  }
-  if (!response.ok) {
-    throw unauthorized('Could not fetch access signing keys');
-  }
+/** `Set-Cookie` value that clears the cookie (logout). */
+export function clearSessionCookieHeader(): string {
+  return `${SESSION_COOKIE}=; ${SESSION_COOKIE_ATTRS}; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0`;
+}
 
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  } catch {
-    throw unauthorized('Could not fetch access signing keys');
-  }
-  if (!isRecord(parsed) || !Array.isArray(parsed.keys)) {
-    throw unauthorized('Could not fetch access signing keys');
-  }
+export interface UserRow {
+  id: number;
+  username: string;
+  password_hash: string;
+  password_version: number;
+}
 
-  const jwks = parsed as unknown as AccessJwks;
-  jwksCache.set(teamDomain, { expiresAt: Date.now() + JWKS_CACHE_TTL_MS, jwks });
-  return jwks;
+export interface SessionRow {
+  id: string;
+  user_id: number;
+  password_version: number;
+  expires_at: string;
+}
+
+/** Look up a user by username (case-insensitive). `null` when absent. */
+export async function findUserByUsername(
+  db: D1Database,
+  username: string,
+): Promise<UserRow | null> {
+  return db
+    .prepare(
+      `SELECT id, username, password_hash, password_version
+         FROM users WHERE username = ? COLLATE NOCASE`,
+    )
+    .bind(username)
+    .first<UserRow>();
 }
 
 /**
- * Resolve the actor for a request. Local mode is opt-in (development /
- * local env or a loopback hostname) and always succeeds; everything else
- * — production is the default — throws `ApiError` (401/403) fail-closed.
- * See the module doc for the decision table.
+ * Resolve a session token to its user. Returns `null` on any failure
+ * (unknown token, expired row, password-version mismatch, DB error) so
+ * every caller fails closed.
+ */
+export async function resolveSession(
+  db: D1Database,
+  token: string,
+): Promise<{ user: UserRow; session: SessionRow } | null> {
+  const tokenHash = await hashSessionToken(token);
+  const session = await db
+    .prepare(
+      `SELECT id, user_id, password_version, expires_at
+         FROM sessions WHERE token_hash = ?`,
+    )
+    .bind(tokenHash)
+    .first<SessionRow>();
+  if (!session) return null;
+  if (Date.parse(session.expires_at) <= Date.now()) return null;
+
+  const user = await db
+    .prepare(
+      `SELECT id, username, password_hash, password_version
+         FROM users WHERE id = ?`,
+    )
+    .bind(session.user_id)
+    .first<UserRow>();
+  if (!user) return null;
+  if (user.password_version !== session.password_version) return null;
+  return { user, session };
+}
+
+/**
+ * Resolve the actor for a request from the session cookie. Throws
+ * `ApiError` 401 — there is no unauthenticated path.
  */
 export async function getActor(context: AuthContext): Promise<Actor> {
-  const { env } = context;
-
-  const environment = env.ENVIRONMENT?.trim();
-  if (environment !== 'production') {
-    if (
-      environment === 'development' ||
-      environment === 'local' ||
-      isLocalRequest(context.request)
-    ) {
-      return {
-        email: env.LOCAL_OWNER_EMAIL?.trim() || 'owner@local',
-        source: 'local',
-      };
-    }
+  const db = context.env.DB;
+  if (!db) {
+    throw unauthorized('Database binding is not configured');
   }
 
-  // Access path: production, or a non-production deployment reached on a
-  // non-local hostname (unset/unknown ENVIRONMENT ⇒ fail closed).
-  const ownerEmail = env.OWNER_EMAIL;
-  if (!ownerEmail) {
-    throw unauthorized('Server authentication is not configured');
-  }
-
-  const teamDomain = env.ACCESS_TEAM_DOMAIN?.trim()
-    .replace(/^https?:\/\//, '')
-    .replace(/\/+$/, '');
-  if (!teamDomain) {
-    throw unauthorized('Server authentication is not configured');
-  }
-
-  // ACCESS_AUD is required: without it any Access JWT for the team would
-  // be accepted, so a missing value fails closed before any network call.
-  const audience = env.ACCESS_AUD?.trim();
-  if (!audience) {
-    throw unauthorized('Server authentication is not configured');
-  }
-
-  const token = context.request.headers.get(ACCESS_JWT_HEADER);
+  const token = sessionTokenFromRequest(context.request);
   if (!token) {
     throw unauthorized();
   }
 
-  const jwks = await fetchAccessJwks(teamDomain);
-  const { email } = await verifyAccessJwt(token, { jwks, ownerEmail, audience });
-  return { email, source: 'access' };
+  let resolved: Awaited<ReturnType<typeof resolveSession>>;
+  try {
+    resolved = await resolveSession(db, token);
+  } catch {
+    throw unauthorized();
+  }
+  if (!resolved) {
+    throw unauthorized();
+  }
+  return { email: resolved.user.username, source: 'password' };
+}
+
+/** Mint a fresh session; returns the raw token for the cookie. */
+export async function createSession(
+  db: D1Database,
+  user: Pick<UserRow, 'id' | 'password_version'>,
+): Promise<{ token: string; expiresAt: Date }> {
+  const token = newSessionToken();
+  const tokenHash = await hashSessionToken(token);
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  await db
+    .prepare(
+      `INSERT INTO sessions (id, user_id, token_hash, password_version, expires_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      newSessionId(),
+      user.id,
+      tokenHash,
+      user.password_version,
+      expiresAt.toISOString(),
+    )
+    .run();
+  return { token, expiresAt };
+}
+
+/** Delete every session for a user, optionally sparing one. */
+export async function revokeUserSessions(
+  db: D1Database,
+  userId: number,
+  exceptSessionId?: string,
+): Promise<void> {
+  if (exceptSessionId) {
+    await db
+      .prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?')
+      .bind(userId, exceptSessionId)
+      .run();
+  } else {
+    await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run();
+  }
+}
+
+/** Delete the session named by a raw token (logout). */
+export async function revokeSessionByToken(
+  db: D1Database,
+  token: string,
+): Promise<void> {
+  const tokenHash = await hashSessionToken(token);
+  await db
+    .prepare('DELETE FROM sessions WHERE token_hash = ?')
+    .bind(tokenHash)
+    .run();
+}
+
+/** Drop expired session rows (housekeeping; cheap and idempotent). */
+export async function pruneExpiredSessions(db: D1Database): Promise<void> {
+  try {
+    await db
+      .prepare('DELETE FROM sessions WHERE expires_at <= ?')
+      .bind(new Date().toISOString())
+      .run();
+  } catch {
+    // Housekeeping only; never fail a request over it.
+  }
 }

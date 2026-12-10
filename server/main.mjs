@@ -1,0 +1,354 @@
+/**
+ * Local application server for Barhomnz (Tauri sidecar).
+ *
+ * Replaces Cloudflare Pages + D1 with:
+ *  - the unchanged React bundle in `dist/`
+ *  - the unchanged `functions/api/**` handlers, fed a D1-compatible shim
+ *  - a single SQLite file on disk
+ *
+ * Binds to 127.0.0.1 only — never 0.0.0.0 — so the shop app is not
+ * reachable from the network. The Tauri window loads this origin; no
+ * port is ever exposed externally.
+ */
+import { createServer } from 'node:http';
+import { readFile, stat, mkdir, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, extname, dirname, resolve as resolvePath } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+
+import { openDatabase } from './d1.mjs';
+import { resolveRoute } from './routes.mjs';
+import { onRequest as authMiddleware } from '../functions/api/_middleware.ts';
+import { hashPassword } from '../functions/api/_lib/password.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Locate the project root. Works both for the source entry
+ * (`server/main.mjs`) and the bundled entry (`server/dist/server.mjs`):
+ * walk up until a directory holds both `package.json` and `functions/`.
+ */
+function findRoot(start) {
+  let dir = start;
+  for (let depth = 0; depth < 6; depth += 1) {
+    const hasPkg = existsSync(join(dir, 'package.json'));
+    const hasFn = existsSync(join(dir, 'functions'));
+    if (process.env.BARHOMNZ_DEBUG_ROOT === '1') {
+      console.log(`[root] probe ${dir} package.json=${hasPkg} functions=${hasFn}`);
+    }
+    if (hasPkg && hasFn) return dir;
+    const parent = resolvePath(dir, '..');
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return start;
+}
+
+const ROOT = process.env.BARHOMNZ_ROOT ?? findRoot(HERE);
+
+const HOST = '127.0.0.1';
+const DEFAULT_PORT = 8787;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.map': 'application/json; charset=utf-8',
+};
+
+/** Headers applied to every static response (mirrors public/_headers). */
+function staticSecurityHeaders(contentType) {
+  return {
+    'Content-Security-Policy':
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+      "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; " +
+      "worker-src 'self' blob:; frame-src 'self'; base-uri 'self'; " +
+      "form-action 'self'; object-src 'none'; frame-ancestors 'none'",
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Content-Type': contentType,
+  };
+}
+
+/**
+ * Apply every `.sql` file in `migrations/` exactly once, tracked in a
+ * `_migrations` table. Files are applied in filename order.
+ */
+async function applyMigrations(db, log) {
+  const dir = join(ROOT, 'migrations');
+  if (!existsSync(dir)) {
+    log(`[db] no migrations directory at ${dir}; skipping`);
+    return;
+  }
+  await db.exec('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
+
+  const applied = new Set(
+    (
+      await db.prepare('SELECT name FROM _migrations').all()
+    ).results.map((row) => row.name),
+  );
+
+  const files = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
+  for (const file of files) {
+    if (applied.has(file)) continue;
+    const sql = await readFile(join(dir, file), 'utf8');
+    log(`[db] applying ${file}`);
+    // D1's exec runs multi-statement scripts; the shim maps to raw exec.
+    await db.exec(sql);
+    await db
+      .prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)')
+      .bind(file, new Date().toISOString())
+      .run();
+  }
+  log(`[db] migrations up to date (${files.length} file(s))`);
+}
+
+/**
+ * Create the owner account on first run so a freshly installed app is
+ * usable without any command line.
+ *
+ * Only runs when the `users` table is empty, so it can never overwrite a
+ * password the owner has since changed. The initial credentials are the
+ * ones handed over with the app; the owner is expected to change the
+ * password from Settings on first sign-in.
+ */
+async function ensureOwner(db, log) {
+  const row = await db.prepare('SELECT COUNT(*) AS n FROM users').first();
+  if (Number(row?.n ?? 0) > 0) return;
+
+  const username = process.env.BARHOMNZ_OWNER_USER ?? 'Ahmad';
+  const password = process.env.BARHOMNZ_OWNER_PASSWORD ?? 'Ahmad123##';
+
+  const hash = await hashPassword(password);
+  await db
+    .prepare(
+      `INSERT INTO users (username, password_hash, password_version)
+       VALUES (?, ?, 1)`,
+    )
+    .bind(username, hash)
+    .run();
+  log(`[auth] created first-run owner "${username}" — change this password in Settings`);
+}
+
+/** Read a Node request body into a Buffer. */
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+/** Build a web `Request` from the Node request. */
+async function toWebRequest(req, body) {
+  const host = req.headers.host ?? `${HOST}:${DEFAULT_PORT}`;
+  const url = `http://${host}${req.url}`;
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) value.forEach((v) => headers.append(key, v));
+    else headers.set(key, value);
+  }
+  const method = (req.method ?? 'GET').toUpperCase();
+  const hasBody = method !== 'GET' && method !== 'HEAD' && body.length > 0;
+  return new Request(url, { method, headers, body: hasBody ? body : undefined });
+}
+
+/** Write a web `Response` back to the Node response. */
+async function sendWebResponse(nodeRes, response) {
+  const buffer = Buffer.from(await response.arrayBuffer());
+  const headers = {};
+  for (const [key, value] of response.headers.entries()) {
+    if (key.toLowerCase() === 'set-cookie') continue;
+    headers[key] = value;
+  }
+  // getSetCookie() keeps multiple cookies distinct (login + logout).
+  const cookies =
+    typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : [];
+  // All headers must be handed to writeHead at once; Node rejects
+  // appendHeader() after the headers have been flushed.
+  if (cookies.length > 0) headers['set-cookie'] = cookies;
+  nodeRes.writeHead(response.status, headers);
+  nodeRes.end(buffer);
+}
+
+/** Serve a file from `dist/`, falling back to index.html for SPA routes. */
+async function serveStatic(nodeRes, pathname, distDir) {
+  let relative = decodeURIComponent(pathname).replace(/^\/+/, '');
+  if (relative === '') relative = 'index.html';
+
+  // Reject traversal: the resolved path must stay inside dist/.
+  const candidate = resolvePath(distDir, relative);
+  if (!candidate.startsWith(distDir)) {
+    nodeRes.writeHead(403, { 'Content-Type': 'text/plain' });
+    nodeRes.end('Forbidden');
+    return;
+  }
+
+  let filePath = candidate;
+  let fileStat = existsSync(filePath) ? await stat(filePath) : null;
+  if (fileStat?.isDirectory()) {
+    filePath = join(filePath, 'index.html');
+    fileStat = existsSync(filePath) ? await stat(filePath) : null;
+  }
+
+  // SPA fallback: unknown non-asset paths render the shell.
+  if (!fileStat) {
+    if (extname(relative) !== '') {
+      nodeRes.writeHead(404, { 'Content-Type': 'text/plain' });
+      nodeRes.end('Not found');
+      return;
+    }
+    filePath = join(distDir, 'index.html');
+    fileStat = await stat(filePath);
+  }
+
+  const ext = extname(filePath);
+  const contentType = MIME[ext] ?? 'application/octet-stream';
+  const body = await readFile(filePath);
+  const headers = staticSecurityHeaders(contentType);
+  headers['Content-Length'] = String(body.length);
+  if (ext === '.html') headers['Cache-Control'] = 'no-cache';
+  else if (filePath.includes(`${'assets'}`)) {
+    headers['Cache-Control'] = 'public, max-age=31536000, immutable';
+  } else headers['Cache-Control'] = 'no-cache';
+
+  nodeRes.writeHead(200, headers);
+  nodeRes.end(body);
+}
+
+/**
+ * Start the local server. Returns `{ server, db, port }` so the caller
+ * (Tauri sidecar or `npm run local`) can shut it down cleanly.
+ */
+export async function startServer(options = {}) {
+  const log = options.log ?? ((msg) => console.log(msg));
+  const port = Number(options.port ?? process.env.BARHOMNZ_PORT ?? DEFAULT_PORT);
+  const dataDir = options.dataDir ?? process.env.BARHOMNZ_DATA ?? join(ROOT, 'data');
+  const distDir = options.distDir ?? join(ROOT, 'dist');
+
+  await mkdir(dataDir, { recursive: true });
+  const dbPath = join(dataDir, 'barhomnz.db');
+
+  const db = openDatabase(dbPath);
+  await applyMigrations(db, log);
+  await ensureOwner(db, log);
+  log(`[db] ${dbPath}`);
+
+  if (!existsSync(join(distDir, 'index.html'))) {
+    log('[warn] dist/index.html missing — run `npm run build` first');
+  }
+
+  const env = { DB: db, ENVIRONMENT: 'local' };
+
+  const server = createServer(async (req, nodeRes) => {
+    try {
+      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? HOST}`);
+      const pathname = url.pathname;
+
+      if (!pathname.startsWith('/api')) {
+        await serveStatic(nodeRes, pathname, distDir);
+        return;
+      }
+
+      const body = await readBody(req);
+      const request = await toWebRequest(req, body);
+
+      // `/api` and `/api/health` are the unauthenticated liveness probe.
+      if (pathname === '/api' || pathname === '/api/health') {
+        const response = new Response(
+          JSON.stringify({ ok: true, app: 'barhomnz', storage: 'sqlite', version: 1 }),
+          { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } },
+        );
+        await sendWebResponse(nodeRes, response);
+        return;
+      }
+
+      const match = resolveRoute(request.method, pathname);
+      if (!match) {
+        const response = new Response(
+          JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Unknown API route' } }),
+          { status: 404, headers: { 'content-type': 'application/json; charset=utf-8' } },
+        );
+        await sendWebResponse(nodeRes, response);
+        return;
+      }
+
+      const { route, params } = match;
+      const context = { request, env, params, data: {} };
+      // Public routes (login/logout/me) skip the session gate; everything
+      // else runs the auth middleware first, which populates data.actor.
+      const response = route.public
+        ? await route.handler(context)
+        : await authMiddleware({ ...context, next: async () => route.handler(context) });
+
+      await sendWebResponse(nodeRes, response);
+    } catch (err) {
+      log(`[error] ${err?.stack ?? err}`);
+      if (!nodeRes.headersSent) {
+        nodeRes.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+      }
+      nodeRes.end(
+        JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: 'Internal error' } }),
+      );
+    }
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, HOST, () => resolve());
+  });
+
+  const address = server.address();
+  const actualPort = typeof address === 'object' && address ? address.port : port;
+  log(`[server] http://${HOST}:${actualPort}`);
+
+  watchParent(log);
+
+  return { server, db, port: actualPort, dbPath };
+}
+
+/**
+ * Exit when the desktop shell that spawned us disappears.
+ *
+ * Closing the window normally kills this child (Tauri's Exit event), but
+ * a crash or Task Manager "End task" on the shell would otherwise leave an
+ * 88 MB node.exe holding the database. The shell passes its own pid as
+ * BARHOMNZ_PARENT_PID; once that process is gone, shut down.
+ */
+function watchParent(log) {
+  const parentPid = Number(process.env.BARHOMNZ_PARENT_PID ?? '');
+  if (!Number.isSafeInteger(parentPid) || parentPid <= 0) return;
+  setInterval(() => {
+    try {
+      // Signal 0 probes existence without touching the process.
+      process.kill(parentPid, 0);
+    } catch {
+      log('[lifecycle] parent process is gone; shutting down');
+      process.exit(0);
+    }
+  }, 5000).unref?.();
+}
+
+// Run directly (`node server/main.mjs`) — used by `npm run local`.
+if (process.argv[1] && resolvePath(process.argv[1]) === resolvePath(fileURLToPath(import.meta.url))) {
+  startServer()
+    .then(({ port }) => {
+      console.log(`\n  Barhomnz running at http://127.0.0.1:${port}\n  Press Ctrl+C to stop.\n`);
+    })
+    .catch((err) => {
+      console.error('Failed to start:', err);
+      process.exit(1);
+    });
+}

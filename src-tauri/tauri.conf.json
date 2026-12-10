@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Barhomnz",
+  "version": "0.1.0",
+  "identifier": "com.barhomnz.pos",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "npm run build && npm run server:build && npm run stage"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": ["app-resources/**/*"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Arabic"]
+      }
+    }
+  }
+}

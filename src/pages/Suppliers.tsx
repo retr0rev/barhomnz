@@ -170,7 +170,7 @@ export function Suppliers() {
               {showArchived ? t.suppliers.noResults : t.suppliers.empty}
             </p>
             {showArchived ? null : (
-              <p className="mt-1 text-xs text-slate-400">{t.suppliers.emptyHint}</p>
+              <p className="mt-1 text-xs text-slate-500">{t.suppliers.emptyHint}</p>
             )}
           </div>
         ) : (
@@ -214,14 +214,14 @@ export function Suppliers() {
                       <div className="flex items-center justify-end gap-1.5">
                         <Button
                           variant="secondary"
-                          className="px-2.5 py-1 text-xs"
+                          className="min-h-9 px-2.5 py-2 text-xs"
                           onClick={() => openEdit(supplier)}
                         >
                           {t.suppliers.edit}
                         </Button>
                         <Button
                           variant="ghost"
-                          className="px-2.5 py-1 text-xs"
+                          className="min-h-9 px-2.5 py-2 text-xs"
                           disabled={busyId === supplier.id}
                           onClick={() => void toggleActive(supplier)}
                         >
@@ -249,7 +249,7 @@ export function Suppliers() {
         >
           <form
             onSubmit={(event) => void handleSubmit(event)}
-            className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
+            className="w-full max-w-md space-y-4 overflow-y-auto max-h-[90vh] rounded-xl border border-border bg-card p-5 shadow-xl"
           >
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-base font-semibold text-ink">

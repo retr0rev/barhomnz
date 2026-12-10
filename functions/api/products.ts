@@ -191,6 +191,68 @@ function isUniqueConstraintError(err: unknown): boolean {
   return /unique constraint failed/i.test(message);
 }
 
+/**
+ * `DELETE /api/products/:id` — hard delete, allowed only when the product
+ * has never been sold or purchased.
+ *
+ * Why the guard: `sale_items` and `purchase_items` reference the product
+ * with a foreign key, so removing a sold item would corrupt old receipts,
+ * reports and shift reconciliation. A product that IS referenced must be
+ * archived (`PATCH { active: false }`) instead, which hides it from the POS
+ * but keeps history intact.
+ *
+ * A never-sold product (typically one added by mistake) is removed for
+ * real, together with its stock movements. That also frees its SKU, which
+ * the unique index would otherwise keep occupied forever.
+ */
+export async function onRequestDelete(context: ProductsContext): Promise<Response> {
+  const id = resourceId(context);
+  if (id === null) {
+    return fail('NOT_FOUND', 404, 'Product not found');
+  }
+
+  const db = dbFromEnv(context.env);
+  const existing = await fetchProduct(db, id);
+  if (!existing) {
+    return fail('NOT_FOUND', 404, 'Product not found');
+  }
+
+  const saleRows = await db
+    .prepare('SELECT COUNT(*) AS n FROM sale_items WHERE product_id = ?')
+    .bind(id)
+    .first<{ n: number }>();
+  const purchaseRows = await db
+    .prepare('SELECT COUNT(*) AS n FROM purchase_items WHERE product_id = ?')
+    .bind(id)
+    .first<{ n: number }>();
+
+  const saleItems = Number(saleRows?.n ?? 0);
+  const purchaseItems = Number(purchaseRows?.n ?? 0);
+
+  if (saleItems > 0 || purchaseItems > 0) {
+    return fail(
+      'PRODUCT_IN_USE',
+      409,
+      'This product appears on sales or purchases, so it cannot be deleted. Archive it instead.',
+      { saleItems, purchaseItems },
+    );
+  }
+
+  try {
+    // Movements are the stock ledger for this product only; with no sales
+    // or purchases they are safe to drop alongside it.
+    await db.batch([
+      db.prepare('DELETE FROM inventory_movements WHERE product_id = ?').bind(id),
+      db.prepare('DELETE FROM products WHERE id = ?').bind(id),
+    ]);
+  } catch (err) {
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to delete product');
+  }
+
+  return json({ deleted: id });
+}
+
 export async function onRequestGet(context: ProductsContext): Promise<Response> {
   const db = dbFromEnv(context.env);
   const url = new URL(context.request.url);

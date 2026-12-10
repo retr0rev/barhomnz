@@ -386,14 +386,14 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <Button
                         variant="secondary"
-                        className="px-2.5 py-1 text-xs"
+                        className="min-h-9 px-2.5 py-2 text-xs"
                         onClick={() => handlePrint(sale)}
                       >
                         {t.history.print}
                       </Button>
                       <Button
                         variant="secondary"
-                        className="px-2.5 py-1 text-xs"
+                        className="min-h-9 px-2.5 py-2 text-xs"
                         onClick={() => void handleDownloadPdf(sale)}
                         disabled={pdfBusyId === sale.id}
                       >
@@ -402,7 +402,7 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                       {!refunded ? (
                         <Button
                           variant="danger"
-                          className="px-2.5 py-1 text-xs"
+                          className="min-h-9 px-2.5 py-2 text-xs"
                           onClick={() => openRefund(sale)}
                         >
                           {t.history.refund}

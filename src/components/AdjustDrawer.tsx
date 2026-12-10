@@ -178,7 +178,7 @@ export function AdjustDrawer({ product, onClose, onAdjusted }: AdjustDrawerProps
               className={INPUT_CLASS}
               autoFocus
             />
-            <p className="text-xs text-slate-400">{t.adjust.deltaHint}</p>
+            <p className="text-xs text-slate-500">{t.adjust.deltaHint}</p>
           </div>
 
           <div className="space-y-1.5">

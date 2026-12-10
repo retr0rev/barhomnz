@@ -27,6 +27,11 @@
  * Missing `Origin`/`Sec-Fetch-Site` (non-browser clients such as the
  * integration suites) skip rules 1–2; rule 3 still applies.
  *
+ * Every `/api/*` response also carries hardening headers
+ * ({@link withSecurityHeaders}): a `default-src 'none'` CSP (JSON needs
+ * no scripts, styles, or frames), `nosniff`, and `Cache-Control:
+ * no-store`. These mirror `public/_headers` for the static assets.
+ *
  * Handler contract: read the actor as
  * `(context.data as { actor: Actor }).actor` (or type your context's
  * `data` accordingly). Local dev passes with the local identity.
@@ -44,6 +49,29 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Fetch Metadata values that are acceptable for a same-origin mutation. */
 const SAME_ORIGIN_FETCH_SITES = new Set(['same-origin', 'none']);
+
+/** CSP for JSON API responses. Mirrors the `/api/*` block in `public/_headers`. */
+const FUNCTIONS_CSP = "default-src 'none'; frame-ancestors 'none'";
+
+/**
+ * Attach hardening headers to an API response. JSON bodies need no
+ * scripts, styles, or frames; `no-store` keeps shop data out of any
+ * cache. Applied to every middleware-produced response (including 401s
+ * and CSRF rejections) — handler responses pass through `next()` and
+ * are left as-is (they already set `cache-control: no-store` via
+ * `_lib/errors.ts`).
+ */
+export function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set('Content-Security-Policy', FUNCTIONS_CSP);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Cache-Control', 'no-store');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 /**
  * Enforce the same-origin JSON mutation contract for a request. Returns
@@ -82,15 +110,15 @@ export async function onRequest(context: MiddlewareContext): Promise<Response> {
     actor = await getActor(context);
   } catch (err) {
     if (err instanceof ApiError) {
-      return err.toResponse();
+      return withSecurityHeaders(err.toResponse());
     }
     // Fail closed: an unexpected auth error must never reach a handler.
-    return fail('UNAUTHORIZED', 401, 'Unauthorized');
+    return withSecurityHeaders(fail('UNAUTHORIZED', 401, 'Unauthorized'));
   }
 
   const csrfError = checkMutationOrigin(context.request);
   if (csrfError) {
-    return csrfError;
+    return withSecurityHeaders(csrfError);
   }
 
   context.data = context.data ?? {};

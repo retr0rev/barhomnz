@@ -350,6 +350,7 @@ export function printReceipt(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): vo
     return;
   }
   const iframe = document.createElement('iframe');
+  iframe.setAttribute('sandbox', 'allow-modals allow-same-origin');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.setAttribute('title', 'Receipt print');
   iframe.tabIndex = -1;

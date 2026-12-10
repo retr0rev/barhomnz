@@ -9,8 +9,14 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:migrate:local": "wrangler d1 migrations apply barhomnz --local",
-    "cf:dev": "wrangler pages dev dist --port 8788"
+    "server:build": "node server/build.mjs",
+    "stage": "node scripts/stage-resources.mjs",
+    "icons": "python3 scripts/make-icons.py",
+    "local": "npm run server:build && node server/dist/main.mjs",
+    "seed": "node server/seed.mjs",
+    "verify:auth": "node server/build.mjs && node server/dist/verify-auth.mjs",
+    "app": "tauri dev",
+    "app:build": "tauri build"
   },
   "dependencies": {
     "arabic-reshaper": "^1.1.0",
@@ -22,6 +28,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261208.1",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",

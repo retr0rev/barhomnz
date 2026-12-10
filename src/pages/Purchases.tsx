@@ -351,7 +351,7 @@ export function Purchases() {
           {noProducts ? (
             <div className="rounded-lg border border-dashed border-border px-6 py-12 text-center">
               <p className="text-sm font-medium text-slate-600">{t.purchases.noProducts}</p>
-              <p className="mt-1 text-xs text-slate-400">{t.purchases.noProductsHint}</p>
+              <p className="mt-1 text-xs text-slate-500">{t.purchases.noProductsHint}</p>
             </div>
           ) : (
             <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
@@ -418,7 +418,7 @@ export function Purchases() {
                   </span>
                   <Button
                     variant="secondary"
-                    className="px-2.5 py-1 text-xs"
+                    className="min-h-9 px-2.5 py-2 text-xs"
                     onClick={addLine}
                     disabled={locked}
                   >

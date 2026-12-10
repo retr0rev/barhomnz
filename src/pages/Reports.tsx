@@ -16,7 +16,6 @@
 import { useEffect, useState } from 'react'
 import type { CurrencyCode } from '../../shared/types'
 import {
-  ApiRequestError,
   reportsApi,
   type DailyReport,
   type LowStockRow,
@@ -188,7 +187,6 @@ export default function ReportsPage() {
   const [data, setData] = useState<ReportData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [errorCode, setErrorCode] = useState<string | null>(null)
   const [pdfBusy, setPdfBusy] = useState(false)
   const [pdfError, setPdfError] = useState<string | null>(null)
 
@@ -196,7 +194,6 @@ export default function ReportsPage() {
     let cancelled = false
     setLoading(true)
     setError(null)
-    setErrorCode(null)
     setData(null)
     setPdfError(null)
 
@@ -251,10 +248,9 @@ export default function ReportsPage() {
             break
           }
         }
-      } catch (err) {
+      } catch {
         if (cancelled) return
         setError(s.loadError)
-        setErrorCode(err instanceof ApiRequestError ? err.code : null)
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -366,7 +362,7 @@ export default function ReportsPage() {
   }
 
   function varianceCell(minor: number | null, currency: CurrencyCode) {
-    if (minor === null) return <span className="text-slate-400">{DASH}</span>
+    if (minor === null) return <span className="text-slate-500">{DASH}</span>
     return (
       <span className={`font-medium ${minor !== 0 ? 'text-rose-600' : 'text-slate-600'}`}>
         {formatMoneyMinor(minor, currency, lang)}
@@ -1050,9 +1046,6 @@ export default function ReportsPage() {
           className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
         >
           <p className="font-medium">{error}</p>
-          {errorCode ? (
-            <p className="mt-1 text-xs font-semibold tabular-nums text-rose-500">{errorCode}</p>
-          ) : null}
         </div>
       ) : null}
 

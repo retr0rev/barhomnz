@@ -5,4 +5,23 @@ pages_build_output_dir = "dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "barhomnz"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "5dc3ec5a-a871-4160-a34a-0bc42d34336e"
+
+[env.production.vars]
+ENVIRONMENT = "production"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "barhomnz"
+database_id = "5dc3ec5a-a871-4160-a34a-0bc42d34336e"
+
+[env.preview]
+pages_build_output_dir = "dist"
+
+[env.preview.vars]
+ENVIRONMENT = "production"
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "barhomnz-preview"
+database_id = "61d2454f-6f08-4f53-95cb-21f9d37afbb9"

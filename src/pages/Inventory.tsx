@@ -331,6 +331,30 @@ export function Inventory({ onKpisChange }: InventoryProps) {
     void load()
   }
 
+  /**
+   * Permanent delete. Allowed only for a product with no sales/purchases
+   * (the server enforces it); anything with history must be archived so
+   * old receipts and reports stay valid.
+   */
+  async function deleteProduct(product: ProductSummary) {
+    const name = displayName(product, lang, product.sku)
+    if (!window.confirm(`${t.inventory.deleteProductConfirm}\n\n${name}`)) return
+    setBusyId(product.id)
+    setLoadError(null)
+    try {
+      await productsApi.remove(product.id)
+      await load()
+    } catch (err) {
+      setLoadError(
+        err instanceof ApiRequestError && err.code === 'PRODUCT_IN_USE'
+          ? t.inventory.errDeleteProduct
+          : t.inventory.errDelete,
+      )
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   function openCreateCategory() {
     setEditingCategory(null)
     setCategoryForm(EMPTY_CATEGORY_FORM)
@@ -382,6 +406,26 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       await load()
     } catch {
       setLoadError(t.inventory.errCategorySave)
+    } finally {
+      setCategoryBusyId(null)
+    }
+  }
+
+  /** Permanent delete of a category with no products assigned. */
+  async function deleteCategory(category: CategorySummary) {
+    const name = displayName(category, lang, String(category.id))
+    if (!window.confirm(`${t.inventory.deleteCategoryConfirm}\n\n${name}`)) return
+    setCategoryBusyId(category.id)
+    setLoadError(null)
+    try {
+      await categoriesApi.remove(category.id)
+      await load()
+    } catch (err) {
+      setLoadError(
+        err instanceof ApiRequestError && err.code === 'CATEGORY_IN_USE'
+          ? t.inventory.errDeleteCategory
+          : t.inventory.errDelete,
+      )
     } finally {
       setCategoryBusyId(null)
     }
@@ -526,7 +570,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
         ) : products.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="text-sm font-medium text-slate-600">{t.inventory.empty}</p>
-            <p className="mt-1 text-xs text-slate-400">{t.inventory.emptyHint}</p>
+            <p className="mt-1 text-xs text-slate-500">{t.inventory.emptyHint}</p>
           </div>
         ) : visibleProducts.length === 0 ? (
           <div className="px-6 py-14 text-center">
@@ -599,25 +643,34 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                         <div className="flex items-center justify-end gap-1.5">
                           <Button
                             variant="secondary"
-                            className="px-2.5 py-1 text-xs"
+                            className="min-h-9 px-2.5 py-2 text-xs"
                             onClick={() => setAdjustProduct(product)}
                           >
                             {t.inventory.adjust}
                           </Button>
                           <Button
                             variant="secondary"
-                            className="px-2.5 py-1 text-xs"
+                            className="min-h-9 px-2.5 py-2 text-xs"
                             onClick={() => openEdit(product)}
                           >
                             {t.inventory.edit}
                           </Button>
                           <Button
                             variant="ghost"
-                            className="px-2.5 py-1 text-xs"
+                            className="min-h-9 px-2.5 py-2 text-xs"
                             disabled={busyId === product.id}
                             onClick={() => void archiveProduct(product)}
                           >
                             {t.inventory.archive}
+                          </Button>
+                          <Button
+                            variant="danger"
+                            className="min-h-9 px-2.5 py-2 text-xs"
+                            disabled={busyId === product.id}
+                            title={t.inventory.deleteConfirm}
+                            onClick={() => void deleteProduct(product)}
+                          >
+                            {t.inventory.delete}
                           </Button>
                         </div>
                       </td>
@@ -639,13 +692,13 @@ export function Inventory({ onKpisChange }: InventoryProps) {
           <div className="flex items-center gap-2">
             <Button
               variant="secondary"
-              className="px-2.5 py-1 text-xs"
+              className="min-h-9 px-2.5 py-2 text-xs"
               onClick={() => void addSuggestedCategories()}
               disabled={suggestedBusy}
             >
               {t.inventory.suggestedCategories}
             </Button>
-            <Button className="px-2.5 py-1 text-xs" onClick={openCreateCategory}>
+            <Button className="min-h-9 px-2.5 py-2 text-xs" onClick={openCreateCategory}>
               <Icon name="plus" className="h-3.5 w-3.5" />
               {t.inventory.addCategory}
             </Button>
@@ -732,18 +785,27 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                 </Badge>
                 <Button
                   variant="secondary"
-                  className="px-2.5 py-1 text-xs"
+                  className="min-h-9 px-2.5 py-2 text-xs"
                   onClick={() => openEditCategory(category)}
                 >
                   {t.inventory.edit}
                 </Button>
                 <Button
                   variant="ghost"
-                  className="px-2.5 py-1 text-xs"
+                  className="min-h-9 px-2.5 py-2 text-xs"
                   disabled={categoryBusyId === category.id}
                   onClick={() => void toggleCategoryActive(category)}
                 >
                   {category.active ? t.inventory.archive : t.inventory.restore}
+                </Button>
+                <Button
+                  variant="danger"
+                  className="min-h-9 px-2.5 py-2 text-xs"
+                  disabled={categoryBusyId === category.id}
+                  title={t.inventory.deleteConfirm}
+                  onClick={() => void deleteCategory(category)}
+                >
+                  {t.inventory.delete}
                 </Button>
               </li>
             ))}
@@ -868,7 +930,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                     value={editing.onHand}
                     className={`${INPUT_CLASS} bg-slate-50 text-slate-500`}
                   />
-                  <p className="text-xs text-slate-400">{t.inventory.editQtyHint}</p>
+                  <p className="text-xs text-slate-500">{t.inventory.editQtyHint}</p>
                 </div>
               ) : (
                 <div className="space-y-1.5">

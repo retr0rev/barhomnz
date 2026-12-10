@@ -5,3 +5,9 @@ coverage/
 .dev.vars
 *.local
 .DS_Store
+
+# Local desktop app artifacts
+data/
+server/dist/
+src-tauri/target/
+src-tauri/app-resources/

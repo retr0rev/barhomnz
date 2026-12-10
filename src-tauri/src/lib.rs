@@ -1,0 +1,233 @@
+//! Barhomnz desktop shell.
+//!
+//! The UI and API are unchanged from the web build: a Node process serves
+//! `dist/` and the `functions/api/**` handlers backed by a local SQLite
+//! file. This layer only:
+//!
+//!  1. locates `node.exe` + the bundled server script,
+//!  2. spawns it on loopback with the shop database under the user's app
+//!     data directory,
+//!  3. waits until the port actually accepts connections (so the window
+//!     never loads a dead page), then creates the window pointed at it,
+//!  4. kills the child on exit so no orphan Node process is left behind.
+//!
+//! Nothing here reaches the network: the server binds 127.0.0.1 only.
+
+use std::io::Write;
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+/// Fixed local port. If something already answers on it (a dev server or a
+/// previous instance), the shell reuses it instead of failing.
+const PORT: u16 = 8787;
+const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Append a line to `startup.log` in the app data directory.
+///
+/// Release builds have no console (`windows_subsystem = "windows"`), so
+/// `eprintln!` is invisible — this file is the only way to diagnose a
+/// failed sidecar start on the shop PC.
+fn log_line(data_dir: &PathBuf, message: &str) {
+    let _ = std::fs::create_dir_all(data_dir);
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(data_dir.join("startup.log"))
+    {
+        let _ = writeln!(file, "{message}");
+    }
+}
+
+/// Strip the Windows extended-length path prefix (`\\?\`) that Tauri's
+/// `resource_dir()` returns.
+///
+/// Node's CommonJS/ESM loader cannot resolve `\\?\C:\...` — it treats the
+/// `C:` as a bare path and fails with `EISDIR: lstat 'C:'`, killing the
+/// sidecar before it binds. Passing plain `C:\...` paths to the child
+/// fixes it. `\\?\UNC\server\share` maps back to `\\server\share`.
+fn plain_path(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy().to_string();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path
+}
+
+/// Holds the server child process so it can be killed on shutdown.
+struct ServerProcess(Mutex<Option<Child>>);
+
+/// True when something is already listening on the app port.
+fn port_is_open() -> bool {
+    TcpStream::connect_timeout(
+        &format!("127.0.0.1:{PORT}").parse().expect("static address"),
+        Duration::from_millis(300),
+    )
+    .is_ok()
+}
+
+/// Resolve `(node_exe, server_script, root)` for bundled and dev layouts.
+///
+/// Bundled: `<resources>/node/node.exe` + `<resources>/server/main.mjs`,
+/// with `dist/` and `migrations/` alongside under `<resources>`.
+/// Dev: system `node` on PATH + the repo's built server bundle.
+fn resolve_layout(app: &tauri::AppHandle) -> Option<(PathBuf, PathBuf, PathBuf)> {
+    if let Ok(resources) = app.path().resource_dir() {
+        // Bundled resources are nested under `app-resources/` (see
+        // tauri.conf.json) so they cannot collide with Tauri's own files.
+        for base in [resources.join("app-resources"), resources.clone()] {
+            let node = base.join("node").join("node.exe");
+            let script = base.join("server").join("main.mjs");
+            if node.exists() && script.exists() {
+                // Node cannot open `\\?\` paths; hand it plain ones.
+                return Some((
+                    plain_path(node),
+                    plain_path(script),
+                    plain_path(base),
+                ));
+            }
+        }
+    }
+
+    // Dev fallback: walk up from src-tauri to the repo root.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()?
+        .to_path_buf();
+    let script = root.join("server").join("dist").join("main.mjs");
+    if script.exists() {
+        return Some((PathBuf::from("node.exe"), script, root));
+    }
+    None
+}
+
+fn wait_until_ready() -> bool {
+    let deadline = Instant::now() + READY_TIMEOUT;
+    while Instant::now() < deadline {
+        if port_is_open() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    false
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let data_dir = handle
+                .path()
+                .app_data_dir()
+                .map(plain_path)
+                .unwrap_or_else(|_| PathBuf::from("."));
+            log_line(&data_dir, "--- start ---");
+
+            // Reuse an already-running server (dev workflow).
+            let mut child: Option<Child> = None;
+            if port_is_open() {
+                log_line(&data_dir, "port already open; reusing running server");
+            } else {
+                match resolve_layout(&handle) {
+                    Some((node, script, root)) => {
+                        log_line(
+                            &data_dir,
+                            &format!(
+                                "layout node={} script={} root={}",
+                                node.display(),
+                                script.display(),
+                                root.display()
+                            ),
+                        );
+
+                        // Capture the child's own output next to startup.log
+                        // so a Node failure is readable without a console.
+                        let out = std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(data_dir.join("server.log"))
+                            .ok();
+                        let err = out
+                            .as_ref()
+                            .and_then(|_| {
+                                std::fs::OpenOptions::new()
+                                    .create(true)
+                                    .append(true)
+                                    .open(data_dir.join("server.log"))
+                                    .ok()
+                            });
+
+                        let mut command = Command::new(&node);
+                        command
+                            .arg(&script)
+                            .env("BARHOMNZ_ROOT", &root)
+                            .env("BARHOMNZ_DATA", &data_dir)
+                            .env("BARHOMNZ_PORT", PORT.to_string())
+                            // The server exits itself if this shell dies, so a
+                            // crashed window never leaves an orphan node.exe.
+                            .env("BARHOMNZ_PARENT_PID", std::process::id().to_string())
+                            .stdin(Stdio::null());
+                        if let Some(file) = out {
+                            command.stdout(Stdio::from(file));
+                        }
+                        if let Some(file) = err {
+                            command.stderr(Stdio::from(file));
+                        }
+
+                        match command.spawn() {
+                            Ok(proc) => {
+                                log_line(&data_dir, &format!("spawned server pid={}", proc.id()));
+                                child = Some(proc);
+                            }
+                            Err(err) => {
+                                log_line(&data_dir, &format!("SPAWN FAILED: {err}"));
+                            }
+                        }
+                    }
+                    None => {
+                        log_line(&data_dir, "SPAWN SKIPPED: server bundle not found");
+                    }
+                }
+            }
+
+            app.manage(ServerProcess(Mutex::new(child)));
+
+            if !wait_until_ready() {
+                log_line(&data_dir, "server did not become ready in time");
+            } else {
+                log_line(&data_dir, "server ready");
+            }
+
+            // The window is created here (not in tauri.conf.json) so it only
+            // ever points at a server that is already answering.
+            let url = format!("http://127.0.0.1:{PORT}");
+            WebviewWindowBuilder::new(&handle, "main", WebviewUrl::External(url.parse()?))
+                .title("Barhomnz — POS & Storage")
+                .inner_size(1280.0, 820.0)
+                .min_inner_size(900.0, 600.0)
+                .center()
+                .build()?;
+
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Barhomnz")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<ServerProcess>() {
+                    if let Ok(mut guard) = state.0.lock() {
+                        if let Some(mut child) = guard.take() {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                        }
+                    }
+                }
+            }
+        });
+}

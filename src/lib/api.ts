@@ -364,6 +364,18 @@ export const productsApi = {
   },
 
   /**
+   * `DELETE /api/products/:id` — permanent removal, only for a product
+   * that has never been sold or purchased. Throws `ApiRequestError` with
+   * code `PRODUCT_IN_USE` (409) when history exists; archive instead.
+   */
+  async remove(id: number): Promise<void> {
+    await requestJson<unknown>(`/products/${id}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
+  },
+
+  /**
    * `POST /api/products/:id/adjust` (Task 7). Accepts either the bare
    * product DTO or a `{ product }` wrapper; a below-zero result surfaces
    * as `ApiRequestError` with code `INSUFFICIENT_STOCK` (422).
@@ -412,6 +424,17 @@ export const categoriesApi = {
   /** Archive = `update(id, { active: false })`. */
   async archive(id: number): Promise<CategorySummary> {
     return categoriesApi.update(id, { active: false })
+  },
+
+  /**
+   * `DELETE /api/categories/:id` — only when no product references it.
+   * Throws `ApiRequestError` with code `CATEGORY_IN_USE` (409) otherwise.
+   */
+  async remove(id: number): Promise<void> {
+    await requestJson<unknown>(`/categories/${id}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
   },
 }
 

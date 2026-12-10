@@ -250,6 +250,7 @@ export function Pos({ query }: PosProps) {
   const [categoryId, setCategoryId] = useState<number | 'all'>('all')
   const [cart, setCart] = useState<CartState>(loadStoredCart)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
 
   // Payment intent.
@@ -316,29 +317,28 @@ export function Pos({ query }: PosProps) {
     }
   }, [])
 
+  async function loadCatalog() {
+    setLoading(true)
+    setLoadError(false)
+    try {
+      const [nextProducts, nextCategories] = await Promise.all([
+        productsApi.list(),
+        categoriesApi.list(),
+      ])
+      setProducts(nextProducts)
+      setCategories(nextCategories)
+      setCart((previous) => pruneCart(previous, nextProducts))
+    } catch {
+      // A failed catalog load must never look like an empty store at the
+      // register (Impeccable P0-1); show the error banner + retry instead.
+      setLoadError(true)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   useEffect(() => {
-    let cancelled = false
-    async function load() {
-      try {
-        const [nextProducts, nextCategories] = await Promise.all([
-          productsApi.list(),
-          categoriesApi.list(),
-        ])
-        if (!cancelled) {
-          setProducts(nextProducts)
-          setCategories(nextCategories)
-          setCart((previous) => pruneCart(previous, nextProducts))
-        }
-      } catch {
-        // Keep the empty catalog state; navigating away and back retries.
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    }
-    void load()
-    return () => {
-      cancelled = true
-    }
+    void loadCatalog()
   }, [])
 
   useEffect(() => {
@@ -682,12 +682,12 @@ export function Pos({ query }: PosProps) {
   const filteredOut = products.length > 0 && visibleProducts.length === 0
 
   return (
-    <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[65fr_35fr] lg:items-start lg:p-6">
+    <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-[minmax(0,1fr)_22rem] md:items-start lg:grid-cols-[65fr_35fr] lg:p-6">
       <section className="min-w-0 space-y-4" aria-label={t.pos.title}>
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h1 className="text-lg font-semibold text-ink">{t.pos.title}</h1>
           <div className="flex items-center gap-3">
-            <p className="text-xs uppercase tracking-wide text-slate-400">{t.pos.categories}</p>
+            <p className="text-xs uppercase tracking-wide text-slate-500">{t.pos.categories}</p>
             <Button
               variant="secondary"
               onClick={() => setShowHistory(true)}
@@ -732,6 +732,18 @@ export function Pos({ query }: PosProps) {
           })}
         </div>
 
+        {loadError ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+          >
+            <p className="font-medium">{t.pos.errLoad}</p>
+            <Button variant="secondary" onClick={() => void loadCatalog()}>
+              {t.pos.retry}
+            </Button>
+          </div>
+        ) : null}
+
         {loading ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
             {Array.from({ length: 8 }, (_, index) => (
@@ -747,7 +759,7 @@ export function Pos({ query }: PosProps) {
               {filteredOut ? t.pos.noResults : t.pos.noProducts}
             </p>
             {products.length === 0 ? (
-              <p className="mt-1 text-xs text-slate-400">{t.pos.noProductsHint}</p>
+              <p className="mt-1 text-xs text-slate-500">{t.pos.noProductsHint}</p>
             ) : null}
           </div>
         ) : (
@@ -760,7 +772,10 @@ export function Pos({ query }: PosProps) {
               return (
                 <article
                   key={product.id}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-sm transition-colors hover:border-primary/40"
+                  onClick={() => {
+                    if (!addDisabled) setCart((previous) => addToCart(previous, product))
+                  }}
+                  className="flex cursor-pointer flex-col justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-sm transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -770,7 +785,7 @@ export function Pos({ query }: PosProps) {
                       </span>
                     </div>
                     <div>
-                      <h2 className="line-clamp-2 text-sm font-medium leading-snug text-ink">
+                      <h2 dir="auto" className="line-clamp-2 text-sm font-medium leading-normal text-ink">
                         {name}
                       </h2>
                       <p className="mt-1 text-xs text-slate-500">
@@ -790,8 +805,12 @@ export function Pos({ query }: PosProps) {
                         <>
                           <IconButton
                             aria-label={`${t.ticket.decrement}: ${name}`}
-                            onClick={() => setCart((previous) => decrement(previous, product.id))}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setCart((previous) => decrement(previous, product.id))
+                            }}
                             disabled={locked}
+                            className="h-11 w-11"
                           >
                             <Icon name="minus" className="h-4 w-4" />
                           </IconButton>
@@ -800,9 +819,12 @@ export function Pos({ query }: PosProps) {
                       ) : null}
                       <IconButton
                         aria-label={`${t.pos.add}: ${name}`}
-                        onClick={() => setCart((previous) => addToCart(previous, product))}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setCart((previous) => addToCart(previous, product))
+                        }}
                         disabled={addDisabled}
-                        className="h-8 w-8 bg-primary text-white hover:bg-indigo-600 hover:text-white disabled:hover:bg-primary"
+                        className="h-11 w-11 bg-primary text-white hover:bg-indigo-600 hover:text-white disabled:hover:bg-primary"
                       >
                         <Icon name="plus" className="h-4 w-4" />
                       </IconButton>
@@ -869,7 +891,7 @@ export function Pos({ query }: PosProps) {
           {ticketLines.length === 0 ? (
             <div className="py-10 text-center">
               <p className="text-sm font-medium text-slate-500">{t.ticket.empty}</p>
-              <p className="mt-1 text-xs text-slate-400">{t.ticket.emptyHint}</p>
+              <p className="mt-1 text-xs text-slate-500">{t.ticket.emptyHint}</p>
             </div>
           ) : (
             <ul className="divide-y divide-border">
@@ -894,6 +916,7 @@ export function Pos({ query }: PosProps) {
                         aria-label={`${t.ticket.decrement}: ${name}`}
                         onClick={() => setCart((previous) => decrement(previous, line.product.id))}
                         disabled={locked}
+                        className="h-11 w-11"
                       >
                         <Icon name="minus" className="h-4 w-4" />
                       </IconButton>
@@ -904,6 +927,7 @@ export function Pos({ query }: PosProps) {
                         aria-label={`${t.ticket.increment}: ${name}`}
                         onClick={() => setCart((previous) => increment(previous, line.product))}
                         disabled={locked || line.qty >= line.product.onHand}
+                        className="h-11 w-11"
                       >
                         <Icon name="plus" className="h-4 w-4" />
                       </IconButton>
@@ -911,6 +935,7 @@ export function Pos({ query }: PosProps) {
                         aria-label={`${t.ticket.remove}: ${name}`}
                         onClick={() => setCart((previous) => removeLine(previous, line.product.id))}
                         disabled={locked}
+                        className="h-11 w-11"
                       >
                         <Icon name="trash" className="h-4 w-4" />
                       </IconButton>
@@ -950,7 +975,7 @@ export function Pos({ query }: PosProps) {
                 variant="secondary"
                 onClick={() => void refreshShiftAndRates()}
                 disabled={processing}
-                className="px-2.5 py-1 text-xs"
+                className="min-h-9 px-2.5 py-2 text-xs"
               >
                 {t.checkout.refreshRates}
               </Button>
@@ -1063,12 +1088,12 @@ export function Pos({ query }: PosProps) {
                 className={INPUT_CLASS}
               />
               {shamcashNo.trim() === '' ? (
-                <p className="text-xs text-slate-400">{t.checkout.errShamcashRequired}</p>
+                <p className="text-xs text-slate-500">{t.checkout.errShamcashRequired}</p>
               ) : null}
             </div>
           )}
 
-          <div className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold text-ink">
+          <div aria-live="polite" className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold text-ink">
             <span>{t.checkout.totalDue}</span>
             <span className="tabular-nums">
               {totalDueMinor !== null ? formatMoneyMinor(totalDueMinor, currency, lang) : '—'}

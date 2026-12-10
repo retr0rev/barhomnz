@@ -89,6 +89,51 @@ async function fetchCategory(db: D1Database, id: number): Promise<CategoryRow | 
     .first<CategoryRow>();
 }
 
+/**
+ * `DELETE /api/categories/:id` — delete a category that no product uses.
+ *
+ * `products.category_id` references the category, so a category still in
+ * use is refused (409) with the count. Move or delete its products first,
+ * or deactivate the category (`PATCH { active: false }`) to hide it from
+ * the POS without touching the catalogue.
+ */
+export async function onRequestDelete(context: CategoriesContext): Promise<Response> {
+  const id = resourceId(context);
+  if (id === null) {
+    return fail('NOT_FOUND', 404, 'Category not found');
+  }
+
+  const db = dbFromEnv(context.env);
+  const existing = await fetchCategory(db, id);
+  if (!existing) {
+    return fail('NOT_FOUND', 404, 'Category not found');
+  }
+
+  const used = await db
+    .prepare('SELECT COUNT(*) AS n FROM products WHERE category_id = ?')
+    .bind(id)
+    .first<{ n: number }>();
+  const productCount = Number(used?.n ?? 0);
+
+  if (productCount > 0) {
+    return fail(
+      'CATEGORY_IN_USE',
+      409,
+      'This category still has products. Move them to another category first.',
+      { products: productCount },
+    );
+  }
+
+  try {
+    await db.prepare('DELETE FROM categories WHERE id = ?').bind(id).run();
+  } catch (err) {
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to delete category');
+  }
+
+  return json({ deleted: id });
+}
+
 export async function onRequestGet(context: CategoriesContext): Promise<Response> {
   const db = dbFromEnv(context.env);
   const url = new URL(context.request.url);

@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useI18n } from '../i18n'
 import { Button } from '../components/ui'
+import { ChangePasswordCard } from '../components/ChangePasswordCard'
 import { isPositiveDecimalString } from '../components/ShiftBar'
 import {
   ApiRequestError,
@@ -402,6 +403,8 @@ export default function SettingsPage() {
             </form>
           )}
         </section>
+
+        <ChangePasswordCard />
       </div>
     </div>
   )

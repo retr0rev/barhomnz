@@ -301,13 +301,39 @@ function validationFailure(
  * for malformed JSON or validation failures — see the module doc for
  * the `{ ok: true, data } | { ok: false, error, response }` contract.
  */
+
+/** Hard cap on mutation request bodies (1 MiB). POS payloads are tiny;
+ * anything larger is abuse or a bug, and is rejected pre-validation. */
+export const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
+
 export async function parseBody<T>(
   schema: z.ZodType<T>,
   request: Request,
 ): Promise<ParseBodyResult<T>> {
+  const contentLength = Number(request.headers.get('content-length') ?? '');
+  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+    return validationFailure('Request body is too large', [
+      { path: [], message: 'Request body is too large' },
+    ]);
+  }
+
+  let rawBody: string;
+  try {
+    rawBody = await request.text();
+  } catch {
+    return validationFailure('Request body must be valid JSON', [
+      { path: [], message: 'Request body must be valid JSON' },
+    ]);
+  }
+  if (new TextEncoder().encode(rawBody).length > MAX_REQUEST_BODY_BYTES) {
+    return validationFailure('Request body is too large', [
+      { path: [], message: 'Request body is too large' },
+    ]);
+  }
+
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(rawBody) as unknown;
   } catch {
     return validationFailure('Request body must be valid JSON', [
       { path: [], message: 'Request body must be valid JSON' },

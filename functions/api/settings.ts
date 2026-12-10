@@ -58,7 +58,7 @@ const WRITABLE_KEYS: ReadonlySet<string> = new Set(SETTINGS_WHITELIST);
 
 /** `PUT /api/settings` body: `{ values: Record<string, string> }`. */
 const settingsPut = z.object({
-  values: z.record(z.string()),
+  values: z.record(z.string().max(2000)),
 });
 
 /** Read every settings row as a plain `key → value` object. */
