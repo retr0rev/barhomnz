@@ -12,3 +12,4 @@ server/dist/
 src-tauri/target/
 src-tauri/app-resources/
 receipt-sample.pdf
+release/*.exe
