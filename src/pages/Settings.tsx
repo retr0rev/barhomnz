@@ -81,6 +81,12 @@ const EMPTY_RATE_FORMS: Record<RateCurrency, RateFormState> = {
 
 export default function SettingsPage() {
   const { t } = useI18n()
+  // NOTE: do NOT spread t.settings/t.shift into a fresh object here and
+  // list it as a useCallback dep — a new identity every render re-fires
+  // the mount effects, whose setLoading() re-render loops forever
+  // (fetch /api/rates + /api/settings per iteration). Depend on the
+  // stable catalog object `t` (memoized by the i18n provider) instead;
+  // `strings` below is render-only convenience.
   const strings = { ...t.settings, ...t.shift }
 
   // ---- Daily rates card -------------------------------------------------
@@ -121,7 +127,7 @@ export default function SettingsPage() {
     } finally {
       setRatesLoading(false)
     }
-  }, [strings])
+  }, [t])
 
   const loadShop = useCallback(async () => {
     setShopLoading(true)
@@ -141,7 +147,7 @@ export default function SettingsPage() {
     } finally {
       setShopLoading(false)
     }
-  }, [strings])
+  }, [t])
 
   useEffect(() => {
     void loadRates()

@@ -40,7 +40,7 @@ import type { Messages } from '../i18n/en'
 const CURRENCIES: readonly CurrencyCode[] = ['USD', 'TL', 'SYP']
 
 const INPUT_CLASS =
-  'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
+  'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
 
 const FLOAT_LABEL_KEYS: Record<CurrencyCode, keyof Messages['shift']> = {
   USD: 'floatUsd',
@@ -143,6 +143,12 @@ type DialogMode = 'open' | 'close'
 
 export function ShiftBar({ onShiftChange }: ShiftBarProps) {
   const { t, lang } = useI18n()
+  // NOTE: do NOT spread t.settings/t.shift into a fresh object here and
+  // list it as a useCallback dep — a new identity every render re-fires
+  // the mount effect, whose setLoading() re-render loops forever
+  // (fetch /api/shifts/current + /api/rates per iteration). Depend on
+  // the stable catalog object `t` (memoized by the i18n provider)
+  // instead; `strings` below is render-only convenience.
   const strings = { ...t.settings, ...t.shift }
 
   const [shift, setShift] = useState<ShiftDto | null>(null)
@@ -174,7 +180,7 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
     } finally {
       setLoading(false)
     }
-  }, [strings])
+  }, [t])
 
   useEffect(() => {
     void load()
@@ -491,7 +497,7 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
           </span>
           <Button
             variant="secondary"
-            className="px-2.5 py-1 text-xs"
+            className="min-h-9 px-2.5 py-2 text-xs"
             onClick={() => openDialog('close')}
           >
             {t.topbar.closeShift}
@@ -505,7 +511,7 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
           </span>
           <Button
             variant="secondary"
-            className="px-2.5 py-1 text-xs"
+            className="min-h-9 px-2.5 py-2 text-xs"
             onClick={() => openDialog('open')}
           >
             {t.topbar.openShift}
