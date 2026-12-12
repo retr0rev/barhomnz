@@ -39,7 +39,7 @@ import { saveBlob, saveUrl } from '../lib/download'
 import type { Lang, Messages } from '../i18n/en'
 
 type ReportsStrings = Messages['reports']
-import { Badge, Button, type BadgeTone } from '../components/ui'
+import { Badge, Button, PageHeader, type BadgeTone } from '../components/ui'
 
 const INPUT_CLASS =
   'w-full rounded-md border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -990,14 +990,12 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-4 p-4 lg:p-6">
-      <header>
-        <h1 className="text-lg font-semibold text-ink">{s.title}</h1>
-      </header>
+      <PageHeader title={s.title} />
 
       <div
         role="tablist"
         aria-label={s.title}
-        className="flex flex-wrap gap-1 rounded-xl border border-border bg-card p-1 shadow-sm"
+        className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-card [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {TABS.map((id) => {
           const active = id === tab
@@ -1008,9 +1006,9 @@ export default function ReportsPage() {
               role="tab"
               aria-selected={active}
               onClick={() => selectTab(id)}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                 active
-                  ? 'bg-primary text-white shadow-sm'
+                  ? 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/20'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-ink'
               }`}
             >
@@ -1020,7 +1018,7 @@ export default function ReportsPage() {
         })}
       </div>
 
-      <section className="rounded-xl border border-border bg-card p-3 shadow-sm">
+      <section className="rounded-xl border border-border bg-card p-3.5 shadow-card">
         <div className="flex flex-wrap items-end gap-3">
           {renderControls()}
           <div className="ms-auto flex items-center gap-2">
@@ -1059,7 +1057,7 @@ export default function ReportsPage() {
         </div>
       ) : null}
 
-      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
         {loading ? <LoadingBlock label={s.loading} /> : error ? null : renderReport()}
       </section>
     </div>

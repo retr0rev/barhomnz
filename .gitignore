@@ -14,3 +14,7 @@ release/*.exe
 
 # Generated visual-check pages
 tmp-*.html
+
+# Agent tooling (project-scoped skills/config)
+.opencode/
+.impeccable/

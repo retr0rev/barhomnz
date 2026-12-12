@@ -34,7 +34,7 @@ import {
 import { formatUsdCents } from '../lib/format'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
-import { Badge, Button, Icon, IconButton, useEscapeKey, type BadgeTone } from '../components/ui'
+import { Badge, Button, EmptyState, Icon, IconButton, PageHeader, useEscapeKey, type BadgeTone } from '../components/ui'
 import { AdjustDrawer } from '../components/AdjustDrawer'
 
 const INPUT_CLASS =
@@ -482,16 +482,16 @@ export function Inventory({ onKpisChange }: InventoryProps) {
 
   return (
     <div className="space-y-4 p-4 lg:p-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-ink">{t.inventory.title}</h1>
-          <p className="mt-0.5 text-sm text-slate-500">{t.inventory.subtitle}</p>
-        </div>
-        <Button onClick={openCreate}>
-          <Icon name="plus" className="h-4 w-4" />
-          {t.inventory.addProduct}
-        </Button>
-      </header>
+      <PageHeader
+        title={t.inventory.title}
+        subtitle={t.inventory.subtitle}
+        actions={
+          <Button onClick={openCreate}>
+            <Icon name="plus" className="h-4 w-4" />
+            {t.inventory.addProduct}
+          </Button>
+        }
+      />
 
       {loadError ? (
         <div
@@ -502,18 +502,17 @@ export function Inventory({ onKpisChange }: InventoryProps) {
         </div>
       ) : null}
 
-      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-        <dl className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
-          {kpiCards.map((card, index) => (
-            <div
-              key={card.label}
-              className={`p-4 ${index > 0 ? 'border-s border-border' : ''}`}
-            >
-              <dt className="text-xs font-medium text-slate-500">{card.label}</dt>
-              <dd className="mt-1 text-2xl font-semibold tabular-nums text-ink">{card.value}</dd>
+      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <dl className="grid grid-flow-col auto-cols-[minmax(8.5rem,1fr)] divide-x divide-border overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {kpiCards.map((card) => (
+            <div key={card.label} className="min-w-0 bg-card p-4">
+              <dt className="truncate text-xs font-medium text-slate-500">{card.label}</dt>
+              <dd className="mt-1 truncate text-2xl font-semibold tabular-nums text-ink">
+                {card.value}
+              </dd>
               {card.secondary ? (
                 <dd
-                  className={`mt-0.5 text-xs tabular-nums ${
+                  className={`mt-0.5 truncate text-xs tabular-nums ${
                     outCount > 0 ? 'text-rose-600' : 'text-slate-400'
                   }`}
                 >
@@ -525,7 +524,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
         </dl>
       </section>
 
-      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
           <div className="relative min-w-0 flex-1 sm:max-w-xs">
             <Icon
@@ -581,26 +580,35 @@ export function Inventory({ onKpisChange }: InventoryProps) {
             ))}
           </div>
         ) : products.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <p className="text-sm font-medium text-slate-600">{t.inventory.empty}</p>
-            <p className="mt-1 text-xs text-slate-500">{t.inventory.emptyHint}</p>
-          </div>
+          <EmptyState
+            icon="inventory"
+            title={t.inventory.empty}
+            hint={t.inventory.emptyHint}
+            action={
+              <Button onClick={openCreate}>
+                <Icon name="plus" className="h-4 w-4" />
+                {t.inventory.addProduct}
+              </Button>
+            }
+          />
         ) : visibleProducts.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <p className="text-sm font-medium text-slate-600">{t.inventory.noResults}</p>
-            <Button
-              variant="secondary"
-              className="mt-3"
-              onClick={() => {
-                setSearch('')
-                setCategoryFilter('')
-                setStatusFilter('all')
-                setBinFilter('')
-              }}
-            >
-              {t.inventory.clearFilters}
-            </Button>
-          </div>
+          <EmptyState
+            icon="search"
+            title={t.inventory.noResults}
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSearch('')
+                  setCategoryFilter('')
+                  setStatusFilter('all')
+                  setBinFilter('')
+                }}
+              >
+                {t.inventory.clearFilters}
+              </Button>
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[800px] text-start text-sm">
@@ -641,7 +649,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                   const category =
                     product.categoryId === null ? null : categoryById.get(product.categoryId)
                   return (
-                    <tr key={product.id} className="align-middle">
+                    <tr key={product.id} className="align-middle transition-colors hover:bg-slate-50/70">
                       <td className="px-4 py-2.5 tabular-nums text-slate-600">{product.sku}</td>
                       <td className="px-4 py-2.5 font-medium text-ink">
                         {displayName(product, lang, product.sku)}
@@ -708,7 +716,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
         )}
       </section>
 
-      <section className="rounded-xl border border-border bg-card p-4 shadow-sm">
+      <section className="rounded-xl border border-border bg-card p-4 shadow-card">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-ink">{t.inventory.categoriesTitle}</h2>
@@ -840,7 +848,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
 
       {formOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-label={editing ? t.inventory.editProduct : t.inventory.addProduct}
@@ -850,7 +858,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
         >
           <form
             onSubmit={(event) => void handleProductSubmit(event)}
-            className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-xl"
+            className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in"
           >
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-base font-semibold text-ink">

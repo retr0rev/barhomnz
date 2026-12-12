@@ -75,7 +75,7 @@ export function NewProductDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label={t.purchases.newProduct}
@@ -85,7 +85,7 @@ export function NewProductDialog({
     >
       <form
         onSubmit={(event) => void handleSubmit(event)}
-        className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
+        className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in"
       >
         <div className="flex items-start justify-between gap-3">
           <div>

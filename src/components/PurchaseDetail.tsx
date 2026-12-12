@@ -63,7 +63,7 @@ export function PurchaseDetail({ purchase, onBack }: { purchase: PurchaseDto; on
         <span className="text-xs text-slate-400">{t.purchases.receiptDetail}</span>
       </div>
 
-      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border p-5">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/20">

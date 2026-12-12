@@ -71,7 +71,7 @@ export function ChangePasswordCard() {
   }
 
   return (
-    <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
+    <section className="rounded-xl border border-border bg-card p-5 shadow-card">
       <h2 className="text-base font-semibold text-ink">{t.auth.changePassword}</h2>
       <p className="mt-1 text-xs text-slate-500">{t.auth.changePasswordHint}</p>
 

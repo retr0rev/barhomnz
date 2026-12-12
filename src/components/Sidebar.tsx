@@ -50,15 +50,18 @@ function NavButton({ active, collapsed, label, icon, badge, shortcut, onClick }:
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       title={shortcut ? `${label}, ${shortcut}` : collapsed ? label : undefined}
-      className={`flex w-full items-center gap-3 rounded-lg py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+      className={`group flex h-10 w-full items-center gap-3 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
         collapsed ? 'justify-center px-0' : 'px-3'
       } ${
         active
-          ? 'bg-primary/10 text-primary'
-          : 'text-slate-600 hover:bg-slate-100 hover:text-ink'
+          ? 'bg-primary/[0.08] font-semibold text-primary'
+          : 'font-medium text-slate-600 hover:bg-slate-100/90 hover:text-ink'
       }`}
     >
-      <Icon name={icon} className="h-5 w-5 shrink-0" />
+      <Icon
+        name={icon}
+        className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-primary' : 'text-slate-500 group-hover:text-ink'}`}
+      />
       <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate text-start'}>{label}</span>
       {!collapsed && badge !== undefined && badge > 0 ? (
         <Badge tone="warning">{badge}</Badge>
@@ -94,13 +97,13 @@ export function Sidebar({ view, onNavigate, lowStockCount = 0 }: SidebarProps) {
           collapsed ? 'justify-center px-0' : ''
         }`}
       >
-        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-sm font-bold text-white">
+        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-primary text-sm font-bold text-white shadow-[0_1px_2px_rgba(79,70,229,0.35),inset_0_1px_0_rgba(255,255,255,0.18)]">
           {t.app.name.charAt(0)}
         </div>
         {collapsed ? null : (
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-ink">{t.app.name}</p>
-            <p className="truncate text-xs text-slate-500">{t.app.tagline}</p>
+            <p className="truncate text-sm font-semibold leading-tight text-ink">{t.app.name}</p>
+            <p className="truncate text-xs leading-tight text-slate-500">{t.app.tagline}</p>
           </div>
         )}
       </div>
@@ -134,11 +137,11 @@ export function Sidebar({ view, onNavigate, lowStockCount = 0 }: SidebarProps) {
           onClick={() => setCollapsed(current => !current)}
           aria-label={collapsed ? t.nav.expand : t.nav.collapse}
           title={collapsed ? t.nav.expand : t.nav.collapse}
-          className={`flex w-full items-center gap-3 rounded-lg py-2.5 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+          className={`flex h-10 w-full items-center gap-3 rounded-lg text-sm font-medium text-slate-500 transition-colors hover:bg-slate-100/90 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
             collapsed ? 'justify-center px-0' : 'px-3'
           }`}
         >
-          <Icon name={collapsed ? expandIcon : collapseIcon} className="h-5 w-5 shrink-0" />
+          <Icon name={collapsed ? expandIcon : collapseIcon} className="h-[18px] w-[18px] shrink-0" />
           <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate text-start'}>
             {collapsed ? t.nav.expand : t.nav.collapse}
           </span>

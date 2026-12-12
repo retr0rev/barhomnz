@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiRequestError, suppliersApi, type SupplierDto } from '../lib/api'
 import { useI18n } from '../i18n'
-import { Badge, Button, Icon, IconButton } from '../components/ui'
+import { Badge, Button, EmptyState, Icon, IconButton, PageHeader } from '../components/ui'
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -126,27 +126,27 @@ export function Suppliers() {
 
   return (
     <div className="space-y-4 p-4 lg:p-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-ink">{t.suppliers.title}</h1>
-          <p className="mt-0.5 text-sm text-slate-500">{t.suppliers.subtitle}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(event) => setShowArchived(event.target.checked)}
-              className="h-4 w-4 rounded border-border text-primary focus:ring-primary/30"
-            />
-            {t.suppliers.showArchived}
-          </label>
-          <Button onClick={openCreate}>
-            <Icon name="plus" className="h-4 w-4" />
-            {t.suppliers.add}
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title={t.suppliers.title}
+        subtitle={t.suppliers.subtitle}
+        actions={
+          <>
+            <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-slate-600">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(event) => setShowArchived(event.target.checked)}
+                className="h-4 w-4 rounded border-border text-primary focus:ring-primary/30"
+              />
+              {t.suppliers.showArchived}
+            </label>
+            <Button onClick={openCreate}>
+              <Icon name="plus" className="h-4 w-4" />
+              {t.suppliers.add}
+            </Button>
+          </>
+        }
+      />
 
       {loadError ? (
         <div
@@ -157,7 +157,7 @@ export function Suppliers() {
         </div>
       ) : null}
 
-      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
         {loading ? (
           <div className="space-y-2 p-4">
             {Array.from({ length: 4 }, (_, index) => (
@@ -165,20 +165,19 @@ export function Suppliers() {
             ))}
           </div>
         ) : suppliers.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <p className="text-sm font-medium text-slate-600">
-              {showArchived ? t.suppliers.noResults : t.suppliers.empty}
-            </p>
-            {showArchived ? null : (
-              <>
-                <p className="mt-1 text-xs text-slate-500">{t.suppliers.emptyHint}</p>
-                <Button className="mt-4" onClick={openCreate}>
+          <EmptyState
+            icon="suppliers"
+            title={showArchived ? t.suppliers.noResults : t.suppliers.empty}
+            hint={showArchived ? undefined : t.suppliers.emptyHint}
+            action={
+              showArchived ? undefined : (
+                <Button onClick={openCreate}>
                   <Icon name="plus" className="h-4 w-4" />
                   {t.suppliers.add}
                 </Button>
-              </>
-            )}
-          </div>
+              )
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-start text-sm">
@@ -203,7 +202,7 @@ export function Suppliers() {
               </thead>
               <tbody className="divide-y divide-border">
                 {suppliers.map((supplier) => (
-                  <tr key={supplier.id} className="align-middle">
+                  <tr key={supplier.id} className="align-middle transition-colors hover:bg-slate-50/70">
                     <td className="px-4 py-2.5 font-medium text-ink">{supplier.name}</td>
                     <td className="px-4 py-2.5 tabular-nums text-slate-600">
                       {supplier.phone ?? '—'}
@@ -245,7 +244,7 @@ export function Suppliers() {
 
       {formOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-label={editing ? t.suppliers.edit : t.suppliers.add}
@@ -255,7 +254,7 @@ export function Suppliers() {
         >
           <form
             onSubmit={(event) => void handleSubmit(event)}
-            className="w-full max-w-md space-y-4 overflow-y-auto max-h-[90vh] rounded-xl border border-border bg-card p-5 shadow-xl"
+            className="w-full max-w-md space-y-4 overflow-y-auto max-h-[90vh] rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in"
           >
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-base font-semibold text-ink">

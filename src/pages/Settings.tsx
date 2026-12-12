@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useI18n } from '../i18n'
-import { Button } from '../components/ui'
+import { Button, PageHeader } from '../components/ui'
 import { ChangePasswordCard } from '../components/ChangePasswordCard'
 import { BackupCard } from '../components/BackupCard'
 import { isPositiveDecimalString } from '../components/ShiftBar'
@@ -248,14 +248,11 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4 p-4 lg:p-6">
-      <header>
-        <h1 className="text-lg font-semibold text-ink">{t.nav.settings}</h1>
-        <p className="mt-0.5 text-sm text-slate-500">{strings.subtitle}</p>
-      </header>
+      <PageHeader title={t.nav.settings} subtitle={strings.subtitle} />
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
         {/* Daily rates -------------------------------------------------- */}
-        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm lg:p-5">
+        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card lg:p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-base font-semibold text-ink">{strings.ratesTitle}</h2>
             {rates ? (
@@ -355,7 +352,7 @@ export default function SettingsPage() {
         </section>
 
         {/* Shop settings ------------------------------------------------ */}
-        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm lg:p-5">
+        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card lg:p-5">
           <h2 className="text-base font-semibold text-ink">{strings.shopTitle}</h2>
 
           {shopError ? (
@@ -430,7 +427,7 @@ export default function SettingsPage() {
         <ChangePasswordCard />
 
         {/* About ---------------------------------------------------------- */}
-        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm lg:p-5 xl:col-span-2">
+        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card lg:p-5 xl:col-span-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-base font-semibold text-ink">{t.about.title}</h2>
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-600">

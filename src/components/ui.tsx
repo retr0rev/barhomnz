@@ -152,14 +152,24 @@ const BADGE_TONES: Record<BadgeTone, string> = {
 export interface BadgeProps {
   tone?: BadgeTone
   className?: string
+  /** Small leading dot — pairs with stock/payment state text. */
+  dot?: boolean
   children: ReactNode
 }
 
-export function Badge({ tone = 'neutral', className = '', children }: BadgeProps) {
+const BADGE_DOTS: Record<BadgeTone, string> = {
+  success: 'bg-emerald-500',
+  warning: 'bg-amber-500',
+  danger: 'bg-rose-500',
+  neutral: 'bg-slate-400',
+}
+
+export function Badge({ tone = 'neutral', className = '', dot = false, children }: BadgeProps) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset tabular-nums ${BADGE_TONES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset tabular-nums ${BADGE_TONES[tone]} ${className}`}
     >
+      {dot ? <span className={`h-1.5 w-1.5 rounded-full ${BADGE_DOTS[tone]}`} aria-hidden="true" /> : null}
       {children}
     </span>
   )
@@ -169,13 +179,15 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dang
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-primary text-white shadow-sm hover:bg-indigo-600 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none',
-  secondary: 'border border-border bg-card text-ink hover:bg-slate-50 disabled:bg-slate-50 disabled:text-slate-400',
-  ghost: 'text-slate-600 hover:bg-slate-100 hover:text-ink disabled:text-slate-300 disabled:hover:bg-transparent',
-  danger: 'bg-rose-600 text-white shadow-sm hover:bg-rose-700 disabled:bg-rose-300',
+    'bg-primary text-white shadow-sm hover:bg-indigo-600 active:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none',
+  secondary:
+    'border border-border bg-card text-ink shadow-[0_1px_1px_rgba(15,23,42,0.03)] hover:border-slate-300 hover:bg-slate-50 active:bg-slate-100 disabled:bg-slate-50 disabled:text-slate-400',
+  ghost:
+    'text-slate-600 hover:bg-slate-100 hover:text-ink active:bg-slate-200 disabled:text-slate-300 disabled:hover:bg-transparent',
+  danger: 'bg-rose-600 text-white shadow-sm hover:bg-rose-700 active:bg-rose-800 disabled:bg-rose-300',
   // Destructive but inline (table rows, receipt history): stays quiet until hovered.
   dangerGhost:
-    'text-rose-600 hover:bg-rose-50 hover:text-rose-700 disabled:text-rose-300 disabled:hover:bg-transparent',
+    'text-rose-600 hover:bg-rose-50 hover:text-rose-700 active:bg-rose-100 disabled:text-rose-300 disabled:hover:bg-transparent',
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -222,4 +234,130 @@ export function useEscapeKey(active: boolean, handler: () => void): void {
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [active, handler])
+}
+
+/* ------------------------------------------------------------------ */
+/* Layout primitives                                                   */
+/* ------------------------------------------------------------------ */
+
+/** One quiet surface: border + the single card elevation. */
+export function Card({ className = '', children }: { className?: string; children: ReactNode }) {
+  return (
+    <section className={`rounded-xl border border-border bg-card shadow-card ${className}`}>
+      {children}
+    </section>
+  )
+}
+
+export interface PageHeaderProps {
+  title: string
+  subtitle?: string
+  /** Primary action(s), aligned to the end edge in both directions. */
+  actions?: ReactNode
+  className?: string
+}
+
+/**
+ * The one page title treatment. Every screen opens with it so the app has
+ * a single, predictable hierarchy: 20px title, one quiet line of context,
+ * actions on the far edge.
+ */
+export function PageHeader({ title, subtitle, actions, className = '' }: PageHeaderProps) {
+  return (
+    <header className={`flex flex-wrap items-start justify-between gap-3 ${className}`}>
+      <div className="min-w-0">
+        <h1 className="text-xl font-semibold leading-7 text-ink">{title}</h1>
+        {subtitle ? <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p> : null}
+      </div>
+      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+    </header>
+  )
+}
+
+export interface EmptyStateProps {
+  icon?: IconName
+  title: string
+  hint?: string
+  action?: ReactNode
+  className?: string
+}
+
+/** Empty screens are an invitation, not a mood: icon, sentence, one action. */
+export function EmptyState({ icon = 'inventory', title, hint, action, className = '' }: EmptyStateProps) {
+  return (
+    <div className={`flex flex-col items-center justify-center px-6 py-14 text-center ${className}`}>
+      <span className="grid h-11 w-11 place-items-center rounded-xl bg-slate-100 text-slate-400">
+        <Icon name={icon} className="h-5 w-5" />
+      </span>
+      <p className="mt-3 text-sm font-semibold text-ink">{title}</p>
+      {hint ? <p className="mt-1 max-w-sm text-sm leading-relaxed text-slate-500">{hint}</p> : null}
+      {action ? <div className="mt-4">{action}</div> : null}
+    </div>
+  )
+}
+
+export interface SegmentedOption<T extends string> {
+  value: T
+  label: string
+}
+
+export interface SegmentedProps<T extends string> {
+  options: ReadonlyArray<SegmentedOption<T>>
+  value: T
+  onChange: (value: T) => void
+  disabled?: boolean
+  /** Accessible group name (e.g. "Payment method"). */
+  label: string
+  className?: string
+}
+
+/**
+ * Segmented control for mutually exclusive choices (payment method,
+ * currency, status filters). One quiet track, the selected option lifted
+ * with a card surface instead of a saturated block.
+ */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  disabled = false,
+  label,
+  className = '',
+}: SegmentedProps<T>) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={`flex gap-1 rounded-lg bg-slate-100 p-1 ${className}`}
+    >
+      {options.map((option) => {
+        const active = option.value === value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={active}
+            disabled={disabled}
+            onClick={() => onChange(option.value)}
+            className={`min-h-8 flex-1 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 ${
+              active
+                ? 'bg-card text-ink shadow-sm ring-1 ring-slate-900/5'
+                : 'text-slate-600 hover:text-ink'
+            }`}
+          >
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Keyboard hint chip. */
+export function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="rounded-md border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-slate-500">
+      {children}
+    </kbd>
+  )
 }

@@ -45,12 +45,14 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary text-base font-bold text-white">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary text-lg font-bold text-white shadow-[0_1px_2px_rgba(79,70,229,0.35),inset_0_1px_0_rgba(255,255,255,0.18)]">
               {t.app.name.charAt(0)}
             </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-ink">{t.app.name}</p>
-              <p className="truncate text-xs text-slate-500">{t.app.tagline}</p>
+              <p className="truncate text-base font-semibold leading-tight text-ink">
+                {t.app.name}
+              </p>
+              <p className="truncate text-xs leading-tight text-slate-500">{t.app.tagline}</p>
             </div>
           </div>
           <Button
@@ -65,11 +67,11 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
           </Button>
         </div>
 
-        <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-          <h1 className="text-lg font-semibold text-ink">{t.auth.welcome}</h1>
+        <div className="rounded-xl border border-border bg-card p-6 shadow-raised">
+          <h1 className="text-xl font-semibold text-ink">{t.auth.welcome}</h1>
           <p className="mt-1 text-sm text-slate-500">{t.auth.subtitle}</p>
 
-          <form onSubmit={(event) => void handleSubmit(event)} className="mt-5 space-y-4">
+          <form onSubmit={(event) => void handleSubmit(event)} className="mt-6 space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="login-username" className="block text-sm font-medium text-ink">
                 {t.auth.username}
@@ -85,7 +87,7 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
                 value={username}
                 disabled={submitting}
                 onChange={(event) => setUsername(event.target.value)}
-                className="w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/24 disabled:bg-slate-50"
+                className="h-11 w-full rounded-lg border border-border bg-card px-3 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/24 disabled:bg-slate-50"
               />
             </div>
 
@@ -103,7 +105,7 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
                 value={password}
                 disabled={submitting}
                 onChange={(event) => setPassword(event.target.value)}
-                className="w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/24 disabled:bg-slate-50"
+                className="h-11 w-full rounded-lg border border-border bg-card px-3 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/24 disabled:bg-slate-50"
               />
             </div>
 
@@ -116,14 +118,14 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
             <Button
               type="submit"
               disabled={submitting || username.trim() === '' || password === ''}
-              className="w-full py-2.5"
+              className="h-11 w-full"
             >
               {submitting ? t.auth.signingIn : t.auth.signIn}
             </Button>
           </form>
         </div>
 
-        <p className="mt-4 text-center text-xs text-slate-500">{t.auth.localOnly}</p>
+        <p className="mt-5 text-center text-xs text-slate-500">{t.auth.localOnly}</p>
       </div>
     </div>
   )

@@ -139,7 +139,7 @@ export function BackupCard() {
   }
 
   return (
-    <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm lg:p-5 xl:col-span-2">
+    <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card lg:p-5 xl:col-span-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-ink">{t.backup.title}</h2>

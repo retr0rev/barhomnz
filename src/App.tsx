@@ -149,21 +149,23 @@ export default function App() {
           onSignOut={() => void handleSignOut()}
         />
         <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus:outline-none">
-          {view === 'pos' ? (
-            <Pos query={query} />
-          ) : view === 'inventory' ? (
-            <Inventory onKpisChange={handleKpisChange} />
-          ) : view === 'purchases' ? (
-            <Purchases />
-          ) : view === 'suppliers' ? (
-            <Suppliers />
-          ) : view === 'settings' ? (
-            <SettingsPage />
-          ) : view === 'reports' ? (
-            <ReportsPage />
-          ) : (
-            <PlaceholderPage title={t.nav[view]} />
-          )}
+          <div key={view} className="view-enter min-h-full">
+            {view === 'pos' ? (
+              <Pos query={query} />
+            ) : view === 'inventory' ? (
+              <Inventory onKpisChange={handleKpisChange} />
+            ) : view === 'purchases' ? (
+              <Purchases />
+            ) : view === 'suppliers' ? (
+              <Suppliers />
+            ) : view === 'settings' ? (
+              <SettingsPage />
+            ) : view === 'reports' ? (
+              <ReportsPage />
+            ) : (
+              <PlaceholderPage title={t.nav[view]} />
+            )}
+          </div>
         </main>
       </div>
     </div>

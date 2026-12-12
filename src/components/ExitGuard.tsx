@@ -129,7 +129,7 @@ export function ExitGuard() {
         if (event.target === event.currentTarget) stay()
       }}
     >
-      <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
+      <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in">
         <div className="flex items-start gap-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20">
             <Icon name="pos" className="h-5 w-5" />

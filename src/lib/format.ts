@@ -129,3 +129,16 @@ export function formatItemCount(count: number, lang: Lang = 'ar'): string {
   if (mod100 >= 11 && mod100 <= 99) return `${n} بنداً`
   return `${n} بند`
 }
+
+/** Product count for the catalog header (`صنف`), same Arabic plural rules. */
+export function formatProductCount(count: number, lang: Lang = 'ar'): string {
+  const n = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0
+  if (lang === 'en') return `${n} ${n === 1 ? 'product' : 'products'}`
+  if (n === 0) return 'لا أصناف'
+  if (n === 1) return 'صنف واحد'
+  if (n === 2) return 'صنفان'
+  const mod100 = n % 100
+  if (mod100 >= 3 && mod100 <= 10) return `${n} أصناف`
+  if (mod100 >= 11 && mod100 <= 99) return `${n} صنفاً`
+  return `${n} صنف`
+}

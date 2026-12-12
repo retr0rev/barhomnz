@@ -45,6 +45,32 @@ select {
   caret-color: #4f46e5;
 }
 
+/* Thin, theme-coloured scrollbars instead of the Windows default. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 @layer base {
   html,
   body,
@@ -54,6 +80,18 @@ select {
 
   body {
     @apply bg-canvas text-ink antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Arabic sits higher on the line; give it a little more air. */
+  [dir='rtl'] body {
+    line-height: 1.65;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 
   button,
@@ -61,5 +99,28 @@ select {
   select,
   textarea {
     font: inherit;
+  }
+
+  /* Numbers read as data everywhere: tabular by default in tables. */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer utilities {
+  /* The app's one authored entrance: a short rise when a view changes. */
+  .view-enter {
+    animation: fade-rise 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

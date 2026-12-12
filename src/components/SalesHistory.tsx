@@ -423,7 +423,7 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
             if (event.target === event.currentTarget) closeRefund()
           }}
         >
-          <div className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
+          <div className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in">
             <div>
               <h3 className="text-base font-semibold text-ink">
                 {t.history.refundTitle}

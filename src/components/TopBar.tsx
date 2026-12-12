@@ -45,13 +45,15 @@ export function TopBar({
           onChange={event => onQueryChange(event.target.value)}
           placeholder={t.topbar.searchPlaceholder}
           aria-label={t.topbar.searchPlaceholder}
-          className="w-full min-w-0 truncate rounded-lg border border-border bg-canvas py-2 pe-3 ps-9 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+          className="h-9 w-full min-w-0 truncate rounded-lg border border-border bg-canvas/70 py-2 pe-3 ps-9 text-sm text-ink transition-colors placeholder:text-slate-400 focus:border-primary focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/20"
         />
       </div>
       )}
 
-      <div className="ms-auto flex items-center gap-2">
+      <div className="ms-auto flex items-center gap-1.5">
         <ShiftBar onShiftChange={onShiftChange} />
+
+        <span className="mx-1 hidden h-6 w-px bg-border sm:block" aria-hidden="true" />
 
         <Button
           variant="ghost"
@@ -64,9 +66,9 @@ export function TopBar({
           <span className="hidden text-sm sm:inline">{t.topbar.langToggle}</span>
         </Button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <div
-            className="hidden h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary ring-1 ring-primary/20 sm:grid"
+            className="hidden h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary ring-1 ring-primary/15 sm:grid"
             title={username ? `${t.auth.signedInAs} ${username}` : t.topbar.ownerMenu}
           >
             {(username ?? t.topbar.ownerInitials).slice(0, 2)}
@@ -77,7 +79,7 @@ export function TopBar({
               onClick={onSignOut}
               aria-label={t.auth.signOut}
               title={username ? `${t.auth.signOut} — ${username}` : t.auth.signOut}
-              className="whitespace-nowrap"
+              className="whitespace-nowrap px-2.5"
             >
               <span className="text-sm">{t.auth.signOut}</span>
             </Button>

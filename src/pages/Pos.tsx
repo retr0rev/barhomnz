@@ -61,14 +61,22 @@ import {
 import { isAmbiguousSaleError, parseMoneyInput, saleErrorKey, validateCheckout } from '../lib/checkout'
 import { DecimalParseError, type DecimalParseReason } from '../components/ShiftBar'
 import { useShiftOpen, setShiftOpen as publishShiftOpen } from '../lib/shiftStatus'
-import { formatBusinessDate, formatItemCount, formatMoneyMinor, formatUsdCents } from '../lib/format'
+import { formatBusinessDate, formatItemCount, formatMoneyMinor, formatProductCount, formatUsdCents } from '../lib/format'
 import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt } from '../lib/receipt'
 import { saleToReceiptDto } from '../lib/receiptFromSale'
 import { useI18n } from '../i18n'
 import { saveBlob } from '../lib/download'
 import type { Lang } from '../i18n/en'
-import { Badge, Button, IconButton, Icon, useEscapeKey, type BadgeTone } from '../components/ui'
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Icon,
+  IconButton,
+  PageHeader,
+  useEscapeKey,
+} from '../components/ui'
 import { SalesHistory } from '../components/SalesHistory'
 
 interface PosProps {
@@ -76,12 +84,6 @@ interface PosProps {
 }
 
 type StockState = 'inStock' | 'lowStock' | 'outOfStock'
-
-const STOCK_TONES: Record<StockState, BadgeTone> = {
-  inStock: 'success',
-  lowStock: 'warning',
-  outOfStock: 'danger',
-}
 
 const CART_STORAGE_KEY = 'barhomnz-cart-v1'
 const CURRENCIES: readonly CurrencyCode[] = ['USD', 'TL', 'SYP']
@@ -219,8 +221,8 @@ function SegmentedControl({
 }) {
   return (
     <div>
-      <span className="text-xs font-medium text-slate-600">{label}</span>
-      <div className="mt-1.5 flex overflow-hidden rounded-lg border border-border" role="group" aria-label={label}>
+      <span className="text-xs font-medium text-slate-500">{label}</span>
+      <div className="mt-1.5 flex gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label={label}>
         {options.map((option) => {
           const active = option.value === value
           return (
@@ -230,10 +232,10 @@ function SegmentedControl({
               aria-pressed={active}
               disabled={disabled}
               onClick={() => onChange(option.value)}
-              className={`flex-1 px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/40 disabled:opacity-50 ${
+              className={`min-h-8 flex-1 rounded-md px-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 ${
                 active
-                  ? 'bg-primary text-white'
-                  : 'bg-card text-slate-600 hover:bg-slate-50 hover:text-ink'
+                  ? 'bg-card text-ink shadow-sm ring-1 ring-slate-900/5'
+                  : 'text-slate-600 hover:text-ink'
               }`}
             >
               {option.label}
@@ -689,31 +691,28 @@ export function Pos({ query }: PosProps) {
   const filteredOut = products.length > 0 && visibleProducts.length === 0
 
   return (
-    <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[65fr_35fr] lg:items-start lg:p-6">
+    <div className="grid grid-cols-1 gap-5 p-4 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start lg:p-6">
       <section className="min-w-0 space-y-4" aria-label={t.pos.title}>
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <h1 className="text-lg font-semibold text-ink">{t.pos.title}</h1>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="secondary"
-              onClick={() => setShowHistory(true)}
-              className="px-3 py-1.5 text-xs"
-            >
+        <PageHeader
+          title={t.pos.title}
+          subtitle={formatProductCount(visibleProducts.length, lang)}
+          actions={
+            <Button variant="secondary" onClick={() => setShowHistory(true)}>
               <Icon name="purchases" className="h-4 w-4" />
               {t.history.title}
             </Button>
-          </div>
-        </div>
+          }
+        />
 
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button
             type="button"
             onClick={() => setCategoryId('all')}
             aria-pressed={categoryId === 'all'}
-            className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/40 ${
+            className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
               categoryId === 'all'
-                ? 'border-primary bg-primary text-white'
-                : 'border-border bg-card text-slate-600 hover:border-primary/40 hover:text-ink'
+                ? 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/20'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-ink'
             }`}
           >
             {t.pos.allCategories}
@@ -726,10 +725,10 @@ export function Pos({ query }: PosProps) {
                 type="button"
                 onClick={() => setCategoryId(category.id)}
                 aria-pressed={active}
-                className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/40 ${
+                className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                   active
-                    ? 'border-primary bg-primary text-white'
-                    : 'border-border bg-card text-slate-600 hover:border-primary/40 hover:text-ink'
+                    ? 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/20'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-ink'
                 }`}
               >
                 {displayName(category, lang, String(category.id))}
@@ -760,13 +759,19 @@ export function Pos({ query }: PosProps) {
             ))}
           </div>
         ) : visibleProducts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
-            <p className="text-sm font-medium text-slate-600">
-              {filteredOut ? t.pos.noResults : t.pos.noProducts}
-            </p>
-            {products.length === 0 ? (
-              <p className="mt-1 text-xs text-slate-500">{t.pos.noProductsHint}</p>
-            ) : null}
+          <div className="rounded-xl border border-dashed border-border bg-card">
+            <EmptyState
+              icon="pos"
+              title={filteredOut ? t.pos.noResults : t.pos.noProducts}
+              hint={products.length === 0 ? t.pos.noProductsHint : undefined}
+              action={
+                filteredOut ? (
+                  <Button variant="secondary" onClick={() => setCategoryId('all')}>
+                    {t.pos.allCategories}
+                  </Button>
+                ) : undefined
+              }
+            />
           </div>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
@@ -775,40 +780,51 @@ export function Pos({ query }: PosProps) {
               const name = displayName(product, lang, product.sku)
               const qty = cartQty(cart, product.id)
               const addDisabled = locked || state === 'outOfStock' || qty >= product.onHand
+              const dotClass =
+                state === 'outOfStock'
+                  ? 'bg-rose-500'
+                  : state === 'lowStock'
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-500'
               return (
                 <article
                   key={product.id}
                   onClick={() => {
                     if (!addDisabled) setCart((previous) => addToCart(previous, product))
                   }}
-                  className="flex cursor-pointer flex-col justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-sm transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className={`group flex cursor-pointer flex-col gap-2.5 rounded-xl border bg-card p-3.5 shadow-card transition-[border-color,box-shadow] duration-150 hover:border-primary/35 hover:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                    qty > 0 ? 'border-primary/40 ring-1 ring-inset ring-primary/10' : 'border-border'
+                  } ${state === 'outOfStock' ? 'bg-canvas' : ''}`}
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <Badge tone={STOCK_TONES[state]} className="shrink-0 whitespace-nowrap">
-                        {t.stock[state]}
-                      </Badge>
-                      <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
-                        {formatUsdCents(product.priceUsdCents, lang)}
+                  <div className="flex items-start justify-between gap-2">
+                    <h2
+                      dir="auto"
+                      className="line-clamp-2 text-sm font-semibold leading-snug text-ink"
+                    >
+                      {name}
+                    </h2>
+                    {qty > 0 ? (
+                      <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-xs font-semibold tabular-nums text-white">
+                        {qty}
                       </span>
-                    </div>
-                    <div>
-                      <h2 dir="auto" className="line-clamp-2 text-sm font-medium leading-normal text-ink">
-                        {name}
-                      </h2>
-                      <p className="mt-1 text-xs text-slate-500">
-                        <span className="tabular-nums">{product.sku}</span>
-                        {', '}
-                        {t.units[product.unit]}
-                        {product.binLabel ? `, ${product.binLabel}` : ''}
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    <span className="tabular-nums">{product.sku}</span>
+                    {', '}
+                    {t.units[product.unit]}
+                  </p>
+                  <div className="mt-auto flex items-end justify-between gap-2 pt-1">
+                    <div className="min-w-0">
+                      <p className="text-base font-semibold leading-tight tabular-nums text-ink">
+                        {formatUsdCents(product.priceUsdCents, lang)}
+                      </p>
+                      <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                        <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
+                        {t.stock[state]} · <span className="tabular-nums">{product.onHand}</span>
                       </p>
                     </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-slate-500">
-                      {t.pos.onHand}: <span className="tabular-nums">{product.onHand}</span>
-                    </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1">
                       {qty > 0 ? (
                         <>
                           <IconButton
@@ -818,11 +834,13 @@ export function Pos({ query }: PosProps) {
                               setCart((previous) => decrement(previous, product.id))
                             }}
                             disabled={locked}
-                            className="h-11 w-11"
+                            className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-slate-50"
                           >
                             <Icon name="minus" className="h-4 w-4" />
                           </IconButton>
-                          <Badge tone="neutral">{qty}</Badge>
+                          <span className="w-5 text-center text-sm font-semibold tabular-nums text-ink">
+                            {qty}
+                          </span>
                         </>
                       ) : null}
                       <IconButton
@@ -832,7 +850,7 @@ export function Pos({ query }: PosProps) {
                           setCart((previous) => addToCart(previous, product))
                         }}
                         disabled={addDisabled}
-                        className="h-11 w-11 bg-primary text-white hover:bg-indigo-600 hover:text-white disabled:hover:bg-primary"
+                        className="h-9 w-9 rounded-lg bg-primary text-white hover:bg-indigo-600 hover:text-white disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100"
                       >
                         <Icon name="plus" className="h-4 w-4" />
                       </IconButton>
@@ -846,29 +864,30 @@ export function Pos({ query }: PosProps) {
       </section>
 
       <aside
-        className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto"
+        className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-card lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto"
         aria-label={t.ticket.title}
       >
-        <header className="space-y-2 border-b border-border px-4 py-3">
+        <header className="space-y-1.5 border-b border-border px-4 py-3.5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-ink">{t.ticket.title}</h2>
-            <div className="flex shrink-0 items-center gap-1">
-              <span className="text-xs text-slate-500">{formatItemCount(ticketCount, lang)}</span>
-              <Button
-                variant="ghost"
-                onClick={() => void refreshShiftAndRates()}
-                disabled={processing}
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-ink">{t.ticket.title}</h2>
+              <Badge tone="neutral">{formatItemCount(ticketCount, lang)}</Badge>
+            </div>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <IconButton
                 aria-label={t.checkout.refreshStatus}
                 title={t.checkout.refreshStatus}
-                className="px-2 py-1 text-xs"
+                onClick={() => void refreshShiftAndRates()}
+                disabled={processing}
+                className="h-8 w-8"
               >
                 <span aria-hidden="true">↻</span>
-              </Button>
+              </IconButton>
               <Button
                 variant="ghost"
                 onClick={handleClearTicket}
                 disabled={locked || ticketLines.length === 0}
-                className="px-2 py-1 text-xs"
+                className="h-8 px-2 text-xs"
               >
                 {t.ticket.clear}
               </Button>
@@ -876,54 +895,54 @@ export function Pos({ query }: PosProps) {
           </div>
           {shiftOpen === true && openShiftDate ? (
             <p className="text-xs text-slate-500">
-              {t.checkout.shiftStatusOpen}, <span className="tabular-nums">{openShiftDate}</span>
+              {t.checkout.shiftStatusOpen},{' '}
+              <span className="tabular-nums">{formatBusinessDate(openShiftDate, lang)}</span>
             </p>
           ) : shiftOpen === false ? (
             <p className="text-xs text-amber-700">{t.checkout.openShiftFirst}</p>
           ) : null}
         </header>
 
-        <div className="px-4 py-3">
+        <div className="px-4">
           {ticketLines.length === 0 ? (
-            <div className="py-10 text-center">
-              <p className="text-sm font-medium text-slate-500">{t.ticket.empty}</p>
-              <p className="mt-1 text-xs text-slate-500">{t.ticket.emptyHint}</p>
-            </div>
+            <EmptyState
+              icon="pos"
+              title={t.ticket.empty}
+              hint={t.ticket.emptyHint}
+              className="px-0 py-8"
+            />
           ) : (
             <ul className="divide-y divide-border">
               {ticketLines.map((line) => {
                 const name = displayName(line.product, lang, line.product.sku)
                 return (
-                  <li key={line.product.id} className="flex items-center gap-2 py-3">
+                  <li key={line.product.id} className="flex items-start gap-2 py-3">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-ink">{name}</p>
-                      <p className="text-xs text-slate-500">
-                        <span className="tabular-nums">
-                          {formatUsdCents(line.product.priceUsdCents, lang)}
-                          {' × '}
-                          {line.qty}
-                          {' = '}
-                          {formatUsdCents(line.product.priceUsdCents * line.qty, lang)}
-                        </span>
+                      <p className="mt-0.5 text-xs tabular-nums text-slate-500">
+                        {formatUsdCents(line.product.priceUsdCents, lang)} × {line.qty}
                       </p>
                     </div>
-                    <div className="flex items-center gap-0.5">
+                    <span className="w-20 shrink-0 text-end text-sm font-semibold tabular-nums text-ink">
+                      {formatUsdCents(line.product.priceUsdCents * line.qty, lang)}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-0.5">
                       <IconButton
                         aria-label={`${t.ticket.decrement}: ${name}`}
                         onClick={() => setCart((previous) => decrement(previous, line.product.id))}
                         disabled={locked}
-                        className="h-11 w-11"
+                        className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-slate-50"
                       >
                         <Icon name="minus" className="h-4 w-4" />
                       </IconButton>
-                      <span className="w-6 text-center text-sm font-medium tabular-nums text-ink">
+                      <span className="w-5 text-center text-sm font-semibold tabular-nums text-ink">
                         {line.qty}
                       </span>
                       <IconButton
                         aria-label={`${t.ticket.increment}: ${name}`}
                         onClick={() => setCart((previous) => increment(previous, line.product))}
                         disabled={locked || line.qty >= line.product.onHand}
-                        className="h-11 w-11"
+                        className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-slate-50"
                       >
                         <Icon name="plus" className="h-4 w-4" />
                       </IconButton>
@@ -931,7 +950,7 @@ export function Pos({ query }: PosProps) {
                         aria-label={`${t.ticket.remove}: ${name}`}
                         onClick={() => setCart((previous) => removeLine(previous, line.product.id))}
                         disabled={locked}
-                        className="h-11 w-11"
+                        className="h-9 w-9 rounded-lg hover:bg-rose-50 hover:text-rose-600"
                       >
                         <Icon name="trash" className="h-4 w-4" />
                       </IconButton>
@@ -943,24 +962,26 @@ export function Pos({ query }: PosProps) {
           )}
         </div>
 
-        <footer className="space-y-3 border-t border-border px-4 py-4">
-          <SegmentedControl
-            label={t.checkout.paymentMethod}
-            value={paymentMethod}
-            disabled={locked}
-            options={[
-              { value: 'cash', label: t.checkout.cash },
-              { value: 'shamcash', label: t.checkout.shamcash },
-            ]}
-            onChange={(next) => handleMethodChange(next as PaymentMethod)}
-          />
-          <SegmentedControl
-            label={t.checkout.currency}
-            value={currency}
-            disabled={locked}
-            options={CURRENCIES.map((code) => ({ value: code, label: code }))}
-            onChange={(next) => handleCurrencyChange(next as CurrencyCode)}
-          />
+        <footer className="space-y-3 border-t border-border bg-card px-4 py-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SegmentedControl
+              label={t.checkout.paymentMethod}
+              value={paymentMethod}
+              disabled={locked}
+              options={[
+                { value: 'cash', label: t.checkout.cash },
+                { value: 'shamcash', label: t.checkout.shamcash },
+              ]}
+              onChange={(next) => handleMethodChange(next as PaymentMethod)}
+            />
+            <SegmentedControl
+              label={t.checkout.currency}
+              value={currency}
+              disabled={locked}
+              options={CURRENCIES.map((code) => ({ value: code, label: code }))}
+              onChange={(next) => handleCurrencyChange(next as CurrencyCode)}
+            />
+          </div>
 
           {showNoRateWarning ? (
             <div className="space-y-1.5 rounded-lg bg-amber-50 px-3 py-2 ring-1 ring-inset ring-amber-600/20">
@@ -971,14 +992,14 @@ export function Pos({ query }: PosProps) {
                 variant="secondary"
                 onClick={() => void refreshShiftAndRates()}
                 disabled={processing}
-                className="min-h-9 px-2.5 py-2 text-xs"
+                className="min-h-8 px-2.5 py-1.5 text-xs"
               >
                 {t.checkout.refreshRates}
               </Button>
             </div>
           ) : null}
 
-          <div className="space-y-1.5">
+          <div className="space-y-2 rounded-lg bg-canvas px-3 py-3">
             <div className="flex items-center justify-between gap-2 text-sm">
               <span className="text-slate-600">{t.checkout.subtotalUsd}</span>
               <span className="font-medium tabular-nums text-ink">
@@ -1008,7 +1029,7 @@ export function Pos({ query }: PosProps) {
                 disabled={locked}
                 onChange={(event) => setDiscountText(event.target.value)}
                 placeholder="0"
-                className="w-28 rounded-lg border border-border bg-card px-2 py-1 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+                className="h-8 w-24 rounded-md border border-border bg-card px-2 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
               />
             </div>
             {discountParsed.reason !== null ? (
@@ -1089,7 +1110,10 @@ export function Pos({ query }: PosProps) {
             </div>
           )}
 
-          <div aria-live="polite" className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold text-ink">
+          <div
+            aria-live="polite"
+            className="flex items-center justify-between border-t border-border pt-3 text-lg font-semibold text-ink"
+          >
             <span>{t.checkout.totalDue}</span>
             <span className={`tabular-nums ${totalDueMinor === null ? 'text-slate-400' : ''}`}>
               {formatMoneyMinor(totalDueMinor ?? 0, currency, lang)}
@@ -1133,7 +1157,7 @@ export function Pos({ query }: PosProps) {
           <Button
             onClick={() => void submitSale()}
             disabled={submitDisabled}
-            className="w-full py-2.5 text-base"
+            className="h-11 w-full text-base"
           >
             {processing
               ? t.checkout.processing
@@ -1146,7 +1170,7 @@ export function Pos({ query }: PosProps) {
 
       {completedSale ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-label={t.checkout.saleDone}
@@ -1154,7 +1178,7 @@ export function Pos({ query }: PosProps) {
             if (event.target === event.currentTarget) closeCompletedSale()
           }}
         >
-          <div className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
+          <div className="w-full max-w-sm animate-dialog-in space-y-4 rounded-xl border border-border bg-card p-5 shadow-pop">
             <h3 className="text-base font-semibold text-ink">{t.checkout.saleDone}</h3>
             <dl className="space-y-1.5 rounded-lg bg-slate-50 px-4 py-3 text-sm">
               <div className="flex items-center justify-between gap-3">
@@ -1225,7 +1249,7 @@ export function Pos({ query }: PosProps) {
             if (event.target === event.currentTarget && !processing) cancelDuplicate()
           }}
         >
-          <div className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
+          <div className="w-full max-w-sm animate-dialog-in space-y-4 rounded-xl border border-border bg-card p-5 shadow-pop">
             <div>
               <h3 className="text-base font-semibold text-ink">{t.checkout.duplicateTitle}</h3>
               <p className="mt-1 text-sm text-slate-500">{t.checkout.duplicateBody}</p>

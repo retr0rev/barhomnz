@@ -31,7 +31,7 @@ import { isAmbiguousSaleError } from '../lib/checkout'
 import { formatUsdCents } from '../lib/format'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
-import { Badge, Button, Icon, IconButton } from '../components/ui'
+import { Badge, Button, Icon, IconButton, PageHeader } from '../components/ui'
 import { PurchaseDetail } from '../components/PurchaseDetail'
 import { OpeningImport } from '../components/OpeningImport'
 import { NewProductDialog } from '../components/NewProductDialog'
@@ -394,16 +394,16 @@ export function Purchases() {
 
   return (
     <div className="space-y-4 p-4 lg:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-ink">{t.purchases.title}</h1>
-          <p className="mt-0.5 text-sm text-slate-500">{t.purchases.subtitle}</p>
-        </div>
-        <Button variant="secondary" onClick={() => setOpeningOpen(true)}>
-          <Icon name="plus" className="h-4 w-4" />
-          {t.opening.title}
-        </Button>
-      </header>
+      <PageHeader
+        title={t.purchases.title}
+        subtitle={t.purchases.subtitle}
+        actions={
+          <Button variant="secondary" onClick={() => setOpeningOpen(true)}>
+            <Icon name="plus" className="h-4 w-4" />
+            {t.opening.title}
+          </Button>
+        }
+      />
 
       {dataError ? (
         <div
@@ -415,7 +415,7 @@ export function Purchases() {
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
-        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm">
+        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">{t.purchases.formTitle}</h2>
           </div>
@@ -666,7 +666,7 @@ export function Purchases() {
             </form>
         </section>
 
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
           <h2 className="text-sm font-semibold text-ink">{t.purchases.history}</h2>
 
           {historyError ? (

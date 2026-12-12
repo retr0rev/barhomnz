@@ -206,7 +206,7 @@ export function OpeningImport({
         <p className="text-xs text-slate-400">{t.opening.title}</p>
       </div>
 
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h1 className="text-base font-semibold text-ink">{t.opening.pasteTitle}</h1>
@@ -231,7 +231,7 @@ export function OpeningImport({
       </section>
 
       {parsed.rows.length > 0 ? (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">{t.opening.previewTitle}</h2>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -326,7 +326,7 @@ export function OpeningImport({
         </section>
       ) : null}
 
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label htmlFor="opening-invoice" className="text-xs font-medium text-slate-600">
