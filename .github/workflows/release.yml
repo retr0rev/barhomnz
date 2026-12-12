@@ -1,0 +1,56 @@
+name: Release
+
+# Push a tag (v1.0.2, …) and this builds the signed Windows installer on
+# GitHub's runner, creates the release and publishes `latest.json` — which is
+# the exact URL the app polls:
+#   https://github.com/retr0rev/barhomnz/releases/latest/download/latest.json
+#
+# Required repository secrets:
+#   TAURI_SIGNING_PRIVATE_KEY           (full contents of ~/.tauri/barhomnz.key)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (the key's password)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Barhomnz v__VERSION__'
+          releaseBody: |
+            تحديث جديد لبرنامج Barhomnz. يُثبَّت من داخل البرنامج: يظهر إشعار
+            عند التشغيل التالي، أو من الإعدادات ← عن Barhomnz ← تحقق من التحديثات.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
