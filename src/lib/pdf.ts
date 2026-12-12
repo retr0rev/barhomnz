@@ -178,7 +178,8 @@ export function loadFontBase64(): Promise<string> {
       const path = (await import(/* @vite-ignore */ pathSpecifier)) as unknown as {
         join: (...parts: string[]) => string;
       };
-      const cwd = typeof process !== 'undefined' ? process.cwd() : '';
+      const processLike = (globalThis as { process?: { cwd?: () => string } }).process;
+      const cwd = typeof processLike?.cwd === 'function' ? processLike.cwd() : '';
       const candidates = [
         path.join(cwd, 'public', 'fonts', FONT_FILE),
         path.join(cwd, 'dist', 'fonts', FONT_FILE),

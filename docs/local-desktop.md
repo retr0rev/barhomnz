@@ -24,10 +24,10 @@ Rust command that opens a **native Save dialog**. If saving ever fails,
 check `startup.log` and confirm the capability grants `allow-save-file`
 (`src-tauri/capabilities/default.json`).
 
-The shop app is fully local. No Cloudflare, no Worker, no deploy: the UI
-and API run on `127.0.0.1` inside a Tauri window, backed by one SQLite
-file. The machine needs nothing installed — Node, the server bundle and
-the migrations are all packaged inside the installer.
+The shop app is fully local. Nothing is deployed anywhere: the UI and API
+run on `127.0.0.1` inside a Tauri window, backed by one SQLite file. The
+machine needs nothing installed — Node, the server bundle and the migrations
+are all packaged inside the installer.
 
 ## Architecture
 
@@ -39,16 +39,16 @@ the migrations are all packaged inside the installer.
 ┌───────────────────────────────▼────────────────────────────────────────┐
 │  server/main.mjs  (bundled, runs on the packaged node.exe)             │
 │   ├── dist/            the React UI                                    │
-│   ├── functions/api/** the original Pages handlers, unchanged           │
-│   └── server/d1.mjs    D1-compatible shim over node:sqlite              │
+│   ├── server/api/**    the API handlers                                │
+│   └── server/d1.mjs    D1-style database shim over node:sqlite         │
 └───────────────────────────────┬────────────────────────────────────────┘
                                 │
                     %APPDATA%\com.barhomnz.pos\barhomnz.db
 ```
 
-The Cloudflare handlers were **not rewritten**. `server/d1.mjs`
-reproduces the exact D1 surface they call (`prepare/bind/all/first/run/batch/exec`),
-so the same code that ran on Pages now runs against a local file.
+The API handlers were **not rewritten** for desktop. `server/d1.mjs`
+reproduces the database surface they call (`prepare/bind/all/first/run/batch/exec`),
+so the same code now runs against a local file.
 
 ## Sign in
 

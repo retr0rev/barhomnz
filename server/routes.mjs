@@ -1,32 +1,32 @@
 /**
- * Explicit route table: every Cloudflare Pages file-route the client
+ * Explicit route table: every API endpoint the client
  * uses, mapped to the handler function that serves it.
  *
- * Pages resolved routes by file path (`functions/api/sales/[id].ts`).
+ * The desktop server resolves routes from this table (`server/api/sales/[id].ts`).
  * Here they are spelled out so a missing route is a startup error, not
  * a silent 404 in production. Handler modules are imported statically
  * so esbuild can bundle the whole server into one file.
  */
-import * as health from '../functions/api/health.ts';
-import * as products from '../functions/api/products.ts';
-import * as categories from '../functions/api/categories.ts';
-import * as inventory from '../functions/api/inventory.ts';
-import * as kpis from '../functions/api/inventory/kpis.ts';
-import * as purchases from '../functions/api/purchases.ts';
-import * as sales from '../functions/api/sales.ts';
-import * as refunds from '../functions/api/refunds.ts';
-import * as rates from '../functions/api/rates.ts';
-import * as shifts from '../functions/api/shifts.ts';
-import * as settings from '../functions/api/settings.ts';
-import * as reports from '../functions/api/reports.ts';
-import * as suppliers from '../functions/api/suppliers.ts';
-import * as openingImport from '../functions/api/import/opening.ts';
-import * as auth from '../functions/api/auth.ts';
-import * as backup from '../functions/api/backup.ts';
+import * as health from './api/health.ts';
+import * as products from './api/products.ts';
+import * as categories from './api/categories.ts';
+import * as inventory from './api/inventory.ts';
+import * as kpis from './api/inventory/kpis.ts';
+import * as purchases from './api/purchases.ts';
+import * as sales from './api/sales.ts';
+import * as refunds from './api/refunds.ts';
+import * as rates from './api/rates.ts';
+import * as shifts from './api/shifts.ts';
+import * as settings from './api/settings.ts';
+import * as reports from './api/reports.ts';
+import * as suppliers from './api/suppliers.ts';
+import * as openingImport from './api/import/opening.ts';
+import * as auth from './api/auth.ts';
+import * as backup from './api/backup.ts';
 
 /**
  * `pattern` uses `:name` segments; `:rest` at the end matches any
- * remainder (the Pages `[[path]]` catch-all). Order matters: the first
+ * remainder (the `:rest` catch-all). Order matters: the first
  * match wins, so literal routes precede parameterised ones.
  */
 export const ROUTES = [

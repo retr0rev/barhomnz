@@ -4,7 +4,7 @@
  * `checkMutationOrigin` exported from the `/api/*` middleware.
  */
 import { describe, expect, it } from 'vitest';
-import { checkMutationOrigin, onRequest } from '../../functions/api/_middleware';
+import { checkMutationOrigin, onRequest } from '../../server/api/_middleware';
 
 const ORIGIN = 'https://shop.example.com';
 

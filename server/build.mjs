@@ -1,8 +1,8 @@
 /**
- * Bundle the local server + all Pages Functions into one ESM file.
+ * Bundle the local server + its API handlers into one ESM file.
  *
- * The Cloudflare handlers import without file extensions
- * (`'../../src/lib/health'`), which Vite/Pages resolve but strict Node
+ * The API handlers import without file extensions
+ * (`'../../src/lib/health'`), which Vite resolves but strict Node
  * ESM does not. esbuild resolves them, strips TypeScript types, and
  * emits a single `server/dist/server.mjs` that Node and the Tauri
  * sidecar can run with no build-time tooling present.

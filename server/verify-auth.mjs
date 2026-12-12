@@ -4,7 +4,7 @@
  * Runs under plain Node (no Vite), so `node:sqlite` loads normally.
  * Exits non-zero on the first failure. Usage: `npm run verify:auth`.
  */
-import { openDatabase } from './d1.mjs';
+import { openDatabase } from './sqlite.mjs';
 import {
   createSession,
   getActor,
@@ -13,7 +13,7 @@ import {
   revokeSessionByToken,
   verifyPassword,
   SESSION_COOKIE,
-} from '../functions/api/_lib/auth.ts';
+} from './api/_lib/auth.ts';
 
 const SCHEMA = `
 CREATE TABLE users (

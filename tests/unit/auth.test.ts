@@ -14,8 +14,8 @@ import {
   clearSessionCookieHeader,
   SESSION_COOKIE,
   SESSION_TTL_MS,
-} from '../../functions/api/_lib/auth';
-import { DUMMY_PASSWORD_HASH } from '../../functions/api/_lib/password';
+} from '../../server/api/_lib/auth';
+import { DUMMY_PASSWORD_HASH } from '../../server/api/_lib/password';
 
 describe('password hashing', () => {
   it('round-trips a correct password', async () => {

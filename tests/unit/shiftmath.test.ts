@@ -3,7 +3,7 @@ import {
   businessDateInTz,
   computeExpectedFromRows,
   type ShiftMathPaymentRow,
-} from '../../functions/api/_lib/shiftMath';
+} from '../../server/api/_lib/shiftMath';
 
 describe('businessDateInTz', () => {
   // Asia/Damascus is UTC+3 year-round (Syria dropped DST in 2022), so

@@ -1,7 +1,7 @@
 /**
  * Reports page (Task 15 UI): seven read-only reports + CSV downloads.
  *
- * Every report is fetched from `functions/api/reports.ts` through
+ * Every report is fetched from `server/api/reports.ts` through
  * `reportsApi`, and the CSV link points at `GET /api/reports/export.csv`
  * with the SAME applied params, so screen and file can never disagree.
  *

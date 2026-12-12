@@ -1,9 +1,9 @@
 /**
  * Local application server for Barhomnz (Tauri sidecar).
  *
- * Replaces Cloudflare Pages + D1 with:
+ * Serves the shop app offline with:
  *  - the unchanged React bundle in `dist/`
- *  - the unchanged `functions/api/**` handlers, fed a D1-compatible shim
+ *  - the `server/api/**` handlers, fed a SQLite-backed shim
  *  - a single SQLite file on disk
  *
  * Binds to 127.0.0.1 only — never 0.0.0.0 — so the shop app is not
@@ -17,7 +17,7 @@ import { join, extname, dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
-import { openDatabase } from './d1.mjs';
+import { openDatabase } from './sqlite.mjs';
 import {
   backupDir,
   createBackup,
@@ -27,25 +27,25 @@ import {
   restoreBackup,
 } from './backup.mjs';
 import { resolveRoute } from './routes.mjs';
-import { onRequest as authMiddleware } from '../functions/api/_middleware.ts';
-import { hashPassword } from '../functions/api/_lib/password.ts';
+import { onRequest as authMiddleware } from './api/_middleware.ts';
+import { hashPassword } from './api/_lib/password.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /**
  * Locate the project root. Works both for the source entry
  * (`server/main.mjs`) and the bundled entry (`server/dist/server.mjs`):
- * walk up until a directory holds both `package.json` and `functions/`.
+ * walk up until a directory holds both `package.json` and `migrations/`.
  */
 function findRoot(start) {
   let dir = start;
   for (let depth = 0; depth < 6; depth += 1) {
     const hasPkg = existsSync(join(dir, 'package.json'));
-    const hasFn = existsSync(join(dir, 'functions'));
+    const hasMigrations = existsSync(join(dir, 'migrations'));
     if (process.env.BARHOMNZ_DEBUG_ROOT === '1') {
-      console.log(`[root] probe ${dir} package.json=${hasPkg} functions=${hasFn}`);
+      console.log(`[root] probe ${dir} package.json=${hasPkg} migrations=${hasMigrations}`);
     }
-    if (hasPkg && hasFn) return dir;
+    if (hasPkg && hasMigrations) return dir;
     const parent = resolvePath(dir, '..');
     if (parent === dir) break;
     dir = parent;
@@ -75,7 +75,7 @@ const MIME = {
   '.map': 'application/json; charset=utf-8',
 };
 
-/** Headers applied to every static response (mirrors public/_headers). */
+/** Headers applied to every static response. */
 function staticSecurityHeaders(contentType) {
   return {
     'Content-Security-Policy':
@@ -112,7 +112,7 @@ async function applyMigrations(db, log) {
     if (applied.has(file)) continue;
     const sql = await readFile(join(dir, file), 'utf8');
     log(`[db] applying ${file}`);
-    // D1's exec runs multi-statement scripts; the shim maps to raw exec.
+    // exec() runs multi-statement scripts; the shim maps to raw exec.
     await db.exec(sql);
     await db
       .prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)')
@@ -261,8 +261,8 @@ export async function startServer(options = {}) {
   const env = { DB: db, ENVIRONMENT: 'local' };
 
   /*
-   * Backup surface for `functions/api/backup.ts`. The handlers live in the
-   * shared `functions/api` tree (no Node imports there), so all filesystem
+   * Backup surface for `server/api/backup.ts`. The handlers live in the
+   * shared `server/api` tree (no Node imports there), so all filesystem
    * work stays in this process and is injected here.
    */
   env.BACKUP = {

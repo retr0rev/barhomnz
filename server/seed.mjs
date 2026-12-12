@@ -17,8 +17,8 @@ import { join, dirname, resolve as resolvePath } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-import { openDatabase } from './d1.mjs';
-import { hashPassword } from '../functions/api/_lib/password.ts';
+import { openDatabase } from './sqlite.mjs';
+import { hashPassword } from './api/_lib/password.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolvePath(HERE, '..');

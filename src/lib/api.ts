@@ -24,7 +24,7 @@ import type {
   ShopSnapshot,
 } from '../../shared/types'
 
-/** Base path for every Pages Function endpoint. */
+/** Base path for every API endpoint. */
 export const API_BASE = '/api'
 
 /** One product row as the POS grid needs it (`GET /api/products`). */
@@ -805,7 +805,7 @@ export function closeShift(id: number, payload: ShiftClosePayload): Promise<Shif
 /* ------------------------------------------------------------------ */
 /* Reports + CSV export (Task 15)                                     */
 /*                                                                    */
-/* DTOs mirror `functions/api/reports.ts` field-for-field; the page   */
+/* DTOs mirror `server/api/reports.ts` field-for-field; the page   */
 /* reads them straight, so a rename there is a compile error here.    */
 /* They are NOT defensively mapped (review M8): every report cell is  */
 /* rendered through `formatMoneyMinor`/`formatUsdCents`, whose         */

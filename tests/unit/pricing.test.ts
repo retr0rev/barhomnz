@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PricingError, priceSale, type PriceLineInput } from '../../functions/api/_lib/pricing';
+import { PricingError, priceSale, type PriceLineInput } from '../../server/api/_lib/pricing';
 import type { FxRate } from '../../shared/types';
 
 const tlRate = (unitsPerUsd: string): FxRate => ({
