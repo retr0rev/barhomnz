@@ -252,7 +252,7 @@ export default function SettingsPage() {
         <p className="mt-0.5 text-sm text-slate-500">{strings.subtitle}</p>
       </header>
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         {/* Daily rates -------------------------------------------------- */}
         <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm lg:p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -455,7 +455,7 @@ export default function SettingsPage() {
           </div>
 
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <h3 className="text-xs font-medium text-slate-500">
               {t.about.whatsNew}
             </h3>
             <ul className="mt-2 space-y-1.5 text-sm text-slate-600">
@@ -472,7 +472,7 @@ export default function SettingsPage() {
           </div>
 
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <h3 className="text-xs font-medium text-slate-500">
               {t.about.shortcutsTitle}
             </h3>
             <dl className="mt-2 space-y-1.5 text-sm">

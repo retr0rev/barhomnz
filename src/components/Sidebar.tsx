@@ -49,19 +49,19 @@ function NavButton({ active, collapsed, label, icon, badge, shortcut, onClick }:
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      title={shortcut ? `${label} · ${shortcut}` : collapsed ? label : undefined}
+      title={shortcut ? `${label}, ${shortcut}` : collapsed ? label : undefined}
       className={`flex w-full items-center gap-3 rounded-lg py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
         collapsed ? 'justify-center px-0' : 'px-3'
       } ${
         active
-          ? 'bg-primary text-white shadow-sm'
+          ? 'bg-primary/10 text-primary'
           : 'text-slate-600 hover:bg-slate-100 hover:text-ink'
       }`}
     >
       <Icon name={icon} className="h-5 w-5 shrink-0" />
       <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate text-start'}>{label}</span>
       {!collapsed && badge !== undefined && badge > 0 ? (
-        <Badge tone={active ? 'neutral' : 'warning'}>{badge}</Badge>
+        <Badge tone="warning">{badge}</Badge>
       ) : null}
     </button>
   )

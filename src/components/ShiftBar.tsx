@@ -298,11 +298,12 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
   }
 
   function ratesLine() {
-    const tl = rates?.rates.TL?.unitsPerUsd ?? strings.noRate
-    const syp = rates?.rates.SYP?.unitsPerUsd ?? strings.noRate
+    const parts: string[] = []
+    if (rates?.rates.TL) parts.push(`TL ${rates.rates.TL.unitsPerUsd}`)
+    if (rates?.rates.SYP) parts.push(`SYP ${rates.rates.SYP.unitsPerUsd}`)
     return (
       <p className="text-xs tabular-nums text-slate-500">
-        {strings.currentRate}: TL {tl} · SYP {syp}
+        {strings.currentRate}: {parts.length > 0 ? parts.join(', ') : strings.noRate}
       </p>
     )
   }
@@ -513,7 +514,7 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
             <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
             {t.topbar.shiftOpen}
-            <span className="tabular-nums"> · {shift.businessDate}</span>
+            <span className="font-normal opacity-75">({shift.businessDate})</span>
           </span>
           <Button
             variant="secondary"

@@ -418,12 +418,6 @@ export function Purchases() {
         <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">{t.purchases.formTitle}</h2>
-            <Badge tone="neutral">
-              {t.purchases.retryKey}:{' '}
-              <code className="max-w-[10rem] truncate font-mono text-[11px]">
-                {clientRequestId}
-              </code>
-            </Badge>
           </div>
 
           {noProducts ? (
@@ -500,9 +494,7 @@ export function Purchases() {
               </div>
 
               <div className="space-y-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  {t.purchases.lines}
-                </span>
+                <span className="text-sm font-semibold text-ink">{t.purchases.lines}</span>
 
                 {lines.length === 0 ? (
                   <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-slate-500">

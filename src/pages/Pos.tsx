@@ -60,6 +60,7 @@ import {
 } from '../lib/cart'
 import { isAmbiguousSaleError, parseMoneyInput, saleErrorKey, validateCheckout } from '../lib/checkout'
 import { DecimalParseError, type DecimalParseReason } from '../components/ShiftBar'
+import { useShiftOpen, setShiftOpen as publishShiftOpen } from '../lib/shiftStatus'
 import { formatMoneyMinor, formatUsdCents } from '../lib/format'
 import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt } from '../lib/receipt'
@@ -310,13 +311,25 @@ export function Pos({ query }: PosProps) {
   const refreshShiftAndRates = useCallback(async () => {
     const [shiftResult, ratesResult] = await Promise.allSettled([fetchCurrentShift(), fetchRates()])
     if (shiftResult.status === 'fulfilled') {
-      setShiftOpen(shiftResult.value.open !== null)
+      const open = shiftResult.value.open !== null
+      setShiftOpen(open)
       setOpenShiftDate(shiftResult.value.open?.businessDate ?? null)
+      // Publish so the top bar, the exit guard and this ticket share one truth.
+      publishShiftOpen(open)
     }
     if (ratesResult.status === 'fulfilled') {
       setRatesResponse(ratesResult.value)
     }
   }, [])
+
+  // The top bar owns open/close. When it publishes a change, re-read here so a
+  // freshly opened shift unlocks Pay immediately (and a closed one locks it).
+  const sharedShiftOpen = useShiftOpen()
+  useEffect(() => {
+    if (sharedShiftOpen === null) return
+    setShiftOpen((current) => (current === sharedShiftOpen ? current : sharedShiftOpen))
+    void refreshShiftAndRates()
+  }, [sharedShiftOpen, refreshShiftAndRates])
 
   async function loadCatalog() {
     setLoading(true)
@@ -676,12 +689,11 @@ export function Pos({ query }: PosProps) {
   const filteredOut = products.length > 0 && visibleProducts.length === 0
 
   return (
-    <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-[minmax(0,1fr)_22rem] md:items-start lg:grid-cols-[65fr_35fr] lg:p-6">
+    <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[65fr_35fr] lg:items-start lg:p-6">
       <section className="min-w-0 space-y-4" aria-label={t.pos.title}>
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h1 className="text-lg font-semibold text-ink">{t.pos.title}</h1>
           <div className="flex items-center gap-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">{t.pos.categories}</p>
             <Button
               variant="secondary"
               onClick={() => setShowHistory(true)}
@@ -739,7 +751,7 @@ export function Pos({ query }: PosProps) {
         ) : null}
 
         {loading ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
             {Array.from({ length: 8 }, (_, index) => (
               <div
                 key={index}
@@ -757,7 +769,7 @@ export function Pos({ query }: PosProps) {
             ) : null}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
             {visibleProducts.map((product) => {
               const state = stockState(product)
               const name = displayName(product, lang, product.sku)
@@ -773,7 +785,9 @@ export function Pos({ query }: PosProps) {
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
-                      <Badge tone={STOCK_TONES[state]}>{t.stock[state]}</Badge>
+                      <Badge tone={STOCK_TONES[state]} className="shrink-0 whitespace-nowrap">
+                        {t.stock[state]}
+                      </Badge>
                       <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
                         {formatUsdCents(product.priceUsdCents, lang)}
                       </span>
@@ -784,9 +798,9 @@ export function Pos({ query }: PosProps) {
                       </h2>
                       <p className="mt-1 text-xs text-slate-500">
                         <span className="tabular-nums">{product.sku}</span>
-                        {' · '}
+                        {', '}
                         {t.units[product.unit]}
-                        {product.binLabel ? ` · ${product.binLabel}` : ''}
+                        {product.binLabel ? `, ${product.binLabel}` : ''}
                       </p>
                     </div>
                   </div>
@@ -838,10 +852,20 @@ export function Pos({ query }: PosProps) {
         <header className="space-y-2 border-b border-border px-4 py-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">{t.ticket.title}</h2>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1">
               <span className="text-xs text-slate-500">
                 <span className="tabular-nums">{ticketCount}</span> {t.ticket.items}
               </span>
+              <Button
+                variant="ghost"
+                onClick={() => void refreshShiftAndRates()}
+                disabled={processing}
+                aria-label={t.checkout.refreshStatus}
+                title={t.checkout.refreshStatus}
+                className="px-2 py-1 text-xs"
+              >
+                <span aria-hidden="true">↻</span>
+              </Button>
               <Button
                 variant="ghost"
                 onClick={handleClearTicket}
@@ -852,31 +876,11 @@ export function Pos({ query }: PosProps) {
               </Button>
             </div>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            {shiftOpen === null ? (
-              <Badge tone="neutral">…</Badge>
-            ) : shiftOpen ? (
-              <Badge tone="success">
-                {t.checkout.shiftStatusOpen}
-                {openShiftDate ? (
-                  <span className="tabular-nums"> · {openShiftDate}</span>
-                ) : null}
-              </Badge>
-            ) : (
-              <Badge tone="warning">{t.checkout.shiftStatusClosed}</Badge>
-            )}
-            <Button
-              variant="ghost"
-              onClick={() => void refreshShiftAndRates()}
-              disabled={processing}
-              aria-label={t.checkout.refreshStatus}
-              title={t.checkout.refreshStatus}
-              className="px-2 py-1 text-xs"
-            >
-              <span aria-hidden="true">↻</span>
-            </Button>
-          </div>
-          {shiftOpen === false ? (
+          {shiftOpen === true && openShiftDate ? (
+            <p className="text-xs text-slate-500">
+              {t.checkout.shiftStatusOpen}, <span className="tabular-nums">{openShiftDate}</span>
+            </p>
+          ) : shiftOpen === false ? (
             <p className="text-xs text-amber-700">{t.checkout.openShiftFirst}</p>
           ) : null}
         </header>
@@ -1089,8 +1093,8 @@ export function Pos({ query }: PosProps) {
 
           <div aria-live="polite" className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold text-ink">
             <span>{t.checkout.totalDue}</span>
-            <span className="tabular-nums">
-              {totalDueMinor !== null ? formatMoneyMinor(totalDueMinor, currency, lang) : '—'}
+            <span className={`tabular-nums ${totalDueMinor === null ? 'text-slate-400' : ''}`}>
+              {formatMoneyMinor(totalDueMinor ?? 0, currency, lang)}
             </span>
           </div>
 

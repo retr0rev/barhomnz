@@ -366,8 +366,8 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                         </div>
                         <p className="text-xs text-slate-500">
                           <span className="tabular-nums">{sale.businessDate}</span>
-                          {time ? <span className="tabular-nums"> · {time}</span> : null}
-                          {' · '}
+                          {time ? <span className="tabular-nums">, {time}</span> : null}
+                          {', '}
                           <span className="tabular-nums">{itemCount}</span>{' '}
                           {t.history.items}
                         </p>
@@ -395,7 +395,7 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                       </Button>
                       {!refunded ? (
                         <Button
-                          variant="danger"
+                          variant="dangerGhost"
                           className="min-h-9 px-2.5 py-2 text-xs"
                           onClick={() => openRefund(sale)}
                         >

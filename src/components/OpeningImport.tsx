@@ -165,7 +165,7 @@ export function OpeningImport({
               { label: t.opening.statLines, value: result.lines },
             ].map((stat) => (
               <div key={stat.label} className="rounded-lg border border-border bg-canvas/50 px-3 py-2">
-                <dt className="text-[11px] uppercase tracking-wide text-slate-500">{stat.label}</dt>
+                <dt className="text-[11px] text-slate-500">{stat.label}</dt>
                 <dd className="text-lg font-semibold tabular-nums text-ink">{stat.value}</dd>
               </div>
             ))}
@@ -254,7 +254,7 @@ export function OpeningImport({
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[46rem] text-sm">
-              <thead className="bg-canvas/60 text-[11px] uppercase tracking-wide text-slate-500">
+              <thead className="bg-canvas/60 text-[11px] text-slate-500">
                 <tr>
                   <th scope="col" className="px-2 py-2 text-start font-medium">#</th>
                   <th scope="col" className="px-2 py-2 text-start font-medium">{t.purchases.supplier}</th>

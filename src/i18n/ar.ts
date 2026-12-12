@@ -305,6 +305,7 @@ export const ar: Messages = {
     empty: 'لا توجد منتجات بعد.',
     emptyHint: 'أضف أول منتج لبدء تتبع المخزون.',
     noResults: 'لا توجد منتجات تطابق هذه التصفية.',
+    clearFilters: 'مسح عوامل التصفية.',
     errLoad: 'تعذّر تحميل المخزون.',
     errSave: 'تعذّر حفظ المنتج.',
     errArchive: 'تعذّر أرشفة المنتج.',

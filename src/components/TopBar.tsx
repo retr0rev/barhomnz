@@ -1,7 +1,9 @@
 /**
  * Top bar: product search (owned by App, consumed by the POS view), the
- * disabled barcode-v2 placeholder, the ShiftBar open/close widget (Task 9),
- * the language toggle and the owner avatar placeholder.
+ * ShiftBar open/close widget, the language toggle and the owner controls.
+ *
+ * There is deliberately no barcode button until a scanner is wired: a
+ * permanently disabled control is noise, so the slot comes back with v2.
  */
 import { useI18n } from '../i18n'
 import { ShiftBar } from './ShiftBar'
@@ -50,17 +52,6 @@ export function TopBar({
 
       <div className="ms-auto flex items-center gap-2">
         <ShiftBar onShiftChange={onShiftChange} />
-
-        <Button
-          variant="secondary"
-          disabled
-          aria-disabled="true"
-          title={t.topbar.barcodeSoon}
-          className="hidden sm:inline-flex"
-        >
-          <Icon name="barcode" className="h-4 w-4" />
-          <span className="hidden md:inline">{t.topbar.barcode}</span>
-        </Button>
 
         <Button
           variant="ghost"

@@ -309,6 +309,7 @@ export const en = {
     empty: 'No products yet.',
     emptyHint: 'Add your first product to start tracking stock.',
     noResults: 'No products match these filters.',
+    clearFilters: 'Clear filters',
     errLoad: 'Could not load inventory.',
     errSave: 'Could not save the product.',
     errArchive: 'Could not archive the product.',

@@ -503,7 +503,7 @@ export default function ReportsPage() {
         <div className="grid grid-cols-2 gap-3 border-b border-border p-4 md:grid-cols-5">
           {cards.map((card) => (
             <div key={card.label}>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <p className="text-xs font-medium text-slate-500">
                 {card.label}
               </p>
               <p className="mt-1 text-lg font-semibold tabular-nums text-ink">{card.value}</p>
@@ -516,30 +516,30 @@ export default function ReportsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[840px] text-start text-sm">
-              <thead className="border-b border-border bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
                 <tr>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {s.method}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {s.currency}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.gross}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.discount}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.refunds}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.net}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.netUsd}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.count}
                   </th>
                 </tr>
@@ -597,7 +597,7 @@ export default function ReportsPage() {
         <div className="grid grid-cols-2 gap-3 border-b border-border p-4 lg:grid-cols-4">
           {cards.map((card) => (
             <div key={card.label}>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <p className="text-xs font-medium text-slate-500">
                 {card.label}
               </p>
               <p className="mt-1 text-lg font-semibold tabular-nums text-ink">{card.value}</p>
@@ -610,18 +610,18 @@ export default function ReportsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-start text-sm">
-              <thead className="border-b border-border bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
                 <tr>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {s.day}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.netRevenue}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.cost}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.profit}
                   </th>
                 </tr>
@@ -654,21 +654,21 @@ export default function ReportsPage() {
     return (
       <div className="overflow-x-auto">
         <table className="w-full min-w-[720px] text-start text-sm">
-          <thead className="border-b border-border bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
             <tr>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.product}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.sku}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.qtySold}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.netUsd}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.profit}
               </th>
             </tr>
@@ -700,30 +700,30 @@ export default function ReportsPage() {
     return (
       <div className="overflow-x-auto">
         <table className="w-full min-w-[920px] text-start text-sm">
-          <thead className="border-b border-border bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
             <tr>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.sku}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.product}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.bin}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.onHand}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.cost}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.price}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.stockValue}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.status}
               </th>
             </tr>
@@ -766,27 +766,27 @@ export default function ReportsPage() {
     return (
       <div className="overflow-x-auto">
         <table className="w-full min-w-[980px] text-start text-sm">
-          <thead className="border-b border-border bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
             <tr>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.sku}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.product}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.bin}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.onHand}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.reorderPoint}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.qtyToReorder}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.status}
               </th>
             </tr>
@@ -838,7 +838,7 @@ export default function ReportsPage() {
         <div className="grid grid-cols-2 gap-3 border-b border-border p-4 md:grid-cols-5">
           {summary.map((item) => (
             <div key={item.label}>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <p className="text-xs font-medium text-slate-500">
                 {item.label}
               </p>
               <p className="mt-1 text-sm font-semibold tabular-nums text-ink">{item.value}</p>
@@ -848,30 +848,30 @@ export default function ReportsPage() {
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1040px] text-start text-sm">
-            <thead className="border-b border-border bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
               <tr>
-                <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                <th scope="col" className="px-4 py-2.5 text-start font-medium">
                   {s.currency}
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                <th scope="col" className="px-4 py-2.5 text-end font-medium">
                   {s.openingFloat}
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                <th scope="col" className="px-4 py-2.5 text-end font-medium">
                   {s.expected} · {t.shift.cashLabel}
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                <th scope="col" className="px-4 py-2.5 text-end font-medium">
                   {s.counted} · {t.shift.cashLabel}
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                <th scope="col" className="px-4 py-2.5 text-end font-medium">
                   {s.variance} · {t.shift.cashLabel}
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                <th scope="col" className="px-4 py-2.5 text-end font-medium">
                   {s.expected} · {t.shift.shamcashLabel}
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                <th scope="col" className="px-4 py-2.5 text-end font-medium">
                   {s.counted} · {t.shift.shamcashLabel}
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                <th scope="col" className="px-4 py-2.5 text-end font-medium">
                   {s.variance} · {t.shift.shamcashLabel}
                 </th>
               </tr>
@@ -915,27 +915,27 @@ export default function ReportsPage() {
     return (
       <div className="overflow-x-auto">
         <table className="w-full min-w-[900px] text-start text-sm">
-          <thead className="border-b border-border bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
             <tr>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.receivedAt}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.supplier}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.invoiceRef}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.lines}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.qty}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.totalCost}
               </th>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+              <th scope="col" className="px-4 py-2.5 text-start font-medium">
                 {s.actor}
               </th>
             </tr>

@@ -3,6 +3,20 @@
 @tailwind utilities;
 
 /*
+ * Arabic face. Inter has no Arabic glyphs, so Arabic text was silently
+ * rendered by whatever the OS fell back to — inconsistent weight and
+ * spacing next to the Latin UI. The same Noto Sans Arabic file already
+ * embedded in receipt PDFs is served here for the interface.
+ */
+@font-face {
+  font-family: 'Noto Sans Arabic';
+  src: url('/fonts/NotoSansArabic-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
  * Unlayered overrides (must stay unlayered: utilities live in a cascade
  * layer, so a layered rule would lose to `.tracking-wide` regardless of
  * specificity).
@@ -12,6 +26,11 @@
  */
 [dir='rtl'] .tracking-wide {
   letter-spacing: normal;
+}
+
+/* Arabic UI: the Arabic family first, Inter only for Latin runs. */
+[dir='rtl'] body {
+  font-family: 'Noto Sans Arabic', 'Inter', system-ui, sans-serif;
 }
 
 ::selection {

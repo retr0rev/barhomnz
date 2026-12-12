@@ -498,18 +498,27 @@ export function Inventory({ onKpisChange }: InventoryProps) {
         </div>
       ) : null}
 
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        {kpiCards.map((card) => (
-          <div key={card.label} className="rounded-xl border border-border bg-card p-4 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              {card.label}
-            </p>
-            <p className="mt-1 text-xl font-semibold tabular-nums text-ink">{card.value}</p>
-            {card.secondary ? (
-              <p className="mt-0.5 text-xs tabular-nums text-rose-600">{card.secondary}</p>
-            ) : null}
-          </div>
-        ))}
+      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        <dl className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
+          {kpiCards.map((card, index) => (
+            <div
+              key={card.label}
+              className={`p-4 ${index > 0 ? 'border-s border-border' : ''}`}
+            >
+              <dt className="text-xs font-medium text-slate-500">{card.label}</dt>
+              <dd className="mt-1 text-2xl font-semibold tabular-nums text-ink">{card.value}</dd>
+              {card.secondary ? (
+                <dd
+                  className={`mt-0.5 text-xs tabular-nums ${
+                    outCount > 0 ? 'text-rose-600' : 'text-slate-400'
+                  }`}
+                >
+                  {card.secondary}
+                </dd>
+              ) : null}
+            </div>
+          ))}
+        </dl>
       </section>
 
       <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
@@ -575,37 +584,49 @@ export function Inventory({ onKpisChange }: InventoryProps) {
         ) : visibleProducts.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="text-sm font-medium text-slate-600">{t.inventory.noResults}</p>
+            <Button
+              variant="secondary"
+              className="mt-3"
+              onClick={() => {
+                setSearch('')
+                setCategoryFilter('')
+                setStatusFilter('all')
+                setBinFilter('')
+              }}
+            >
+              {t.inventory.clearFilters}
+            </Button>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] text-start text-sm">
-              <thead className="border-b border-border bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <table className="w-full min-w-[800px] text-start text-sm">
+              <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
                 <tr>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnSku}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnProduct}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnCategory}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnBin}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnQty}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnCost}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnPrice}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnStatus}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {t.inventory.actions}
                   </th>
                 </tr>
@@ -649,7 +670,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                             {t.inventory.adjust}
                           </Button>
                           <Button
-                            variant="secondary"
+                            variant="ghost"
                             className="min-h-9 px-2.5 py-2 text-xs"
                             onClick={() => openEdit(product)}
                           >
@@ -664,7 +685,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                             {t.inventory.archive}
                           </Button>
                           <Button
-                            variant="danger"
+                            variant="dangerGhost"
                             className="min-h-9 px-2.5 py-2 text-xs"
                             disabled={busyId === product.id}
                             title={t.inventory.deleteConfirm}
@@ -799,7 +820,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                   {category.active ? t.inventory.archive : t.inventory.restore}
                 </Button>
                 <Button
-                  variant="danger"
+                  variant="dangerGhost"
                   className="min-h-9 px-2.5 py-2 text-xs"
                   disabled={categoryBusyId === category.id}
                   title={t.inventory.deleteConfirm}

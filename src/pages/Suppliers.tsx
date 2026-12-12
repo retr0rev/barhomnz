@@ -170,27 +170,33 @@ export function Suppliers() {
               {showArchived ? t.suppliers.noResults : t.suppliers.empty}
             </p>
             {showArchived ? null : (
-              <p className="mt-1 text-xs text-slate-500">{t.suppliers.emptyHint}</p>
+              <>
+                <p className="mt-1 text-xs text-slate-500">{t.suppliers.emptyHint}</p>
+                <Button className="mt-4" onClick={openCreate}>
+                  <Icon name="plus" className="h-4 w-4" />
+                  {t.suppliers.add}
+                </Button>
+              </>
             )}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-start text-sm">
-              <thead className="border-b border-border bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
                 <tr>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.suppliers.name}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.suppliers.phone}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.suppliers.notes}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.suppliers.status}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {t.suppliers.actions}
                   </th>
                 </tr>

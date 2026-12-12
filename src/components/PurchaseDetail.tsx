@@ -38,7 +38,7 @@ function formatTimestamp(value: string, lang: Lang): string {
 function MetaTile({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="rounded-lg border border-border bg-canvas/50 px-3 py-2">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="text-[11px] font-medium text-slate-500">{label}</p>
       <p className={`mt-0.5 truncate text-sm text-ink ${mono ? 'font-mono' : ''}`} title={value}>
         {value}
       </p>
@@ -85,7 +85,7 @@ export function PurchaseDetail({ purchase, onBack }: { purchase: PurchaseDto; on
             </div>
           </div>
           <div className="text-end">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            <p className="text-xs font-medium text-slate-500">
               {t.purchases.total}
             </p>
             <p className="text-2xl font-semibold tabular-nums text-ink">
@@ -106,7 +106,7 @@ export function PurchaseDetail({ purchase, onBack }: { purchase: PurchaseDto; on
 
         <div className="border-t border-border">
           <table className="w-full text-sm">
-            <thead className="bg-canvas/60 text-[11px] uppercase tracking-wide text-slate-500">
+            <thead className="bg-canvas/60 text-[11px] text-slate-500">
               <tr>
                 <th scope="col" className="px-4 py-2 text-start font-medium">
                   {t.purchases.product}
@@ -159,7 +159,7 @@ export function PurchaseDetail({ purchase, onBack }: { purchase: PurchaseDto; on
 
         {purchase.note ? (
           <div className="border-t border-border p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+            <p className="text-[11px] font-medium text-slate-500">
               {t.purchases.note}
             </p>
             <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
