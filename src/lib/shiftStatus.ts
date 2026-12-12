@@ -9,6 +9,7 @@
  * `null` means "not known yet" (first paint, or the API is unreachable);
  * only an explicit `true` blocks a window close.
  */
+import { useEffect, useState } from 'react'
 import { fetchCurrentShift } from './api'
 
 /**
@@ -45,6 +46,13 @@ export function subscribeShiftOpen(listener: ShiftListener): () => void {
   return () => {
     listeners.delete(listener)
   }
+}
+
+/** Subscribe a component to the shared shift state. */
+export function useShiftOpen(): boolean | null {
+  const [value, setValue] = useState<boolean | null>(() => getShiftOpen())
+  useEffect(() => subscribeShiftOpen(setValue), [])
+  return value
 }
 
 /**

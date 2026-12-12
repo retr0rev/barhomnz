@@ -1,7 +1,7 @@
 {
   "name": "barhomnz",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -20,6 +20,8 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "arabic-reshaper": "^1.1.0",
     "bidi-js": "^1.1.0",
     "jspdf": "^2.5.2",

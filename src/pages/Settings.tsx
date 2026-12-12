@@ -11,6 +11,7 @@ import { Button } from '../components/ui'
 import { ChangePasswordCard } from '../components/ChangePasswordCard'
 import { isPositiveDecimalString } from '../components/ShiftBar'
 import { APP_VERSION } from '../lib/version'
+import { checkForUpdates, installUpdate, isDesktopShell, useUpdateState } from '../lib/updates'
 import {
   ApiRequestError,
   fetchRates,
@@ -83,6 +84,24 @@ const EMPTY_RATE_FORMS: Record<RateCurrency, RateFormState> = {
 
 export default function SettingsPage() {
   const { t } = useI18n()
+  const update = useUpdateState()
+
+  // One line under the About card's update button, in the cashier's language.
+  const updateMessage = !isDesktopShell()
+    ? t.updates.notDesktop
+    : update.phase === 'current'
+      ? t.updates.upToDate
+      : update.phase === 'available'
+        ? `${t.updates.available} ${update.version ?? ''}`.trim()
+        : update.phase === 'error'
+          ? t.updates.checkFailed
+          : update.phase === 'checking'
+            ? t.updates.checking
+            : update.phase === 'downloading'
+              ? t.updates.downloading
+              : update.phase === 'installing'
+                ? t.updates.installing
+                : t.updates.autoCheck
   // NOTE: do NOT spread t.settings/t.shift into a fresh object here and
   // list it as a useCallback dep — a new identity every render re-fires
   // the mount effects, whose setLoading() re-render loops forever
@@ -414,6 +433,25 @@ export default function SettingsPage() {
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-600">
               {t.about.version} {APP_VERSION}
             </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+            <Button
+              variant="secondary"
+              className="px-3 py-1.5 text-xs"
+              onClick={() => void checkForUpdates()}
+              disabled={update.phase === 'checking' || update.phase === 'downloading' || update.phase === 'installing'}
+            >
+              {update.phase === 'checking' ? t.updates.checking : t.updates.checkNow}
+            </Button>
+            <p role="status" className="text-xs text-slate-500">
+              {updateMessage}
+            </p>
+            {update.phase === 'available' ? (
+              <Button className="px-3 py-1.5 text-xs" onClick={() => void installUpdate()}>
+                {t.updates.install}
+              </Button>
+            ) : null}
           </div>
 
           <div>

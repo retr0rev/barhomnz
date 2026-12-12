@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ExitGuard } from './components/ExitGuard'
+import { UpdateNotice } from './components/UpdateNotice'
 import { I18nProvider } from './i18n'
 import './index.css'
 
@@ -17,6 +18,7 @@ createRoot(container).render(
           even while the sign-in screen is showing. */}
       <App />
       <ExitGuard />
+      <UpdateNotice />
     </I18nProvider>
   </StrictMode>,
 )

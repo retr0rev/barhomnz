@@ -9,6 +9,8 @@
   "permissions": [
     "core:default",
     "core:window:allow-destroy",
+    "updater:default",
+    "process:allow-restart",
     "allow-save-file",
     "allow-app-ping",
     "allow-quit-app"

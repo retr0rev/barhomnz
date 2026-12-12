@@ -210,6 +210,8 @@ fn save_file(name: String, bytes: Vec<u8>) -> Result<Option<String>, String> {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![save_file, app_ping, quit_app])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
