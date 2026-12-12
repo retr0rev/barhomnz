@@ -34,6 +34,7 @@ import type { Lang } from '../i18n/en'
 import { Badge, Button, Icon, IconButton } from '../components/ui'
 import { PurchaseDetail } from '../components/PurchaseDetail'
 import { OpeningImport } from '../components/OpeningImport'
+import { NewProductDialog } from '../components/NewProductDialog'
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -130,6 +131,8 @@ export function Purchases() {
   const [detailId, setDetailId] = useState<number | null>(null)
   // Bulk opening-stock entry (paste from Excel) replaces the page.
   const [openingOpen, setOpeningOpen] = useState(false)
+  // Line key whose "new product" dialog is open (`null` = closed).
+  const [creatingFor, setCreatingFor] = useState<number | null>(null)
 
   const loadData = useCallback(async () => {
     setLoadingData(true)
@@ -224,6 +227,34 @@ export function Purchases() {
     setLines((previous) => previous.filter((line) => line.key !== key))
   }
 
+  /** Pick a catalog product; fill the cost from its last known cost. */
+  function handleProductChange(lineKey: number, productId: string) {
+    const product = products.find((entry) => String(entry.id) === productId)
+    const line = lines.find((entry) => entry.key === lineKey)
+    const patch: Partial<LineDraft> = { productId }
+    const knownCost = product?.costUsdCents ?? 0
+    if (line && line.unitCost.trim() === '' && knownCost > 0) {
+      patch.unitCost = (knownCost / 100).toFixed(2)
+    }
+    updateLine(lineKey, patch)
+  }
+
+  /** A product created inside the receipt is selected on its line at once. */
+  function handleProductCreated(product: ProductSummary) {
+    setProducts((previous) => [...previous, product])
+    if (creatingFor !== null) {
+      const lineKey = creatingFor
+      const line = lines.find((entry) => entry.key === lineKey)
+      const patch: Partial<LineDraft> = { productId: String(product.id) }
+      const knownCost = product.costUsdCents ?? 0
+      if (line && line.unitCost.trim() === '' && knownCost > 0) {
+        patch.unitCost = (knownCost / 100).toFixed(2)
+      }
+      updateLine(lineKey, patch)
+    }
+    setCreatingFor(null)
+  }
+
   function resetForm() {
     setSupplierId('')
     setInvoiceRef('')
@@ -300,6 +331,12 @@ export function Purchases() {
       resetForm()
       setSuccessMessage(t.purchases.posted)
       await loadHistory()
+      // Receiving changes the product's cost — refresh the catalog so the
+      // next line autofills the new cost instead of a stale one.
+      void productsApi
+        .list()
+        .then(setProducts)
+        .catch(() => {})
     } catch (err) {
       if (isAmbiguousSaleError(err)) {
         pendingRequestRef.current = payload
@@ -390,12 +427,12 @@ export function Purchases() {
           </div>
 
           {noProducts ? (
-            <div className="rounded-lg border border-dashed border-border px-6 py-12 text-center">
-              <p className="text-sm font-medium text-slate-600">{t.purchases.noProducts}</p>
-              <p className="mt-1 text-xs text-slate-500">{t.purchases.noProductsHint}</p>
-            </div>
-          ) : (
-            <form
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              {t.purchases.noProducts} {t.purchases.noProductsHint}
+            </p>
+          ) : null}
+
+          <form
               onSubmit={(event) => void handleSubmit(event)}
               onKeyDown={(event) => {
                 // Ctrl/Cmd+Enter posts the receipt without reaching for the
@@ -482,22 +519,33 @@ export function Purchases() {
                           <label htmlFor={`purchase-product-${line.key}`} className="sr-only">
                             {t.purchases.product}
                           </label>
-                          <select
-                            id={`purchase-product-${line.key}`}
-                            value={line.productId}
-                            disabled={locked}
-                            onChange={(event) =>
-                              updateLine(line.key, { productId: event.target.value })
-                            }
-                            className={INPUT_CLASS}
-                          >
-                            <option value="">{t.purchases.productPlaceholder}</option>
-                            {products.map((product) => (
-                              <option key={product.id} value={product.id}>
-                                {displayName(product, lang, product.sku)} · {product.sku}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              id={`purchase-product-${line.key}`}
+                              value={line.productId}
+                              disabled={locked}
+                              onChange={(event) => handleProductChange(line.key, event.target.value)}
+                              className={`${INPUT_CLASS} min-w-0 flex-1`}
+                            >
+                              <option value="">{t.purchases.productPlaceholder}</option>
+                              {products.map((product) => (
+                                <option key={product.id} value={product.id}>
+                                  {displayName(product, lang, product.sku)} · {product.sku}
+                                </option>
+                              ))}
+                            </select>
+                            {/* Receiving something the shop never carried:
+                                create it right here instead of leaving for
+                                Inventory and losing the receipt. */}
+                            <IconButton
+                              aria-label={t.purchases.newProduct}
+                              title={t.purchases.newProduct}
+                              onClick={() => setCreatingFor(line.key)}
+                              disabled={locked}
+                            >
+                              <Icon name="plus" className="h-4 w-4" />
+                            </IconButton>
+                          </div>
                         </div>
 
                         <div>
@@ -624,7 +672,6 @@ export function Purchases() {
                 </div>
               </div>
             </form>
-          )}
         </section>
 
         <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
@@ -690,6 +737,16 @@ export function Purchases() {
           )}
         </section>
       </div>
+
+      {creatingFor !== null ? (
+        <NewProductDialog
+          initialCostUsdCents={
+            parsedLines.find((entry) => entry.line.key === creatingFor)?.cost ?? null
+          }
+          onCancel={() => setCreatingFor(null)}
+          onCreated={handleProductCreated}
+        />
+      ) : null}
     </div>
   )
 }
