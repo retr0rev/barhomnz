@@ -16,7 +16,8 @@
     "seed": "node server/seed.mjs",
     "verify:auth": "node server/build.mjs && node server/dist/verify-auth.mjs",
     "app": "tauri dev",
-    "app:build": "tauri build"
+    "app:build": "tauri build",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
