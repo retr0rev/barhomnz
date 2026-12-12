@@ -77,6 +77,26 @@ describe('checkMutationOrigin', () => {
       error: { code: 'CSRF_CONTENT_TYPE' },
     });
   });
+
+  it('allows a body-less same-origin POST (e.g. POST /api/backup)', () => {
+    const request = new Request(`${ORIGIN}/api/backup`, {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+    });
+    expect(checkMutationOrigin(request)).toBeNull();
+  });
+
+  it('still rejects a body-less cross-origin POST', async () => {
+    const request = new Request(`${ORIGIN}/api/backup`, {
+      method: 'POST',
+      headers: { origin: 'https://evil.example.com' },
+    });
+    const response = checkMutationOrigin(request);
+    expect(response?.status).toBe(403);
+    await expect(response?.json()).resolves.toMatchObject({
+      error: { code: 'CSRF_ORIGIN' },
+    });
+  });
 });
 
 describe('middleware auth-before-origin ordering', () => {

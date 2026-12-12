@@ -22,6 +22,7 @@ import * as reports from '../functions/api/reports.ts';
 import * as suppliers from '../functions/api/suppliers.ts';
 import * as openingImport from '../functions/api/import/opening.ts';
 import * as auth from '../functions/api/auth.ts';
+import * as backup from '../functions/api/backup.ts';
 
 /**
  * `pattern` uses `:name` segments; `:rest` at the end matches any
@@ -64,6 +65,13 @@ export const ROUTES = [
 
   // Bulk opening stock (paste from a spreadsheet)
   { method: 'POST', pattern: '/api/import/opening', handler: openingImport.onRequestPost },
+
+  // Local database backups (desktop app only)
+  { method: 'GET', pattern: '/api/backup', handler: backup.onRequestGet },
+  { method: 'POST', pattern: '/api/backup', handler: backup.onRequestPostCreate },
+  { method: 'GET', pattern: '/api/backup/download', handler: backup.onRequestGetDownload },
+  { method: 'POST', pattern: '/api/backup/restore', handler: backup.onRequestPostRestore },
+  { method: 'POST', pattern: '/api/backup/delete', handler: backup.onRequestPostDelete },
 
   // Sales + refunds
   { method: 'GET', pattern: '/api/sales', handler: sales.onRequestGet },

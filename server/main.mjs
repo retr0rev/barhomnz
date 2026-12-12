@@ -12,12 +12,20 @@
  */
 import { createServer } from 'node:http';
 import { readFile, stat, mkdir, readdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join, extname, dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 import { openDatabase } from './d1.mjs';
+import {
+  backupDir,
+  createBackup,
+  listBackups,
+  readBackupFile,
+  removeBackup,
+  restoreBackup,
+} from './backup.mjs';
 import { resolveRoute } from './routes.mjs';
 import { onRequest as authMiddleware } from '../functions/api/_middleware.ts';
 import { hashPassword } from '../functions/api/_lib/password.ts';
@@ -251,6 +259,44 @@ export async function startServer(options = {}) {
   }
 
   const env = { DB: db, ENVIRONMENT: 'local' };
+
+  /*
+   * Backup surface for `functions/api/backup.ts`. The handlers live in the
+   * shared `functions/api` tree (no Node imports there), so all filesystem
+   * work stays in this process and is injected here.
+   */
+  env.BACKUP = {
+    dataDir,
+    dbPath,
+    dir: backupDir(dataDir),
+    dbSizeBytes: () => {
+      try {
+        return statSync(dbPath).size;
+      } catch {
+        return 0;
+      }
+    },
+    list: () => listBackups(dataDir),
+    create: () => createBackup(env.DB, dataDir),
+    read: (name) => readBackupFile(dataDir, name),
+    remove: (name) => removeBackup(dataDir, name),
+    restore: async (name) => {
+      const result = restoreBackup({
+        db: env.DB,
+        dataDir,
+        dbPath,
+        name,
+        reopen: openDatabase,
+      });
+      // Publish the new handle before any await, then bring its schema up
+      // to date in case the backup predates a migration.
+      env.DB = result.db;
+      await applyMigrations(env.DB, log);
+      await ensureOwner(env.DB, log);
+      log(`[db] restored ${name} (safety copy ${result.safetyFile})`);
+      return { restoredFrom: result.restoredFrom, safetyFile: result.safetyFile };
+    },
+  };
 
   const server = createServer(async (req, nodeRes) => {
     try {

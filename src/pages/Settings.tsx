@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useI18n } from '../i18n'
 import { Button } from '../components/ui'
 import { ChangePasswordCard } from '../components/ChangePasswordCard'
+import { BackupCard } from '../components/BackupCard'
 import { isPositiveDecimalString } from '../components/ShiftBar'
 import { APP_VERSION } from '../lib/version'
 import { checkForUpdates, installUpdate, isDesktopShell, useUpdateState } from '../lib/updates'
@@ -423,6 +424,8 @@ export default function SettingsPage() {
             </form>
           )}
         </section>
+
+        <BackupCard />
 
         <ChangePasswordCard />
 

@@ -1027,3 +1027,59 @@ export const reportsApi = {
     return `${API_BASE}/reports/export.csv?${reportQuery(type, params)}`
   },
 }
+
+/* ------------------------------------------------------------------ */
+/* Local backups (desktop app; see server/backup.mjs)                 */
+/* ------------------------------------------------------------------ */
+
+export interface BackupFileDto {
+  file: string
+  sizeBytes: number
+  createdAt: string
+}
+
+export interface BackupStatusDto {
+  dir: string
+  dbPath: string
+  dbSizeBytes: number
+  backups: BackupFileDto[]
+}
+
+export interface BackupRestoreDto {
+  restoredFrom: string
+  safetyFile: string
+  reloadRequired: boolean
+}
+
+export const backupApi = {
+  /** `GET /api/backup` — folder, live database size and existing snapshots. */
+  status(): Promise<BackupStatusDto> {
+    return requestJson<BackupStatusDto>('/backup')
+  },
+
+  /** `POST /api/backup` — take a snapshot now. */
+  create(): Promise<BackupFileDto> {
+    return requestJson<BackupFileDto>('/backup', { method: 'POST' })
+  },
+
+  /** `POST /api/backup/restore` — swap the live database (signs everyone out). */
+  restore(file: string): Promise<BackupRestoreDto> {
+    return requestJson<BackupRestoreDto>('/backup/restore', {
+      method: 'POST',
+      body: JSON.stringify({ file }),
+    })
+  },
+
+  /** `POST /api/backup/delete` — remove one snapshot file. */
+  remove(file: string): Promise<{ file: string; removed: boolean }> {
+    return requestJson<{ file: string; removed: boolean }>('/backup/delete', {
+      method: 'POST',
+      body: JSON.stringify({ file }),
+    })
+  },
+
+  /** Same-origin URL for saving a copy outside the app data folder. */
+  downloadUrl(file: string): string {
+    return `${API_BASE}/backup/download?file=${encodeURIComponent(file)}`
+  },
+}

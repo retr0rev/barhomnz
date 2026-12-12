@@ -21,8 +21,11 @@
  *    otherwise `403 { code: 'CSRF_ORIGIN' }`.
  * 2. `Sec-Fetch-Site`, when present, must be `same-origin` or `none` →
  *    otherwise `403 { code: 'CSRF_ORIGIN' }`.
- * 3. `Content-Type` must include `application/json` →
- *    otherwise `403 { code: 'CSRF_CONTENT_TYPE' }`.
+ * 3. `Content-Type` must include `application/json` when the request
+ *    carries a body → otherwise `403 { code: 'CSRF_CONTENT_TYPE' }`.
+ *    A body-less mutation (e.g. `POST /api/backup`) is allowed: browsers
+ *    cannot produce a cross-origin body-less POST that passes rule 1 with
+ *    an attacker origin, and forms always carry a different content type.
  *
  * Missing `Origin`/`Sec-Fetch-Site` (non-browser clients such as the
  * integration suites) skip rules 1–2; rule 3 still applies.
@@ -96,9 +99,13 @@ export function checkMutationOrigin(request: Request): Response | null {
     return fail('CSRF_ORIGIN', 403, 'Cross-origin mutations are not allowed');
   }
 
-  const contentType = request.headers.get('content-type') ?? '';
-  if (!contentType.toLowerCase().includes('application/json')) {
-    return fail('CSRF_CONTENT_TYPE', 403, 'Mutations must be sent as application/json');
+  const contentLength = request.headers.get('content-length');
+  const hasBody = request.body !== null && contentLength !== '0';
+  if (hasBody) {
+    const contentType = request.headers.get('content-type') ?? '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      return fail('CSRF_CONTENT_TYPE', 403, 'Mutations must be sent as application/json');
+    }
   }
 
   return null;
