@@ -225,6 +225,11 @@ export const ar: Messages = {
     lockedHint:
       'النموذج مقفل حتى تعيد المحاولة أو تتجاهل. راجع سجل المشتريات قبل التجاهل لتجنب ترحيل مزدوج.',
     history: 'أحدث الإيصالات',
+    backToList: 'العودة إلى المشتريات',
+    receiptDetail: 'تفاصيل الإيصال',
+    receiptNo: 'رقم الإيصال',
+    actor: 'المستلم',
+    linesLabel: 'البنود',
     historyEmpty: 'لم تُسجَّل أي مشتريات بعد.',
     date: 'التاريخ',
     items: 'العناصر',

@@ -229,6 +229,11 @@ export const en = {
     lockedHint:
       'The form is locked until you retry or discard. Check the purchase history before discarding to avoid posting twice.',
     history: 'Recent receipts',
+    backToList: 'Back to purchases',
+    receiptDetail: 'Receipt details',
+    receiptNo: 'Receipt no.',
+    actor: 'Received by',
+    linesLabel: 'Lines',
     historyEmpty: 'No purchases recorded yet.',
     date: 'Date',
     items: 'Items',

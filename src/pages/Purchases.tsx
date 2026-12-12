@@ -32,6 +32,7 @@ import { formatUsdCents } from '../lib/format'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
 import { Badge, Button, Icon, IconButton } from '../components/ui'
+import { PurchaseDetail } from '../components/PurchaseDetail'
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -124,6 +125,8 @@ export function Purchases() {
   const [history, setHistory] = useState<PurchaseDto[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
   const [historyError, setHistoryError] = useState<string | null>(null)
+  // Receipt opened from the list; `null` shows the form + list again.
+  const [detailId, setDetailId] = useState<number | null>(null)
 
   const loadData = useCallback(async () => {
     setLoadingData(true)
@@ -333,6 +336,15 @@ export function Purchases() {
 
   const noProducts = !loadingData && products.length === 0
   const noSuppliers = !loadingData && suppliers.length === 0
+
+  const selectedPurchase =
+    detailId === null ? null : history.find((purchase) => purchase.id === detailId) ?? null
+
+  // A receipt replaces the whole page: the list is the index, this is the
+  // document — so the back button reads as navigation, not as closing a popup.
+  if (selectedPurchase) {
+    return <PurchaseDetail purchase={selectedPurchase} onBack={() => setDetailId(null)} />
+  }
 
   return (
     <div className="space-y-4 p-4 lg:p-6">
@@ -622,32 +634,41 @@ export function Purchases() {
           ) : (
             <ul className="divide-y divide-border">
               {history.map((purchase) => (
-                <li key={purchase.id} className="space-y-1 py-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="min-w-0 truncate text-sm font-medium text-ink">
-                      {purchase.supplierName}
-                    </p>
-                    <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
-                      {formatUsdCents(purchase.totalCostUsdCents, lang)}
+                <li key={purchase.id}>
+                  <button
+                    type="button"
+                    onClick={() => setDetailId(purchase.id)}
+                    aria-label={`${t.purchases.receiptDetail} — ${purchase.supplierName}`}
+                    className="group flex w-full items-center gap-3 rounded-lg px-2 py-3 text-start transition-colors hover:bg-canvas/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary ring-1 ring-inset ring-primary/15">
+                      <Icon name="purchases" className="h-4 w-4" />
                     </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                    <span className="tabular-nums">
-                      {formatTimestamp(purchase.receivedAt, lang)}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="min-w-0 truncate text-sm font-medium text-ink">
+                          {purchase.supplierName}
+                        </span>
+                        <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
+                          {formatUsdCents(purchase.totalCostUsdCents, lang)}
+                        </span>
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                        <span className="tabular-nums">
+                          {formatTimestamp(purchase.receivedAt, lang)}
+                        </span>
+                        {purchase.invoiceRef ? (
+                          <Badge tone="neutral">
+                            {t.purchases.invoice} {purchase.invoiceRef}
+                          </Badge>
+                        ) : null}
+                      </span>
                     </span>
-                    {purchase.invoiceRef ? (
-                      <Badge tone="neutral">
-                        {t.purchases.invoice} {purchase.invoiceRef}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <p className="text-xs leading-relaxed text-slate-600">
-                    {purchase.lines
-                      .map(
-                        (line) => `${displayName(line, lang, line.sku)} × ${line.qty}`,
-                      )
-                      .join(' · ')}
-                  </p>
+                    <Icon
+                      name={lang === 'ar' ? 'chevron-left' : 'chevron-right'}
+                      className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-slate-500"
+                    />
+                  </button>
                 </li>
               ))}
             </ul>
