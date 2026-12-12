@@ -25,7 +25,7 @@ import {
   type ShiftDto,
 } from '../../shared/types'
 import { useI18n } from '../i18n'
-import { formatMoneyMinor } from '../lib/format'
+import { formatBusinessDate, formatMoneyMinor } from '../lib/format'
 import { CLOSE_SHIFT_EVENT, setShiftOpen } from '../lib/shiftStatus'
 import { Button, Icon, IconButton } from './ui'
 import {
@@ -514,7 +514,9 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
             <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
             {t.topbar.shiftOpen}
-            <span className="font-normal opacity-75">({shift.businessDate})</span>
+            <span className="font-normal opacity-75">
+              ({formatBusinessDate(shift.businessDate, lang)})
+            </span>
           </span>
           <Button
             variant="secondary"

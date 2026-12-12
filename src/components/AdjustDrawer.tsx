@@ -148,7 +148,7 @@ export function AdjustDrawer({ product, onClose, onAdjusted }: AdjustDrawerProps
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-ink">{t.adjust.title}</h2>
             <p className="mt-0.5 truncate text-sm text-slate-500">
-              {name} · <span className="tabular-nums">{product.sku}</span>
+              {name} (<span className="tabular-nums">{product.sku}</span>)
             </p>
           </div>
           <IconButton aria-label={t.adjust.cancel} onClick={close} disabled={submitting}>

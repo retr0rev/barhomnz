@@ -144,7 +144,7 @@ export function PurchaseDetail({ purchase, onBack }: { purchase: PurchaseDto; on
             <tfoot>
               <tr className="border-t border-border bg-canvas/60">
                 <td className="px-4 py-3 text-xs text-slate-500" colSpan={2}>
-                  {t.purchases.linesLabel}: {purchase.lines.length} · {t.purchases.qty}: {totalQty}
+                  {t.purchases.linesLabel}: {purchase.lines.length} ({t.purchases.qty}: {totalQty})
                 </td>
                 <td className="px-3 py-3 text-end text-sm font-semibold text-ink">
                   {t.purchases.total}

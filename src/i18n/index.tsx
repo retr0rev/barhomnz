@@ -36,12 +36,12 @@ export interface I18nContextValue {
 const I18nContext = createContext<I18nContextValue | null>(null)
 
 function readStoredLang(): Lang {
-  if (typeof window === 'undefined') return 'en'
+  if (typeof window === 'undefined') return 'ar'
   try {
-    return window.localStorage.getItem(LANG_STORAGE_KEY) === 'ar' ? 'ar' : 'en'
+    return window.localStorage.getItem(LANG_STORAGE_KEY) === 'en' ? 'en' : 'ar'
   } catch {
-    // Storage can be unavailable (private mode); fall back to the default.
-    return 'en'
+    // Storage can be unavailable (private mode); Arabic is the shop default.
+    return 'ar'
   }
 }
 

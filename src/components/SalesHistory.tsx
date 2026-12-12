@@ -22,7 +22,7 @@ import {
   salesApi,
   type RefundDto,
 } from '../lib/api'
-import { formatMoneyMinor } from '../lib/format'
+import { formatBusinessDate, formatItemCount, formatMoneyMinor } from '../lib/format'
 import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt, type ReceiptPrintOptions } from '../lib/receipt'
 import {
@@ -365,11 +365,12 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                           ) : null}
                         </div>
                         <p className="text-xs text-slate-500">
-                          <span className="tabular-nums">{sale.businessDate}</span>
-                          {time ? <span className="tabular-nums">, {time}</span> : null}
-                          {', '}
-                          <span className="tabular-nums">{itemCount}</span>{' '}
-                          {t.history.items}
+                          <span className="tabular-nums">
+                            {formatBusinessDate(sale.businessDate, lang)}
+                          </span>
+                          {time ? <span className="tabular-nums">، {time}</span> : null}
+                          {'، '}
+                          {formatItemCount(itemCount, lang)}
                         </p>
                       </div>
                       <span className="text-sm font-semibold tabular-nums text-ink">

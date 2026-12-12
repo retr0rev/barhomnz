@@ -260,6 +260,46 @@ export async function generateReceiptPdf(
   doc.setProperties({ title: `Receipt ${dto.receiptNo}` });
 
   let y = MARGIN_MM + 4;
+  const lang: 'en' | 'ar' = opts.lang === 'en' ? 'en' : 'ar';
+  /*
+   * Printed labels follow the UI language. Mixing "المجموع  Subtotal" in a
+   * single RTL run lets bidi put the Latin word first, which reads as
+   * neither language; the shop name and the thank-you stay bilingual.
+   */
+  const L =
+    lang === 'ar'
+      ? {
+          receipt: 'إيصال رقم',
+          refund: 'استرداد',
+          original: 'الإيصال الأصلي',
+          items: 'الأصناف',
+          subtotal: 'المجموع الفرعي',
+          discount: 'الخصم',
+          usdSubtotal: 'المجموع الفرعي بالدولار',
+          rate: 'سعر الصرف',
+          total: 'الإجمالي',
+          cash: 'نقداً',
+          shamcash: 'شام كاش',
+          shamNo: 'رقم إيصال شام كاش',
+          tendered: 'المبلغ المدفوع',
+          change: 'الباقي',
+        }
+      : {
+          receipt: 'Receipt',
+          refund: 'REFUND',
+          original: 'Original receipt',
+          items: 'ITEMS',
+          subtotal: 'Subtotal',
+          discount: 'Discount',
+          usdSubtotal: 'Subtotal (USD)',
+          rate: 'Rate',
+          total: 'TOTAL',
+          cash: 'CASH',
+          shamcash: 'ShamCash',
+          shamNo: 'ShamCash receipt no.',
+          tendered: 'Tendered',
+          change: 'Change',
+        };
   const xFor = (align: TextAlign): number =>
     align === 'left' ? MARGIN_MM : align === 'right' ? PAGE_WIDTH_MM - MARGIN_MM : PAGE_WIDTH_MM / 2;
 
@@ -539,7 +579,7 @@ export async function generateReceiptPdf(
     return height;
   };
 
-  /** Left label / right amount pair at an explicit baseline. */
+  /** Label / amount pair at an explicit baseline, mirrored in Arabic. */
   const drawRowAt = (
     label: string,
     value: string,
@@ -549,13 +589,21 @@ export async function generateReceiptPdf(
     size = 8.4,
     bold = false,
   ): void => {
+    const labelX = lang === 'ar' ? PAGE_WIDTH_MM - MARGIN_MM - 3.5 : MARGIN_MM + 3.5;
+    const valueX = lang === 'ar' ? MARGIN_MM + 3.5 : PAGE_WIDTH_MM - MARGIN_MM - 3.5;
+    const labelAlign: TextAlign = lang === 'ar' ? 'right' : 'left';
+    const valueAlign: TextAlign = lang === 'ar' ? 'left' : 'right';
     const labelShaped = setFontFor(label, size, bold);
     doc.setTextColor(labelColor[0], labelColor[1], labelColor[2]);
-    doc.text(labelShaped, MARGIN_MM + 3.5, atY, { align: 'left', isInputVisual: true, isOutputVisual: true });
+    doc.text(labelShaped, labelX, atY, {
+      align: labelAlign,
+      isInputVisual: true,
+      isOutputVisual: true,
+    });
     const valueShaped = setFontFor(value, size, true);
     doc.setTextColor(valueColor[0], valueColor[1], valueColor[2]);
-    doc.text(valueShaped, PAGE_WIDTH_MM - MARGIN_MM - 3.5, atY, {
-      align: 'right',
+    doc.text(valueShaped, valueX, atY, {
+      align: valueAlign,
       isInputVisual: true,
       isOutputVisual: true,
     });
@@ -587,7 +635,7 @@ export async function generateReceiptPdf(
   /* ------------------------------------------------------------------ */
   /* Receipt number + meta                                               */
   /* ------------------------------------------------------------------ */
-  y += drawReceiptPill('إيصال رقم', dto.receiptNo, y) + 2.6;
+  y += drawReceiptPill(L.receipt, dto.receiptNo, y) + 2.6;
 
   const createdAtText = typeof dto.createdAt === 'string' ? dto.createdAt : '';
   // Store-local wall clock frozen at sale time (review M4) wins over the
@@ -600,9 +648,15 @@ export async function generateReceiptPdf(
         ? createdAtText.slice(11, 16)
         : '';
   const businessDateText = typeof dto.businessDate === 'string' ? dto.businessDate : '';
-  const metaDateText = timePart
-    ? `${businessDateText}  ${timePart}`.trim()
+  // `2026-12-13` → `13/12/2026`: day-first, and one LTR run so bidi cannot
+  // reorder the date around the time.
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(businessDateText);
+  const displayDate = dateMatch
+    ? `${dateMatch[3]}/${dateMatch[2]}/${dateMatch[1]}`
     : businessDateText;
+  const metaDateText = timePart
+    ? `${displayDate}  ${timePart}`.trim()
+    : displayDate;
   if (metaDateText.length > 0) {
     withColor(C.muted!, () => {
       drawLine(metaDateText, { size: 7.4, align: 'center', gapAfter: 0.5 });
@@ -616,11 +670,11 @@ export async function generateReceiptPdf(
 
   if (isRefund) {
     y += 1;
-    drawPill('استرداد  REFUND', y, 8, C.tint!, C.gold!, 10);
+    drawPill(L.refund, y, 8, C.tint!, C.gold!, 10);
     y += 11;
     if (originalReceiptNo !== null) {
       withColor(C.gold!, () => {
-        drawLine(`الإيصال الأصلي: ${originalReceiptNo}`, { size: 8.5, gapAfter: 2 });
+        drawLine(`${L.original}: ${originalReceiptNo}`, { size: 8.5, gapAfter: 2 });
       });
     }
   }
@@ -629,9 +683,14 @@ export async function generateReceiptPdf(
   /* Items header                                                        */
   /* ------------------------------------------------------------------ */
   y += 1;
-  const itemsHeader = setFontFor('الأصناف  /  ITEMS', 8, true);
+  const itemsHeader = setFontFor(L.items, 8, true);
   withColor(C.navy!, () => {
-    doc.text(itemsHeader, MARGIN_MM + 4.6, y + 3.6, { align: 'left', isInputVisual: true, isOutputVisual: true });
+    doc.text(
+      itemsHeader,
+      lang === 'ar' ? PAGE_WIDTH_MM - MARGIN_MM - 4.6 : MARGIN_MM + 4.6,
+      y + 3.6,
+      { align: lang === 'ar' ? 'right' : 'left', isInputVisual: true, isOutputVisual: true },
+    );
   });
   y += 8;
 
@@ -707,22 +766,22 @@ export async function generateReceiptPdf(
   y += 2;
 
   const summaryRows: Array<[string, string]> = [
-    ['المجموع  Subtotal', `${formatMinorAmount(dto.convertedSubtotalMinor, dto.currency)} ${dto.currency}`],
+    [L.subtotal, `${formatMinorAmount(dto.convertedSubtotalMinor, dto.currency)} ${dto.currency}`],
   ];
   if (dto.discountPaymentMinor > 0) {
     summaryRows.push([
-      'الخصم  Discount',
+      L.discount,
       `-${formatMinorAmount(dto.discountPaymentMinor, dto.currency)} ${dto.currency}`,
     ]);
   }
   if (dto.currency !== 'USD') {
     summaryRows.push([
-      'المجموع (دولار)  USD',
+      L.usdSubtotal,
       `${formatMinorAmount(dto.subtotalUsdCents, 'USD')} USD`,
     ]);
   }
   if (dto.currency !== 'USD' && dto.rateUnitsPerUsd !== null) {
-    summaryRows.push(['سعر الصرف  Rate', `1 USD = ${dto.rateUnitsPerUsd} ${dto.currency}`]);
+    summaryRows.push([L.rate, `1 USD = ${dto.rateUnitsPerUsd} ${dto.currency}`]);
   }
 
   const cardHeight = 6 + summaryRows.length * 4.9 + 13.5;
@@ -743,19 +802,33 @@ export async function generateReceiptPdf(
   doc.setFillColor(C.navy![0], C.navy![1], C.navy![2]);
   doc.roundedRect(MARGIN_MM + 1.5, barTop, MAX_TEXT_WIDTH_MM - 3, 10.5, 2, 2, 'F');
 
-  const totalLabel = setFontFor('الإجمالي  Total', 7.8, true);
+  const totalLabel = setFontFor(L.total, 7.8, true);
   doc.setTextColor(C.white![0], C.white![1], C.white![2]);
-  doc.text(totalLabel, MARGIN_MM + 3.5, barTop + 6.6, { align: 'left', isInputVisual: true, isOutputVisual: true });
+  doc.text(
+    totalLabel,
+    lang === 'ar' ? PAGE_WIDTH_MM - MARGIN_MM - 3.5 : MARGIN_MM + 3.5,
+    barTop + 6.6,
+    {
+      align: lang === 'ar' ? 'right' : 'left',
+      isInputVisual: true,
+      isOutputVisual: true,
+    },
+  );
   const totalValue = setFontFor(
     `${formatMinorAmount(dto.totalDueMinor, dto.currency)} ${dto.currency}`,
     10.6,
     true,
   );
-  doc.text(totalValue, PAGE_WIDTH_MM - MARGIN_MM - 3.2, barTop + 7, {
-    align: 'right',
-    isInputVisual: true,
-    isOutputVisual: true,
-  });
+  doc.text(
+    totalValue,
+    lang === 'ar' ? MARGIN_MM + 3.2 : PAGE_WIDTH_MM - MARGIN_MM - 3.2,
+    barTop + 7,
+    {
+      align: lang === 'ar' ? 'left' : 'right',
+      isInputVisual: true,
+      isOutputVisual: true,
+    },
+  );
   doc.setTextColor(C.ink![0], C.ink![1], C.ink![2]);
 
   y += cardHeight + 2.6;
@@ -764,19 +837,19 @@ export async function generateReceiptPdf(
   /* Payment                                                             */
   /* ------------------------------------------------------------------ */
   if (dto.paymentMethod === 'shamcash') {
-    drawPill('شام كاش  ShamCash', y, 7.2, C.navySoft!, C.white!, 8.4);
+    drawPill(L.shamcash, y, 7.2, C.navySoft!, C.white!, 8.4);
     y += 9.4;
     if (dto.shamcashReceiptNo) {
       withColor(C.navySoft!, () => {
-        drawLine(`رقم إيصال شام كاش: ${dto.shamcashReceiptNo}`, { size: 7.4, gapAfter: 2 });
+        drawLine(`${L.shamNo}: ${dto.shamcashReceiptNo}`, { size: 7.4, gapAfter: 2 });
       });
     }
   } else {
-    drawPill('نقداً  CASH', y, 7.2, C.slate!, C.white!, 8.4);
+    drawPill(L.cash, y, 7.2, C.slate!, C.white!, 8.4);
     y += 9.4;
     if (dto.tenderedMinor !== null) {
       drawRowAt(
-        'المدفوع  Tendered',
+        L.tendered,
         `${formatMinorAmount(dto.tenderedMinor, dto.currency)} ${dto.currency}`,
         y,
         C.muted!,
@@ -787,7 +860,7 @@ export async function generateReceiptPdf(
     }
     if (dto.changeMinor !== null) {
       drawRowAt(
-        'الباقي  Change',
+        L.change,
         `${formatMinorAmount(dto.changeMinor, dto.currency)} ${dto.currency}`,
         y,
         C.slate!,
@@ -817,7 +890,7 @@ export async function generateReceiptPdf(
     });
   } else if (opts.showBothLangs === false) {
     withColor(C.ink!, () => {
-      drawLine(opts.lang === 'ar' ? 'شكراً لزيارتكم' : 'Thank you!', { size: 9, bold: true, gapAfter: 1 });
+      drawLine(lang === 'ar' ? 'شكراً لزيارتكم' : 'Thank you!', { size: 9, bold: true, gapAfter: 1 });
     });
   } else {
     withColor(C.ink!, () => {

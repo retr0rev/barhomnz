@@ -242,7 +242,9 @@ export function Inventory({ onKpisChange }: InventoryProps) {
   async function handleProductSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const sku = form.sku.trim()
-    if (!sku) {
+    // Create: a blank code is generated server-side. Edit: the code must
+    // stay present so receipts and reports keep their identifier.
+    if (!sku && editing) {
       setFormError(t.inventory.errSku)
       return
     }
@@ -255,8 +257,10 @@ export function Inventory({ onKpisChange }: InventoryProps) {
     let costUsdCents: number
     let priceUsdCents: number
     try {
-      costUsdCents = usdInputToCents(form.cost)
-      priceUsdCents = usdInputToCents(form.price)
+      // A blank money field means zero, not invalid: a new item can be
+      // entered before its cost is known (the price is what the POS needs).
+      costUsdCents = form.cost.trim() === '' ? 0 : usdInputToCents(form.cost)
+      priceUsdCents = form.price.trim() === '' ? 0 : usdInputToCents(form.price)
     } catch {
       setFormError(t.inventory.errMoney)
       return
@@ -278,7 +282,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
 
     const categoryId = form.categoryId === '' ? null : Number(form.categoryId)
     const shared = {
-      sku,
+      sku: sku || undefined,
       nameEn,
       nameAr,
       categoryId,
@@ -888,12 +892,15 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                 </label>
                 <input
                   id="product-sku"
-                  required
                   maxLength={64}
                   value={form.sku}
                   onChange={(event) => setForm({ ...form, sku: event.target.value })}
+                  placeholder={editing ? '' : t.inventory.skuAutoPlaceholder}
                   className={INPUT_CLASS}
                 />
+                {editing ? null : (
+                  <p className="text-xs text-slate-500">{t.inventory.skuAutoHint}</p>
+                )}
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="product-category" className="text-xs font-medium text-slate-600">

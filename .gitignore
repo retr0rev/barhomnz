@@ -11,3 +11,6 @@ src-tauri/target/
 src-tauri/app-resources/
 receipt-sample.pdf
 release/*.exe
+
+# Generated visual-check pages
+tmp-*.html

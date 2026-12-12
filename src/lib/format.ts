@@ -47,6 +47,22 @@ function decimalSeparator(locale: string): string {
 }
 
 /**
+ * Isolate a money string as one left-to-right run.
+ *
+ * In an RTL paragraph the space between the number (weak EN) and the
+ * currency code (strong L) resolves to RTL, so "55.00 USD" renders as
+ * "USD 55.00" — currency-first. That is valid Arabic, but receipts and PDFs
+ * print "55.00 USD"; wrapping the whole amount in a Unicode LTR isolate
+ * keeps every surface identical without touching each call site.
+ */
+const LRI = '\u2066'
+const PDI = '\u2069'
+
+function isolateLtr(text: string): string {
+  return `${LRI}${text}${PDI}`
+}
+
+/**
  * Format an integer minor-unit amount: `formatMoneyMinor(5500, 'USD', 'en')`
  * → `"55.00 USD"`. The integer/fraction split uses BigInt so no
  * floating-point money math happens; Intl only supplies grouping and the
@@ -77,10 +93,39 @@ export function formatMoneyMinor(
       ? `${decimalSeparator(LOCALES[lang])}${fraction.toString().padStart(digits, '0')}`
       : ''
 
-  return `${negative ? '-' : ''}${wholeText}${fractionText} ${currency}`
+  return isolateLtr(`${negative ? '-' : ''}${wholeText}${fractionText} ${currency}`)
 }
 
 /** USD-cent shorthand for the POS grid and ticket (USD is the base price). */
 export function formatUsdCents(cents: number, lang: Lang = 'en'): string {
   return formatMoneyMinor(cents, 'USD', lang)
+}
+
+/**
+ * `2026-12-13` → `13/12/2026`. Day-first in both languages (the shop's
+ * convention), always one Latin/LTR run so bidi cannot reorder it.
+ */
+export function formatBusinessDate(iso: string, lang: Lang = 'ar'): string {
+  void lang
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : iso
+}
+
+/**
+ * Arabic has four plural buckets for counted nouns. A literal "2 عناصر"
+ * (the old output) is wrong Arabic; this picks the right form:
+ *   0 → لا عناصر · 1 → عنصر واحد · 2 → عنصران · 3–10 → N عناصر
+ *   11–99 → N عنصراً · 100+ → N عنصر
+ */
+export function formatItemCount(count: number, lang: Lang = 'ar'): string {
+  const n = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0
+  if (lang === 'en') return `${n} ${n === 1 ? 'item' : 'items'}`
+  // Invoice lines are "بنود" in accounting Arabic, not "عناصر".
+  if (n === 0) return 'لا بنود'
+  if (n === 1) return 'بند واحد'
+  if (n === 2) return 'بندان'
+  const mod100 = n % 100
+  if (mod100 >= 3 && mod100 <= 10) return `${n} بنود`
+  if (mod100 >= 11 && mod100 <= 99) return `${n} بنداً`
+  return `${n} بند`
 }

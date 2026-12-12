@@ -11,7 +11,7 @@ export default {
         primary: '#4F46E5',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['Inter', 'Noto Sans Arabic', 'system-ui', 'sans-serif'],
       },
     },
   },

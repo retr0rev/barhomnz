@@ -60,7 +60,8 @@ export interface CategorySummary {
 
 /** `POST /api/products` payload (mirrors the shared `productCreate` schema). */
 export interface ProductInput {
-  sku: string
+  /** Blank/omitted → the server assigns the next `A-0001` code. */
+  sku?: string
   nameEn?: string | null
   nameAr?: string | null
   categoryId?: number | null

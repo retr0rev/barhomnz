@@ -252,4 +252,4 @@ export function parseOpeningTable(text: string): ParsedOpeningTable {
 
 /** The header line to copy back into Excel (canonical column order). */
 export const OPENING_TEMPLATE_HEADER =
-  'المورد\tالفئة\tالرمز\tالاسم العربي\tالاسم الإنجليزي\tالوحدة\tالكمية\tالكلفة\tسعر البيع'
+  'المورد\tالفئة\tالرمز\tالاسم العربي\tالاسم الإنجليزي\tالوحدة\tالكمية\tالتكلفة\tسعر البيع'

@@ -86,7 +86,7 @@ async function pdfHeader(blob: Blob): Promise<string> {
 }
 
 describe('receiptHtml', () => {
-  it('renders shop header, meta, items, totals and bilingual footer on 80mm', () => {
+  it('renders an Arabic receipt by default (80mm, RTL, Arabic labels, day-first date)', () => {
     const html = receiptHtml(usdCashFixture);
     expect(html).toContain('@page { size: 80mm auto; margin: 0 }');
     expect(html).toContain('برهومنز');
@@ -94,55 +94,72 @@ describe('receiptHtml', () => {
     expect(html).toContain('+963 912 000 000');
     expect(html).toContain('دمشق، سوريا');
     expect(html).toContain('R-2001');
-    expect(html).toContain('2026-12-09');
+    expect(html).toContain('09/12/2026');
     expect(html).toContain('14:30');
     // Item: AR primary, EN secondary, SKU x qty, formatted line total.
     expect(html).toContain('منشفة قطنية');
     expect(html).toContain('Cotton Towel');
     expect(html).toContain('AB-12 × 2');
     expect(html).toContain('30.00 USD');
-    expect(html).toContain('TOTAL DUE');
-    expect(html).toContain('شكراً لزيارتكم · Thank you');
+    expect(html).toContain('الإجمالي المستحق');
+    expect(html).toContain('الأصناف');
+    expect(html).toContain('شكراً لزيارتكم');
+    expect(html).toContain('Thank you');
+    expect(html).toContain('lang="ar"');
+    expect(html).toContain('dir="rtl"');
+    expect(html).not.toContain('TOTAL DUE');
+  });
+
+  it('renders the English variant when asked (labels switch, layout stays 80mm)', () => {
+    const html = receiptHtml(usdCashFixture, { lang: 'en' });
     expect(html).toContain('lang="en"');
     expect(html).toContain('dir="ltr"');
+    expect(html).toContain('TOTAL DUE');
+    expect(html).toContain('ITEMS');
+    expect(html).toContain('09/12/2026');
+    expect(html).not.toContain('الإجمالي المستحق');
   });
 
   it('omits the discount row when the discount is zero and shows it when > 0', () => {
     const noDiscount = receiptHtml(usdCashFixture);
+    expect(noDiscount).not.toContain('الخصم');
     expect(noDiscount).not.toContain('Discount');
-    expect(noDiscount).not.toContain('خصم');
 
     const withDiscount = receiptHtml(tlShamcashFixture);
-    expect(withDiscount).toContain('Discount');
-    expect(withDiscount).toContain('−192.50 TL');
+    expect(withDiscount).toContain('الخصم');
+    expect(withDiscount).toContain('-192.50 TL');
   });
 
   it('shows the rate line + USD echo only for non-USD receipts', () => {
     const usd = receiptHtml(usdCashFixture);
-    expect(usd).not.toContain('USD 1 =');
+    expect(usd).not.toContain('1 USD =');
     expect(usd).not.toContain('38.50');
 
     const tl = receiptHtml(tlShamcashFixture);
-    expect(tl).toContain('USD 1 = 38.50 TL');
+    expect(tl).toContain('1 USD = 38.50 TL');
     expect(tl).toContain('60.00 USD');
   });
 
   it('shows the ShamCash receipt number (zeros preserved) iff method is shamcash', () => {
     const shamcash = receiptHtml(tlShamcashFixture);
-    expect(shamcash).toContain('ShamCash');
+    expect(shamcash).toContain('شام كاش');
     expect(shamcash).toContain('0012345');
+    expect(shamcash).not.toContain('ShamCash');
 
     const cash = receiptHtml(usdCashFixture);
-    expect(cash).not.toContain('ShamCash');
+    expect(cash).toContain('نقداً');
+    expect(cash).not.toContain('شام كاش');
     expect(cash).not.toContain('0012345');
-    expect(cash).toContain('Cash');
+
+    // English mode keeps the English names.
+    expect(receiptHtml(tlShamcashFixture, { lang: 'en' })).toContain('ShamCash');
   });
 
   it('shows tendered/change rows iff they are provided', () => {
     const withTender = receiptHtml(usdCashFixture);
-    expect(withTender).toContain('Tendered');
+    expect(withTender).toContain('المدفوع');
     expect(withTender).toContain('50.00 USD');
-    expect(withTender).toContain('Change');
+    expect(withTender).toContain('الباقي');
     expect(withTender).toContain('20.00 USD');
 
     const cashWithoutTender = receiptHtml({
@@ -150,12 +167,12 @@ describe('receiptHtml', () => {
       tenderedMinor: null,
       changeMinor: null,
     });
-    expect(cashWithoutTender).not.toContain('Tendered');
-    expect(cashWithoutTender).not.toContain('Change');
+    expect(cashWithoutTender).not.toContain('المدفوع');
+    expect(cashWithoutTender).not.toContain('الباقي');
 
     const shamcash = receiptHtml(tlShamcashFixture);
-    expect(shamcash).not.toContain('Tendered');
-    expect(shamcash).not.toContain('Change');
+    expect(shamcash).not.toContain('المدفوع');
+    expect(shamcash).not.toContain('الباقي');
   });
 
   it('renders the refund header for kind="refund" (and dto.isRefund), with original ref', () => {
@@ -163,17 +180,18 @@ describe('receiptHtml', () => {
       kind: 'refund',
       originalReceiptNo: 'R-1999',
     });
-    expect(byKind).toContain('REFUND');
     expect(byKind).toContain('استرداد');
     expect(byKind).toContain('R-1999');
+    expect(byKind).not.toContain('REFUND');
 
     const byFlag = receiptHtml({ ...usdCashFixture, isRefund: true });
-    expect(byFlag).toContain('REFUND');
     expect(byFlag).toContain('استرداد');
 
+    expect(receiptHtml(usdCashFixture, { kind: 'refund', lang: 'en' })).toContain('REFUND');
+
     const sale = receiptHtml(usdCashFixture);
-    expect(sale).not.toContain('REFUND');
     expect(sale).not.toContain('استرداد');
+    expect(sale).not.toContain('REFUND');
   });
 
   it('prefers the frozen snake_case dto.shop fields and falls back to settings defaults', () => {
@@ -210,7 +228,7 @@ describe('receiptHtml', () => {
       businessTime: '19:45',
       timeZone: 'Asia/Damascus',
     });
-    expect(html).toContain('2026-12-09 19:45');
+    expect(html).toContain('09/12/2026 19:45');
     expect(html).toContain('Asia/Damascus');
     expect(html).not.toContain('14:30');
 
@@ -219,7 +237,7 @@ describe('receiptHtml', () => {
       ...usdCashFixture,
       createdAt: '2026-12-09T09:05:00.000Z',
     });
-    expect(legacy).toContain('2026-12-09 09:05');
+    expect(legacy).toContain('09/12/2026 09:05');
   });
 
   it('never invents a meta date when the DTO carries none', () => {
@@ -256,7 +274,7 @@ describe('receiptHtml', () => {
   it('honours footerText override, showBothLangs=false, and lang ar', () => {
     const custom = receiptHtml(usdCashFixture, { footerText: 'See you soon' });
     expect(custom).toContain('See you soon');
-    expect(custom).not.toContain('شكراً لزيارتكم · Thank you');
+    expect(custom).not.toContain('شكراً لزيارتكم');
 
     const arabicOnly = receiptHtml(usdCashFixture, { lang: 'ar', showBothLangs: false });
     expect(arabicOnly).toContain('lang="ar"');

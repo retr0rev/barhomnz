@@ -80,7 +80,8 @@ const fixture = {
   shamcashReceiptNo: null,
 };
 
-const blob = await mod.generateReceiptPdf(fixture, { lang: 'en' });
+const lang = process.argv.includes('--en') ? 'en' : 'ar';
+const blob = await mod.generateReceiptPdf(fixture, { lang });
 const bytes = new Uint8Array(await blob.arrayBuffer());
 await writeFile(OUT, bytes);
 console.log(`wrote ${OUT} (${(bytes.length / 1024).toFixed(1)} KB)`);

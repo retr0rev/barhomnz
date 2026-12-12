@@ -61,7 +61,7 @@ import {
 import { isAmbiguousSaleError, parseMoneyInput, saleErrorKey, validateCheckout } from '../lib/checkout'
 import { DecimalParseError, type DecimalParseReason } from '../components/ShiftBar'
 import { useShiftOpen, setShiftOpen as publishShiftOpen } from '../lib/shiftStatus'
-import { formatMoneyMinor, formatUsdCents } from '../lib/format'
+import { formatBusinessDate, formatItemCount, formatMoneyMinor, formatUsdCents } from '../lib/format'
 import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt } from '../lib/receipt'
 import { saleToReceiptDto } from '../lib/receiptFromSale'
@@ -853,9 +853,7 @@ export function Pos({ query }: PosProps) {
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">{t.ticket.title}</h2>
             <div className="flex shrink-0 items-center gap-1">
-              <span className="text-xs text-slate-500">
-                <span className="tabular-nums">{ticketCount}</span> {t.ticket.items}
-              </span>
+              <span className="text-xs text-slate-500">{formatItemCount(ticketCount, lang)}</span>
               <Button
                 variant="ghost"
                 onClick={() => void refreshShiftAndRates()}
@@ -1140,7 +1138,7 @@ export function Pos({ query }: PosProps) {
             {processing
               ? t.checkout.processing
               : totalDueMinor !== null
-                ? `${t.checkout.pay} · ${formatMoneyMinor(totalDueMinor, currency, lang)}`
+                ? `${t.checkout.pay} ${formatMoneyMinor(totalDueMinor, currency, lang)}`
                 : t.checkout.pay}
           </Button>
         </footer>
@@ -1239,7 +1237,9 @@ export function Pos({ query }: PosProps) {
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-slate-600">{t.checkout.dupDate}</dt>
-                <dd className="font-medium tabular-nums text-ink">{duplicateEarlier.businessDate}</dd>
+                <dd className="font-medium tabular-nums text-ink">
+                  {formatBusinessDate(duplicateEarlier.businessDate, lang)}
+                </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-slate-600">{t.checkout.dupTotal}</dt>

@@ -153,7 +153,8 @@ export type CategoryCreateInput = z.infer<typeof categoryCreate>;
  */
 export const productCreate = z
   .object({
-    sku: z.string().trim().min(1).max(64),
+    /** Blank/omitted → the server assigns the next `A-0001` code. */
+    sku: z.string().trim().max(64).optional(),
     nameEn: optionalText(200),
     nameAr: optionalText(200),
     categoryId: positiveInt.nullable().optional(),

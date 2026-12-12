@@ -28,7 +28,7 @@ import {
   type StockStatus,
   type TopSellerRow,
 } from '../lib/api'
-import { formatMoneyMinor, formatUsdCents } from '../lib/format'
+import { formatBusinessDate, formatMoneyMinor, formatUsdCents } from '../lib/format'
 import {
   PROFIT_DAY_ROW_LIMIT,
   generateDailyPdf,
@@ -331,7 +331,7 @@ export default function ReportsPage() {
           ],
           methodCash: t.history.methodCash,
           methodShamcash: t.history.methodShamcash,
-        })
+        }, { rtl: lang === 'ar' })
         downloadBlob(blob, `report-daily-${data.daily.date}.pdf`)
       } else if (data.tab === 'profit') {
         const extraDays = Math.max(0, data.profit.byDay.length - PROFIT_DAY_ROW_LIMIT)
@@ -347,7 +347,9 @@ export default function ReportsPage() {
             byDayHeading: s.pdfByDay,
             byDayHeader: [s.day, s.netRevenue, s.cost, s.profit],
           },
-          extraDays > 0 ? { note: `+${extraDays} · ${s.pdfMoreDays}` } : {},
+          extraDays > 0
+            ? { note: `+${extraDays} — ${s.pdfMoreDays}`, rtl: lang === 'ar' }
+            : { rtl: lang === 'ar' },
         )
         downloadBlob(blob, `report-profit-${data.profit.from}-${data.profit.to}.pdf`)
       }
@@ -827,7 +829,7 @@ export default function ReportsPage() {
   function renderRecon(report: ReconciliationReport) {
     const summary: Array<{ label: string; value: string }> = [
       { label: s.shift, value: String(report.shiftId) },
-      { label: s.businessDate, value: report.businessDate },
+      { label: s.businessDate, value: formatBusinessDate(report.businessDate, lang) },
       { label: s.status, value: report.status === 'open' ? s.statusOpen : s.statusClosed },
       { label: s.openedAt, value: formatTimestamp(report.openedAt, lang) },
       { label: s.closedAt, value: report.closedAt ? formatTimestamp(report.closedAt, lang) : DASH },
@@ -857,22 +859,22 @@ export default function ReportsPage() {
                   {s.openingFloat}
                 </th>
                 <th scope="col" className="px-4 py-2.5 text-end font-medium">
-                  {s.expected} · {t.shift.cashLabel}
+                  {s.expected} ({t.shift.cashLabel})
                 </th>
                 <th scope="col" className="px-4 py-2.5 text-end font-medium">
-                  {s.counted} · {t.shift.cashLabel}
+                  {s.counted} ({t.shift.cashLabel})
                 </th>
                 <th scope="col" className="px-4 py-2.5 text-end font-medium">
-                  {s.variance} · {t.shift.cashLabel}
+                  {s.variance} ({t.shift.cashLabel})
                 </th>
                 <th scope="col" className="px-4 py-2.5 text-end font-medium">
-                  {s.expected} · {t.shift.shamcashLabel}
+                  {s.expected} ({t.shift.shamcashLabel})
                 </th>
                 <th scope="col" className="px-4 py-2.5 text-end font-medium">
-                  {s.counted} · {t.shift.shamcashLabel}
+                  {s.counted} ({t.shift.shamcashLabel})
                 </th>
                 <th scope="col" className="px-4 py-2.5 text-end font-medium">
-                  {s.variance} · {t.shift.shamcashLabel}
+                  {s.variance} ({t.shift.shamcashLabel})
                 </th>
               </tr>
             </thead>

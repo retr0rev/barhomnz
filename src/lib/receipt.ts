@@ -53,7 +53,6 @@ export type ReceiptPrintOptions = ReceiptHtmlOptions;
 
 const DEFAULT_SHOP_NAME_EN = 'Barhomnz';
 const DEFAULT_SHOP_NAME_AR = 'برهومنز';
-const DEFAULT_FOOTER = 'شكراً لزيارتكم · Thank you';
 
 function escapeHtml(value: string): string {
   return value
@@ -123,11 +122,12 @@ function resolveMetaDate(dto: ReceiptDto): ResolvedMetaDate {
       : createdAt !== null && /^\d{2}:\d{2}$/.test(createdAt.slice(11, 16))
         ? createdAt.slice(11, 16)
         : null;
-  const datePart =
+  const isoDate =
     businessDate ??
     (createdAt !== null && /^\d{4}-\d{2}-\d{2}$/.test(createdAt.slice(0, 10))
       ? createdAt.slice(0, 10)
       : null);
+  const datePart = formatDisplayDate(isoDate);
   const parts = [datePart, timePart].filter((part): part is string => part !== null);
   const timeZone = timePart !== null ? nonEmpty(raw['timeZone']) : null;
   return {
@@ -136,10 +136,61 @@ function resolveMetaDate(dto: ReceiptDto): ResolvedMetaDate {
   };
 }
 
+/**
+ * `2026-12-13` → `13/12/2026`. Day-first reads naturally on a Syrian
+ * receipt in both languages, and keeps the whole line Latin/LTR so bidi
+ * cannot reorder the date around the time.
+ */
+function formatDisplayDate(isoDate: string | null): string | null {
+  if (isoDate === null) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : isoDate;
+}
+
 /** Render the complete standalone 80mm thermal receipt document. */
 export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): string {
-  const lang = opts.lang === 'ar' ? 'ar' : 'en';
+  const lang = opts.lang === 'en' ? 'en' : 'ar';
   const dir = lang === 'ar' ? 'rtl' : 'ltr';
+  /*
+   * One language per report/paper line. Bilingual labels inside a single
+   * RTL run get reordered by bidi ("Subtotal المجموع"), which reads as
+   * neither language — so the receipt picks its labels by language and
+   * keeps only the shop name and the thank-you bilingual.
+   */
+  const L =
+    lang === 'ar'
+      ? {
+          items: 'الأصناف',
+          subtotal: 'المجموع الفرعي',
+          discount: 'الخصم',
+          total: 'الإجمالي المستحق',
+          rate: 'سعر الصرف',
+          usdSubtotal: 'المجموع الفرعي بالدولار',
+          cash: 'نقداً',
+          shamcash: 'شام كاش',
+          shamNo: 'رقم إيصال شام كاش',
+          tendered: 'المبلغ المدفوع',
+          change: 'الباقي',
+          receipt: 'إيصال رقم',
+          refund: 'استرداد',
+          original: 'الإيصال الأصلي',
+        }
+      : {
+          items: 'ITEMS',
+          subtotal: 'Subtotal',
+          discount: 'Discount',
+          total: 'TOTAL DUE',
+          rate: 'Rate',
+          usdSubtotal: 'Subtotal (USD)',
+          cash: 'Cash',
+          shamcash: 'ShamCash',
+          shamNo: 'ShamCash receipt no.',
+          tendered: 'Tendered',
+          change: 'Change',
+          receipt: 'Receipt',
+          refund: 'REFUND',
+          original: 'Original receipt',
+        };
   const raw = dto as unknown as Record<string, unknown>;
   const shop = resolveShop(dto);
   const isRefund =
@@ -163,12 +214,13 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     nonEmpty(opts.originalReceiptNo) ??
     nonEmpty(raw['originalReceiptNo']) ??
     nonEmpty(raw['refundForReceiptNo']);
-  const footerText = nonEmpty(opts.footerText) ??
-    (opts.showBothLangs === false
-      ? lang === 'ar'
-        ? 'شكراً لزيارتكم'
-        : 'Thank you'
-      : DEFAULT_FOOTER);
+  const footerOverride = nonEmpty(opts.footerText);
+  const footerHtml =
+    footerOverride !== null
+      ? `<div class="footer">${escapeHtml(footerOverride)}</div>`
+      : opts.showBothLangs === false
+        ? `<div class="footer">${lang === 'ar' ? 'شكراً لزيارتكم' : 'Thank you'}</div>`
+        : `<div class="footer"><div class="footer-ar">شكراً لزيارتكم</div><div class="footer-en">Thank you</div></div>`;
   const receiptNo = nonEmpty(raw['receiptNo']) ?? '';
   const metaDate = resolveMetaDate(dto);
   const itemBlocks = items.map((item) => {
@@ -185,66 +237,68 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
       lines.push(`<div class="item-secondary" dir="auto">${escapeHtml(secondary)}</div>`);
     }
     lines.push(
-      `<div class="item-row"><span class="sku-qty">${escapeHtml(sku)} × ${escapeHtml(String(item.qty))}</span>` +
-        `<span class="amount">${escapeHtml(formatMoneyMinor(item.lineTotalMinor ?? 0, currency, lang))}</span></div>`,
+      `<div class="item-row"><span class="sku-qty" dir="auto">${escapeHtml(sku)} × ${escapeHtml(String(item.qty))}</span>` +
+        `<span class="amount" dir="ltr">${escapeHtml(formatMoneyMinor(item.lineTotalMinor ?? 0, currency, lang))}</span></div>`,
     );
     return `<div class="item">${lines.join('\n')}</div>`;
   });
 
   const totalBlocks: string[] = [
-    `<div class="row"><span class="label">Subtotal · المجموع الفرعي</span>` +
-      `<span class="value">${escapeHtml(formatMoneyMinor(convertedSubtotalMinor, currency, lang))}</span></div>`,
+    `<div class="row"><span class="label">${L.subtotal}</span>` +
+      `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(convertedSubtotalMinor, currency, lang))}</span></div>`,
   ];
   if (discountMinor > 0) {
     totalBlocks.push(
-      `<div class="row"><span class="label">Discount · خصم</span>` +
-        `<span class="value">−${escapeHtml(formatMoneyMinor(discountMinor, currency, lang))}</span></div>`,
+      `<div class="row"><span class="label">${L.discount}</span>` +
+        `<span class="value" dir="ltr">${escapeHtml(
+          formatMoneyMinor(-discountMinor, currency, lang),
+        )}</span></div>`,
     );
   }
   totalBlocks.push(
-    `<div class="row total"><span class="label">TOTAL DUE · المبلغ المستحق</span>` +
-      `<span class="value">${escapeHtml(formatMoneyMinor(totalDueMinor, currency, lang))}</span></div>`,
+    `<div class="row total"><span class="label">${L.total}</span>` +
+      `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(totalDueMinor, currency, lang))}</span></div>`,
   );
   if (currency !== 'USD' && rateUnitsPerUsd !== null) {
     totalBlocks.push(
-      `<div class="row"><span class="label">Rate · سعر الصرف</span>` +
-        `<span class="value">USD 1 = ${escapeHtml(rateUnitsPerUsd)} ${escapeHtml(currency)}</span></div>`,
+      `<div class="row"><span class="label">${L.rate}</span>` +
+        `<span class="value" dir="ltr">1 USD = ${escapeHtml(rateUnitsPerUsd)} ${escapeHtml(currency)}</span></div>`,
     );
   }
   if (currency !== 'USD') {
     const subtotalUsdCents = finiteNumber(raw['subtotalUsdCents']);
     if (subtotalUsdCents !== null) {
       totalBlocks.push(
-        `<div class="row"><span class="label">Subtotal (USD) · المجموع بالدولار</span>` +
-          `<span class="value">${escapeHtml(formatMoneyMinor(subtotalUsdCents, 'USD', lang))}</span></div>`,
+        `<div class="row"><span class="label">${L.usdSubtotal}</span>` +
+          `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(subtotalUsdCents, 'USD', lang))}</span></div>`,
       );
     }
   }
 
   const paymentBlocks: string[] = [];
   if (dto.paymentMethod === 'shamcash') {
-    paymentBlocks.push(`<div class="payment-method">ShamCash · شام كاش</div>`);
+    paymentBlocks.push(`<div class="payment-method">${L.shamcash}</div>`);
     const shamcashNo = nonEmpty(raw['shamcashReceiptNo']);
     if (shamcashNo !== null) {
       paymentBlocks.push(
-        `<div class="row"><span class="label">ShamCash receipt no. · رقم إيصال شام كاش</span>` +
-          `<span class="value">${escapeHtml(shamcashNo)}</span></div>`,
+        `<div class="row"><span class="label">${L.shamNo}</span>` +
+          `<span class="value" dir="ltr">${escapeHtml(shamcashNo)}</span></div>`,
       );
     }
   } else {
-    paymentBlocks.push(`<div class="payment-method">Cash · نقداً</div>`);
+    paymentBlocks.push(`<div class="payment-method">${L.cash}</div>`);
     const tenderedMinor = finiteNumber(raw['tenderedMinor']);
     if (tenderedMinor !== null) {
       paymentBlocks.push(
-        `<div class="row"><span class="label">Tendered · المدفوع</span>` +
-          `<span class="value">${escapeHtml(formatMoneyMinor(tenderedMinor, currency, lang))}</span></div>`,
+        `<div class="row"><span class="label">${L.tendered}</span>` +
+          `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(tenderedMinor, currency, lang))}</span></div>`,
       );
     }
     const changeMinor = finiteNumber(raw['changeMinor']);
     if (changeMinor !== null) {
       paymentBlocks.push(
-        `<div class="row"><span class="label">Change · الباقي</span>` +
-          `<span class="value">${escapeHtml(formatMoneyMinor(changeMinor, currency, lang))}</span></div>`,
+        `<div class="row"><span class="label">${L.change}</span>` +
+          `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(changeMinor, currency, lang))}</span></div>`,
       );
     }
   }
@@ -265,15 +319,15 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
   }
 
   const refundBlock = isRefund
-    ? `<div class="banner">REFUND · استرداد${
+    ? `<div class="banner">${L.refund}${
         originalReceiptNo !== null
-          ? `<div>Original receipt · الإيصال الأصلي: ${escapeHtml(originalReceiptNo)}</div>`
+          ? `<div class="banner-sub" dir="auto">${L.original}: <bdi dir="ltr">${escapeHtml(originalReceiptNo)}</bdi></div>`
           : ''
       }</div>`
     : '';
 
   const metaBlocks: string[] = [
-    `<div>Receipt · إيصال: ${escapeHtml(receiptNo)}</div>`,
+    `<div>${L.receipt}: <bdi dir="ltr">${escapeHtml(receiptNo)}</bdi></div>`,
   ];
   if (metaDate.text !== null) {
     metaBlocks.push(
@@ -292,15 +346,18 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     '<meta charset="utf-8">',
     `<title>Receipt ${escapeHtml(receiptNo)}</title>`,
     '<style>',
+    '@font-face { font-family: "Noto Sans Arabic"; src: url("/fonts/NotoSansArabic-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }',
     '@page { size: 80mm auto; margin: 0 }',
     '* { box-sizing: border-box; }',
     'html, body { margin: 0; padding: 0; }',
-    "body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans Arabic', sans-serif; font-size: 12px; line-height: 1.4; color: #000; background: #fff; }",
+    `body { font-family: ${lang === 'ar' ? "'Noto Sans Arabic', " : ''}ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans Arabic', sans-serif; font-size: 12px; line-height: 1.45; color: #000; background: #fff; }`,
     '.receipt { width: 80mm; margin: 0 auto; padding: 3mm 4mm 6mm; }',
     '.shop-name-ar { font-size: 20px; font-weight: 700; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }',
     '.shop-name-en { font-size: 13px; font-weight: 700; text-align: center; overflow-wrap: anywhere; }',
     '.shop-contact { font-size: 11px; text-align: center; overflow-wrap: anywhere; }',
     '.banner { font-size: 14px; font-weight: 700; border: 1px solid #000; padding: 2mm; margin: 3mm 0; text-align: center; overflow-wrap: anywhere; }',
+    '.banner-sub { font-size: 10px; font-weight: 400; margin-top: 1mm; }',
+    '.items-head { font-size: 11px; font-weight: 700; border-bottom: 1px solid #000; padding-bottom: 1mm; margin-bottom: 2mm; }',
     '.meta { font-size: 11px; text-align: center; margin: 2mm 0; overflow-wrap: anywhere; }',
     '.meta .tz { font-size: 10px; color: #444; }',
     'hr.sep { border: none; border-top: 1px dashed #000; margin: 3mm 0; }',
@@ -315,6 +372,8 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     '.payment { margin: 2mm 0; overflow-wrap: anywhere; }',
     '.payment-method { font-weight: 700; text-align: center; }',
     '.footer { text-align: center; font-size: 11px; margin-top: 4mm; overflow-wrap: anywhere; }',
+    '.footer-ar { font-weight: 700; }',
+    '.footer-en { font-size: 9px; color: #333; }',
     '@media print { body { width: 80mm; } .receipt { margin: 0; } }',
     '</style>',
     '</head>',
@@ -327,13 +386,14 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     '<hr class="sep">',
     `<div class="meta">${metaBlocks.join('\n')}</div>`,
     '<hr class="sep">',
+    `<div class="items-head">${L.items}</div>`,
     ...itemBlocks,
     '<hr class="sep">',
     `<div class="rows">${totalBlocks.join('\n')}</div>`,
     '<hr class="sep">',
     `<div class="payment">${paymentBlocks.join('\n')}</div>`,
     '<hr class="sep">',
-    `<div class="footer" dir="auto">${escapeHtml(footerText)}</div>`,
+    `<div class="footer-wrap">${footerHtml}</div>`,
     '</div>',
     '</body>',
     '</html>',

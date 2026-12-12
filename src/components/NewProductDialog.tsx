@@ -43,10 +43,6 @@ export function NewProductDialog({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving) return
-    if (!sku.trim()) {
-      setError(t.purchases.errNewSku)
-      return
-    }
     if (!nameAr.trim() && !nameEn.trim()) {
       setError(t.purchases.errNewName)
       return
@@ -61,7 +57,7 @@ export function NewProductDialog({
     setError(null)
     try {
       const product = await productsApi.create({
-        sku: sku.trim(),
+        sku: sku.trim() || undefined,
         nameAr: nameAr.trim() || null,
         nameEn: nameEn.trim() || null,
         unit,
@@ -108,9 +104,10 @@ export function NewProductDialog({
               autoFocus
               value={sku}
               onChange={(event) => setSku(event.target.value)}
-              placeholder="1001"
+              placeholder={t.purchases.skuAutoPlaceholder}
               className={`${INPUT_CLASS} font-mono`}
             />
+            <span className="block text-xs text-slate-500">{t.purchases.skuAutoHint}</span>
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-slate-600">{t.purchases.unitLabel}</span>

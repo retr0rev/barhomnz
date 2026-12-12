@@ -11,7 +11,9 @@
 @font-face {
   font-family: 'Noto Sans Arabic';
   src: url('/fonts/NotoSansArabic-Regular.ttf') format('truetype');
-  font-weight: 400;
+  /* The bundled file is the variable font: declare the full weight range so
+     headings and bold labels get real weights instead of synthesized ones. */
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }

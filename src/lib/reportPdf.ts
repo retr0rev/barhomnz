@@ -57,6 +57,8 @@ export interface ReportPdfOptions {
   shopLine?: string;
   /** Bold headline metrics rendered as label/value rows. */
   headline?: ReadonlyArray<{ label: string; value: string }>;
+  /** Right-to-left layout: columns run right-to-left, labels lead on the right. */
+  rtl?: boolean;
   /** Tables in render order. */
   tables?: ReadonlyArray<PdfTable>;
   /** Trailing note (e.g. "+8 more days — see the CSV export"). */
@@ -96,12 +98,20 @@ export interface ProfitPdfLabels {
 export interface ReportPdfLayoutOptions {
   shopLine?: string;
   note?: string;
+  /** Right-to-left layout (Arabic UI). */
+  rtl?: boolean;
 }
 
 const DEFAULT_SHOP_LINE = 'Barhomnz · برهومنز';
 
 function money(minor: number, currency: CurrencyCode): string {
   return `${formatMinorAmount(minor, currency)} ${currency}`;
+}
+
+/** `2026-12-13` → `13/12/2026`, for the subtitle line. */
+function displayDate(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : iso;
 }
 
 /**
@@ -120,6 +130,8 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
   doc.addFont(ARABIC_FONT_FILE, ARABIC_FONT_FAMILY, 'normal');
   doc.setProperties({ title: options.title });
 
+  const rtl = options.rtl === true;
+
   const xFor = (align: TextAlign): number =>
     align === 'left'
       ? MARGIN_MM
@@ -136,15 +148,69 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
     }
   };
 
-  /** Set the font for a run and return its draw-ready (shaped) text. */
-  const prepare = (rawText: string, size: number, bold: boolean): string => {
+  /**
+   * Select the font for a run WITHOUT shaping. Split/shaped strings are
+   * already in visual order; re-shaping them reverses Arabic again, which
+   * is what used to scramble every heading in this PDF.
+   */
+  const applyFont = (rawText: string, size: number, bold: boolean): void => {
     const arabic = hasArabic(rawText);
     doc.setFont(
       arabic ? ARABIC_FONT_FAMILY : 'helvetica',
       arabic ? 'normal' : bold ? 'bold' : 'normal',
     );
     doc.setFontSize(size);
-    return arabic ? shaper.shape(rawText) : rawText;
+  };
+
+  /** Set the font for `rawText` and return its shape-ready visual string. */
+  const prepare = (rawText: string, size: number, bold: boolean): string => {
+    applyFont(rawText, size, bold);
+    return hasArabic(rawText) ? shaper.shape(rawText) : rawText;
+  };
+
+  /**
+   * Wrap an ALREADY-SHAPED string by measured width.
+   *
+   * `doc.splitTextToSize` runs jsPDF's own bidi engine, which reverses a
+   * visual-order Arabic run a second time — that is what mirrored the
+   * report title and table headers. Measuring with `getTextWidth` keeps the
+   * string exactly as the shaper produced it.
+   */
+  const splitShaped = (text: string, maxWidth: number, rtl = false): string[] => {
+    const lines: string[] = [];
+    let current = '';
+    for (const word of text.split(' ')) {
+      const candidate = current.length > 0 ? `${current} ${word}` : word;
+      if (doc.getTextWidth(candidate) <= maxWidth) {
+        current = candidate;
+        continue;
+      }
+      if (current.length > 0) {
+        lines.push(current);
+        current = '';
+      }
+      if (doc.getTextWidth(word) <= maxWidth) {
+        current = word;
+        continue;
+      }
+      // A single token wider than the column: break it by character.
+      let chunk = '';
+      for (const char of Array.from(word)) {
+        if (doc.getTextWidth(chunk + char) <= maxWidth) {
+          chunk += char;
+        } else {
+          if (chunk.length > 0) lines.push(chunk);
+          chunk = char;
+        }
+      }
+      current = chunk;
+    }
+    if (current.length > 0) lines.push(current);
+    const result = lines.length > 0 ? lines : [''];
+    // A shaped RTL run reads right-to-left, so its first logical line is the
+    // last one produced by splitting in visual order. Flip so the opening
+    // words sit on the top line.
+    return rtl ? result.reverse() : result;
   };
 
   interface ParagraphOptions {
@@ -160,21 +226,26 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
     {
       size = 11,
       bold = false,
-      align = 'left',
+      align = rtl ? 'right' : 'left',
       gapAfter = 2,
       color = [31, 41, 55],
     }: ParagraphOptions = {},
   ): void => {
     const text = prepare(rawText, size, bold);
     doc.setTextColor(color[0], color[1], color[2]);
-    const lines = (doc.splitTextToSize(text, CONTENT_WIDTH_MM) as string[]).filter(
+    const lines = splitShaped(text, CONTENT_WIDTH_MM, hasArabic(rawText)).filter(
       (line) => line.length > 0,
     );
     const lineHeight = size * 0.42;
     for (const line of lines.length > 0 ? lines : [text]) {
       ensureSpace(lineHeight + 1.5);
-      prepare(line, size, bold);
-      doc.text(line, xFor(align), y, { align });
+      // Already shaped: only re-select the font, never reshape.
+      applyFont(rawText, size, bold);
+      doc.text(line, xFor(align), y, {
+        align,
+        isInputVisual: true,
+        isOutputVisual: true,
+      });
       y += lineHeight;
     }
     y += gapAfter;
@@ -189,8 +260,15 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
     y += 4;
   };
 
-  const columnAlign = (table: PdfTable, index: number): TextAlign =>
-    table.align?.[index] ?? (index === 0 ? 'left' : 'right');
+  const columnAlign = (table: PdfTable, index: number): TextAlign => {
+    const explicit = table.align?.[index];
+    if (explicit) return explicit;
+    return rtl ? 'right' : index === 0 ? 'left' : 'right';
+  };
+
+  /** Logical column index → physical slot (Arabic tables run right-to-left). */
+  const physical = (logicalIndex: number, columns: number): number =>
+    rtl ? columns - 1 - logicalIndex : logicalIndex;
 
   /** Draw one table, repeating its header after a page break. */
   const drawTable = (table: PdfTable, size: number): void => {
@@ -205,21 +283,33 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
 
     const drawHeader = (): void => {
       if (table.header.length === 0) return;
-      ensureSpace(lineHeight + cellPadding * 2);
-      doc.setFillColor(243, 244, 246);
-      doc.rect(MARGIN_MM, y - 0.4, CONTENT_WIDTH_MM, lineHeight + cellPadding * 2, 'F');
-      table.header.forEach((cell, index) => {
-        const align = columnAlign(table, index);
+      const cells = table.header.map((cell) => {
         const text = prepare(cell, size, true);
-        const cellText = (doc.splitTextToSize(text, colWidth - 3) as string[])[0] ?? text;
-        prepare(cellText, size, true);
-        const x =
-          align === 'left'
-            ? MARGIN_MM + index * colWidth + 1.5
-            : MARGIN_MM + index * colWidth + colWidth - 1.5;
-        doc.text(cellText, x, y + lineHeight - 0.3, { align });
+        const lines = splitShaped(text, colWidth - 3, hasArabic(cell)).filter(
+          (line) => line.length > 0,
+        );
+        return lines.length > 0 ? lines : [text];
       });
-      y += lineHeight + cellPadding * 2;
+      const headerLines = Math.max(1, ...cells.map((lines) => lines.length));
+      const headerHeight = headerLines * lineHeight + cellPadding * 2;
+      ensureSpace(headerHeight);
+      doc.setFillColor(243, 244, 246);
+      doc.rect(MARGIN_MM, y - 0.4, CONTENT_WIDTH_MM, headerHeight, 'F');
+      cells.forEach((lines, index) => {
+        const align = columnAlign(table, index);
+        const cell = table.header[index] ?? '';
+        applyFont(cell, size, true);
+        const slot = MARGIN_MM + physical(index, columns) * colWidth;
+        const x = align === 'left' ? slot + 1.5 : slot + colWidth - 1.5;
+        lines.forEach((line, lineIndex) => {
+          doc.text(line, x, y + lineIndex * lineHeight + lineHeight - 0.3, {
+            align,
+            isInputVisual: true,
+            isOutputVisual: true,
+          });
+        });
+      });
+      y += headerHeight;
     };
 
     drawHeader();
@@ -229,7 +319,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
       const prepared = Array.from({ length: columns }, (_, index) => {
         const cell = row[index] ?? '';
         const text = prepare(cell, size, false);
-        return (doc.splitTextToSize(text, colWidth - 3) as string[]).filter(
+        return splitShaped(text, colWidth - 3, hasArabic(cell)).filter(
           (line) => line.length > 0,
         );
       });
@@ -243,13 +333,16 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
       const rowTop = y;
       prepared.forEach((cell, index) => {
         const align = columnAlign(table, index);
-        const left =
-          align === 'left'
-            ? MARGIN_MM + index * colWidth + 1.5
-            : MARGIN_MM + index * colWidth + colWidth - 1.5;
+        const slot = MARGIN_MM + physical(index, columns) * colWidth;
+        const left = align === 'left' ? slot + 1.5 : slot + colWidth - 1.5;
+        const raw = row[index] ?? '';
         cell.forEach((line, lineIndex) => {
-          prepare(row[index] ?? '', size, false);
-          doc.text(line, left, rowTop + lineIndex * lineHeight + lineHeight - 0.3, { align });
+          applyFont(raw, size, false);
+          doc.text(line, left, rowTop + lineIndex * lineHeight + lineHeight - 0.3, {
+            align,
+            isInputVisual: true,
+            isOutputVisual: true,
+          });
         });
       });
       y = rowTop + rowHeight;
@@ -262,7 +355,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
 
   // Header block.
   drawParagraph(options.title, { size: 17, bold: true, align: 'center', gapAfter: 2 });
-  drawParagraph(options.shopLine ?? DEFAULT_SHOP_LINE, {
+  drawParagraph(options.shopLine ?? (rtl ? 'برهومنز · Barhomnz' : DEFAULT_SHOP_LINE), {
     size: 10,
     align: 'center',
     gapAfter: options.subtitle ? 1 : 3,
@@ -276,10 +369,18 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
   for (const metric of options.headline ?? []) {
     const lineSize = 11;
     ensureSpace(lineSize * 0.5 + 2);
-    prepare(metric.label, lineSize, false);
-    doc.text(metric.label, MARGIN_MM, y, { align: 'left' });
-    prepare(metric.value, lineSize, true);
-    doc.text(metric.value, PAGE_WIDTH_MM - MARGIN_MM, y, { align: 'right' });
+    const shapedLabel = prepare(metric.label, lineSize, false);
+    doc.text(shapedLabel, rtl ? PAGE_WIDTH_MM - MARGIN_MM : MARGIN_MM, y, {
+      align: rtl ? 'right' : 'left',
+      isInputVisual: true,
+      isOutputVisual: true,
+    });
+    const shapedValue = prepare(metric.value, lineSize, true);
+    doc.text(shapedValue, rtl ? MARGIN_MM : PAGE_WIDTH_MM - MARGIN_MM, y, {
+      align: rtl ? 'left' : 'right',
+      isInputVisual: true,
+      isOutputVisual: true,
+    });
     y += lineSize * 0.5 + 2;
   }
   if ((options.headline ?? []).length > 0) drawDivider();
@@ -328,9 +429,10 @@ export async function generateDailyPdf(
 
   return generateReportPdf({
     title: labels.title,
-    subtitle: `${labels.dateLabel}: ${date}`,
+    subtitle: `${labels.dateLabel}: ${displayDate(date)}`,
     shopLine: options.shopLine,
     headline,
+    rtl: options.rtl,
     tables: [buckets],
     note: options.note,
   });
@@ -366,9 +468,10 @@ export async function generateProfitPdf(
 
   return generateReportPdf({
     title: labels.title,
-    subtitle: `${labels.rangeLabel}: ${report.from} → ${report.to}`,
+    subtitle: `${labels.rangeLabel}: ${displayDate(report.from)} – ${displayDate(report.to)}`,
     shopLine: options.shopLine,
     headline,
+    rtl: options.rtl,
     tables: [byDay],
     note: options.note,
   });

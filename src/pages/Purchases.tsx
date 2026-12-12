@@ -522,7 +522,7 @@ export function Purchases() {
                               <option value="">{t.purchases.productPlaceholder}</option>
                               {products.map((product) => (
                                 <option key={product.id} value={product.id}>
-                                  {displayName(product, lang, product.sku)} · {product.sku}
+                                  {displayName(product, lang, product.sku)} ({product.sku})
                                 </option>
                               ))}
                             </select>

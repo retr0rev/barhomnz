@@ -46,6 +46,7 @@ import {
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { nextAutoSku } from './_lib/sku';
 
 export interface ProductsEnv {
   DB: DatabaseHandle;
@@ -321,64 +322,84 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
   const onHand = data.onHand ?? 0;
   const actorEmail = context.data.actor?.email ?? null;
 
-  const statements: PreparedStatement[] = [
-    db
-      .prepare(
-        `INSERT INTO products
-           (sku, name_en, name_ar, category_id, cost_usd_cents,
-            price_usd_cents, on_hand, bin_label, reorder_point, unit, active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        data.sku,
-        nameEn,
-        nameAr,
-        categoryId,
-        data.costUsdCents,
-        data.priceUsdCents,
-        onHand,
-        normalizeText(data.binLabel),
-        data.reorderPoint ?? 0,
-        data.unit ?? 'piece',
-        data.active === false ? 0 : 1,
-      ),
-  ];
+  /*
+   * Codes are optional. A blank one is generated (`A-0001`) so a shop that
+   * does not label its shelves can still create products; a manual code is
+   * kept exactly as typed. If a concurrent create takes the generated code
+   * first, retry with the next sequence (the unique index is the backstop).
+   */
+  const requestedSku = normalizeText(data.sku);
+  const autoCode = requestedSku === null;
+  let sku = requestedSku ?? (await nextAutoSku(db));
 
-  // Opening stock (spec §11): same batch, so a failure cannot leave a
-  // product without its ledger row (or vice versa). `last_insert_rowid()`
-  // refers to the product inserted by the preceding statement.
-  if (onHand > 0) {
-    statements.push(
+  const buildStatements = (): PreparedStatement[] => {
+    const statements: PreparedStatement[] = [
       db
         .prepare(
-          `INSERT INTO inventory_movements
-             (product_id, qty_delta, type, reason, note, actor)
-           VALUES (last_insert_rowid(), ?, 'adjustment', 'count_correction', 'opening stock', ?)`,
+          `INSERT INTO products
+             (sku, name_en, name_ar, category_id, cost_usd_cents,
+              price_usd_cents, on_hand, bin_label, reorder_point, unit, active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(onHand, actorEmail),
-    );
-  }
+        .bind(
+          sku,
+          nameEn,
+          nameAr,
+          categoryId,
+          data.costUsdCents,
+          data.priceUsdCents,
+          onHand,
+          normalizeText(data.binLabel),
+          data.reorderPoint ?? 0,
+          data.unit ?? 'piece',
+          data.active === false ? 0 : 1,
+        ),
+    ];
 
-  let id: number;
-  try {
-    const results = await db.batch(statements);
-    id = Number(results[0].meta.last_row_id);
-    if (!Number.isSafeInteger(id) || id <= 0) {
-      const row = await db
-        .prepare('SELECT id FROM products WHERE sku = ? COLLATE NOCASE')
-        .bind(data.sku)
-        .first<{ id: number }>();
-      if (!row) {
-        return fail('INTERNAL_ERROR', 500, 'Failed to create product');
+    // Opening stock (spec §11): same batch, so a failure cannot leave a
+    // product without its ledger row (or vice versa). `last_insert_rowid()`
+    // refers to the product inserted by the preceding statement.
+    if (onHand > 0) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO inventory_movements
+               (product_id, qty_delta, type, reason, note, actor)
+             VALUES (last_insert_rowid(), ?, 'adjustment', 'count_correction', 'opening stock', ?)`,
+          )
+          .bind(onHand, actorEmail),
+      );
+    }
+    return statements;
+  };
+
+  let id = 0;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const results = await db.batch(buildStatements());
+      id = Number(results[0].meta.last_row_id);
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        const row = await db
+          .prepare('SELECT id FROM products WHERE sku = ? COLLATE NOCASE')
+          .bind(sku)
+          .first<{ id: number }>();
+        if (!row) {
+          return fail('INTERNAL_ERROR', 500, 'Failed to create product');
+        }
+        id = row.id;
       }
-      id = row.id;
+      break;
+    } catch (err) {
+      if (isSkuConflict(err)) {
+        if (autoCode && attempt < 5) {
+          sku = await nextAutoSku(db);
+          continue;
+        }
+        return fail('SKU_CONFLICT', 409, 'A product with this SKU already exists');
+      }
+      console.error(err);
+      return fail('INTERNAL_ERROR', 500, 'Failed to create product');
     }
-  } catch (err) {
-    if (isSkuConflict(err)) {
-      return fail('SKU_CONFLICT', 409, 'A product with this SKU already exists');
-    }
-    console.error(err);
-    return fail('INTERNAL_ERROR', 500, 'Failed to create product');
   }
 
   const row = await fetchProduct(db, id);
