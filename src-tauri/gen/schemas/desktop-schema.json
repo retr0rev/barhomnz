@@ -129,6 +129,12 @@
           "markdownDescription": "IPC health check used to verify the bridge works."
         },
         {
+          "description": "Quit the app after the cashier confirms the exit dialog.",
+          "type": "string",
+          "const": "allow-quit-app",
+          "markdownDescription": "Quit the app after the cashier confirms the exit dialog."
+        },
+        {
           "description": "Save an exported PDF/CSV through the native Save dialog.",
           "type": "string",
           "const": "allow-save-file",

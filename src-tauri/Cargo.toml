@@ -1,6 +1,6 @@
 [package]
 name = "barhomnz"
-version = "0.1.0"
+version = "1.0.0"
 description = "Barhomnz — POS & Storage"
 authors = ["Barhomnz"]
 edition = "2021"

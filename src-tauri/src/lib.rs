@@ -126,6 +126,73 @@ fn app_ping() -> String {
     "pong".to_string()
 }
 
+/// Quit the whole app (every window + the bundled server).
+///
+/// The UI cannot close the window itself while a shift is open — it asks
+/// the cashier first, and this command is what "exit anyway" calls once the
+/// answer is yes. `AppHandle::exit` raises `RunEvent::Exit`, which kills the
+/// sidecar Node process.
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+/// Window geometry that survives a restart.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct WindowState {
+    width: f64,
+    height: f64,
+    maximized: bool,
+}
+
+fn read_window_state(data_dir: &PathBuf) -> Option<WindowState> {
+    let text = std::fs::read_to_string(data_dir.join("window.json")).ok()?;
+    let state: WindowState = serde_json::from_str(&text).ok()?;
+    if state.width < 900.0 || state.height < 600.0 {
+        return None;
+    }
+    Some(state)
+}
+
+/// Remember the window size (and maximized flag) before it closes.
+///
+/// While maximized the reported inner size is the screen, not the size the
+/// user picked, so the previously saved size is kept instead.
+fn save_window_state(window: &tauri::Window) {
+    let Ok(dir) = window.app_handle().path().app_data_dir() else {
+        return;
+    };
+    let dir = plain_path(dir);
+    let maximized = window.is_maximized().unwrap_or(false);
+    let (width, height) = if maximized {
+        match read_window_state(&dir) {
+            Some(previous) => (previous.width, previous.height),
+            None => return,
+        }
+    } else {
+        let Ok(scale) = window.scale_factor() else {
+            return;
+        };
+        let Ok(size) = window.inner_size() else {
+            return;
+        };
+        if scale <= 0.0 {
+            return;
+        }
+        (size.width as f64 / scale, size.height as f64 / scale)
+    };
+
+    let state = WindowState {
+        width,
+        height,
+        maximized,
+    };
+    if let Ok(text) = serde_json::to_string(&state) {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("window.json"), text);
+    }
+}
+
 /// Save bytes to a path chosen by the user in a native dialog.
 ///
 /// The webview cannot perform `anchor.download` blob downloads, so the UI
@@ -143,7 +210,12 @@ fn save_file(name: String, bytes: Vec<u8>) -> Result<Option<String>, String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![save_file, app_ping])
+        .invoke_handler(tauri::generate_handler![save_file, app_ping, quit_app])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                save_window_state(window);
+            }
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             let data_dir = handle
@@ -231,12 +303,30 @@ pub fn run() {
             // The window is created here (not in tauri.conf.json) so it only
             // ever points at a server that is already answering.
             let url = format!("http://127.0.0.1:{PORT}");
-            WebviewWindowBuilder::new(&handle, "main", WebviewUrl::External(url.parse()?))
-                .title("Barhomnz — POS & Storage")
-                .inner_size(1280.0, 820.0)
-                .min_inner_size(900.0, 600.0)
-                .center()
-                .build()?;
+            let saved = read_window_state(&data_dir);
+            let mut builder =
+                WebviewWindowBuilder::new(&handle, "main", WebviewUrl::External(url.parse()?))
+                    .title("Barhomnz — POS & Storage")
+                    .min_inner_size(900.0, 600.0)
+                    .center();
+            match &saved {
+                Some(state) => {
+                    log_line(
+                        &data_dir,
+                        &format!(
+                            "restoring window {}x{} maximized={}",
+                            state.width, state.height, state.maximized
+                        ),
+                    );
+                    builder = builder
+                        .inner_size(state.width.min(3840.0), state.height.min(2160.0))
+                        .maximized(state.maximized);
+                }
+                None => {
+                    builder = builder.inner_size(1280.0, 820.0);
+                }
+            }
+            builder.build()?;
 
             Ok(())
         })

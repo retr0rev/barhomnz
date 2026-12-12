@@ -16,3 +16,8 @@ commands.allow = ["save_file"]
 identifier = "allow-app-ping"
 description = "IPC health check used to verify the bridge works."
 commands.allow = ["app_ping"]
+
+[[permission]]
+identifier = "allow-quit-app"
+description = "Quit the app after the cashier confirms the exit dialog."
+commands.allow = ["quit_app"]

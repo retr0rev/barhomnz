@@ -4,7 +4,7 @@
  * footer.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Sidebar, type View } from './components/Sidebar'
+import { Sidebar, SHORTCUT_ORDER, type View } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { useI18n } from './i18n'
 import { inventoryApi } from './lib/api'
@@ -78,23 +78,34 @@ export default function App() {
   }, [])
 
   // Global '/' shortcut: focus the top-bar product search (Task 16 a11y).
-  // Skipped while typing (input/textarea/select/contentEditable), with a
-  // modifier held, and while a dialog or drawer is open so focus never
-  // escapes a modal.
+  // Ctrl+1…6 jump straight to a section (1 = POS … 6 = Settings) — the
+  // cashier never has to aim at the sidebar. Both are skipped while typing
+  // (input/textarea/select/contentEditable), with a modifier held where the
+  // shortcut does not ask for one, and while a dialog or drawer is open so
+  // focus never escapes a modal.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target as HTMLElement | null
       const tag = target?.tagName?.toLowerCase()
-      if (
+      const typing =
         tag === 'input' ||
         tag === 'textarea' ||
         tag === 'select' ||
-        target?.isContentEditable
-      ) {
+        target?.isContentEditable === true
+      const modalOpen = document.querySelector('[role="dialog"], [role="alertdialog"]')
+
+      if (event.ctrlKey || event.metaKey) {
+        if (event.altKey || event.shiftKey || modalOpen) return
+        const index = Number(event.key)
+        if (!Number.isInteger(index) || index < 1 || index > SHORTCUT_ORDER.length) return
+        event.preventDefault()
+        setView(SHORTCUT_ORDER[index - 1])
         return
       }
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+
+      if (event.key !== '/' || event.altKey) return
+      if (typing) return
+      if (modalOpen) return
       const search = document.getElementById('global-search')
       if (!(search instanceof HTMLInputElement)) return
       event.preventDefault()

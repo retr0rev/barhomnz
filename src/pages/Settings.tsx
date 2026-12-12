@@ -10,6 +10,7 @@ import { useI18n } from '../i18n'
 import { Button } from '../components/ui'
 import { ChangePasswordCard } from '../components/ChangePasswordCard'
 import { isPositiveDecimalString } from '../components/ShiftBar'
+import { APP_VERSION } from '../lib/version'
 import {
   ApiRequestError,
   fetchRates,
@@ -405,6 +406,60 @@ export default function SettingsPage() {
         </section>
 
         <ChangePasswordCard />
+
+        {/* About ---------------------------------------------------------- */}
+        <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm lg:p-5 xl:col-span-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-semibold text-ink">{t.about.title}</h2>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-600">
+              {t.about.version} {APP_VERSION}
+            </span>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {t.about.whatsNew}
+            </h3>
+            <ul className="mt-2 space-y-1.5 text-sm text-slate-600">
+              {t.about.items.map((item) => (
+                <li key={item} className="flex gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="mt-[0.4rem] h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+                  />
+                  <span className="leading-relaxed">{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {t.about.shortcutsTitle}
+            </h3>
+            <dl className="mt-2 space-y-1.5 text-sm">
+              {[
+                { keys: 'Ctrl + 1…6', label: t.about.shortcutNav },
+                { keys: 'Ctrl + Enter', label: t.about.shortcutSubmit },
+                { keys: '/', label: t.about.shortcutSearch },
+                { keys: 'Esc', label: t.about.shortcutEscape },
+              ].map((row) => (
+                <div key={row.keys} className="flex items-center justify-between gap-3">
+                  <dt className="text-slate-600">{row.label}</dt>
+                  <dd>
+                    <kbd className="rounded-md border border-border bg-canvas px-2 py-0.5 font-mono text-[11px] text-slate-600">
+                      {row.keys}
+                    </kbd>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <p className="border-t border-border pt-3 text-xs leading-relaxed text-slate-500">
+            {t.about.localNote}
+          </p>
+        </section>
       </div>
     </div>
   )

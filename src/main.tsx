@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { ExitGuard } from './components/ExitGuard'
 import { I18nProvider } from './i18n'
 import './index.css'
 
@@ -12,7 +13,10 @@ if (!container) {
 createRoot(container).render(
   <StrictMode>
     <I18nProvider>
+      {/* Mounted beside the shell so an open shift blocks a window close
+          even while the sign-in screen is showing. */}
       <App />
+      <ExitGuard />
     </I18nProvider>
   </StrictMode>,
 )

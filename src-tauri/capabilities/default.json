@@ -6,5 +6,11 @@
   "remote": {
     "urls": ["http://127.0.0.1:8787"]
   },
-  "permissions": ["core:default", "allow-save-file", "allow-app-ping"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-destroy",
+    "allow-save-file",
+    "allow-app-ping",
+    "allow-quit-app"
+  ]
 }

@@ -18,7 +18,7 @@
  * `closeShiftNote` explainer, and expected/counted/variance appear only in
  * the result panel of the `POST /api/shifts/:id/close` response.
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   MINOR_DIGITS,
   type CurrencyCode,
@@ -26,6 +26,7 @@ import {
 } from '../../shared/types'
 import { useI18n } from '../i18n'
 import { formatMoneyMinor } from '../lib/format'
+import { CLOSE_SHIFT_EVENT, setShiftOpen } from '../lib/shiftStatus'
 import { Button, Icon, IconButton } from './ui'
 import {
   ApiRequestError,
@@ -174,6 +175,8 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
         fetchRates(),
       ])
       setShift(current.open)
+      // Publish to the shell-wide store so the exit guard sees the same fact.
+      setShiftOpen(current.open !== null && current.open !== undefined)
       setRates(rateResponse)
     } catch {
       setLoadError(strings.errLoad)
@@ -185,6 +188,21 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
   useEffect(() => {
     void load()
   }, [load])
+
+  // External "close the shift" requests (exit guard, keyboard shortcuts):
+  // surface the same dialog the chip opens instead of silently ignoring it.
+  const shiftRef = useRef(shift)
+  useEffect(() => {
+    shiftRef.current = shift
+  }, [shift])
+  useEffect(() => {
+    const onCloseShiftRequest = () => {
+      if (shiftRef.current) openDialog('close')
+      else openDialog('open')
+    }
+    window.addEventListener(CLOSE_SHIFT_EVENT, onCloseShiftRequest)
+    return () => window.removeEventListener(CLOSE_SHIFT_EVENT, onCloseShiftRequest)
+  }, [])
 
   function openDialog(mode: DialogMode) {
     setDialog(mode)
@@ -232,6 +250,7 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
     setFormError(null)
     try {
       await apiOpenShift(floatMinor)
+      setShiftOpen(true)
       setDialog(null)
       onShiftChange?.(true)
       await load()
@@ -269,6 +288,7 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
       // the dialog behind a loading chip, or hide the summary on failure).
       setCloseResult(result)
       setShift(null)
+      setShiftOpen(false)
       onShiftChange?.(false)
     } catch {
       setFormError(strings.errClose)

@@ -12,6 +12,19 @@ import { Badge, Icon, type IconName } from './ui'
 
 export type View = 'pos' | 'inventory' | 'purchases' | 'suppliers' | 'reports' | 'settings'
 
+/**
+ * Ctrl+1…6 target order, shared with the App-level shortcut handler so the
+ * tooltip and the keybinding can never drift apart.
+ */
+export const SHORTCUT_ORDER: readonly View[] = [
+  'pos',
+  'inventory',
+  'purchases',
+  'suppliers',
+  'reports',
+  'settings',
+]
+
 interface SidebarProps {
   view: View
   onNavigate: (view: View) => void
@@ -25,16 +38,18 @@ interface NavButtonProps {
   label: string
   icon: IconName
   badge?: number
+  /** Keyboard hint shown in the tooltip, e.g. "Ctrl+1". */
+  shortcut?: string
   onClick: () => void
 }
 
-function NavButton({ active, collapsed, label, icon, badge, onClick }: NavButtonProps) {
+function NavButton({ active, collapsed, label, icon, badge, shortcut, onClick }: NavButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      title={collapsed ? label : undefined}
+      title={shortcut ? `${label} · ${shortcut}` : collapsed ? label : undefined}
       className={`flex w-full items-center gap-3 rounded-lg py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
         collapsed ? 'justify-center px-0' : 'px-3'
       } ${
@@ -99,6 +114,7 @@ export function Sidebar({ view, onNavigate, lowStockCount = 0 }: SidebarProps) {
             label={item.label}
             icon={item.icon}
             badge={item.badge}
+            shortcut={`Ctrl+${SHORTCUT_ORDER.indexOf(item.view) + 1}`}
             onClick={() => onNavigate(item.view)}
           />
         ))}
@@ -110,6 +126,7 @@ export function Sidebar({ view, onNavigate, lowStockCount = 0 }: SidebarProps) {
           collapsed={collapsed}
           label={t.nav.settings}
           icon="settings"
+          shortcut="Ctrl+6"
           onClick={() => onNavigate('settings')}
         />
         <button

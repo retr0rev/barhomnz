@@ -117,6 +117,9 @@ export function Purchases() {
   const [discardConfirm, setDiscardConfirm] = useState(false)
   const pendingRequestRef = useRef<PurchaseInput | null>(null)
   const definitiveFailureRef = useRef(false)
+  // Set by `addLine`: the product picker of the freshly added line takes
+  // focus once React has painted it, so receiving never needs the mouse.
+  const focusLineKeyRef = useRef<number | null>(null)
 
   const [history, setHistory] = useState<PurchaseDto[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
@@ -188,6 +191,15 @@ export function Purchases() {
     setFormError(null)
   }, [formSignature])
 
+  // Bring the cursor to the product picker of a line just added below.
+  useEffect(() => {
+    const key = focusLineKeyRef.current
+    if (key === null) return
+    focusLineKeyRef.current = null
+    const field = document.getElementById(`purchase-product-${key}`)
+    if (field instanceof HTMLSelectElement) field.focus()
+  }, [lines])
+
   const locked = submitting || pendingUnknown
 
   function updateLine(key: number, patch: Partial<LineDraft>) {
@@ -197,7 +209,9 @@ export function Purchases() {
   }
 
   function addLine() {
-    setLines((previous) => [...previous, blankLine()])
+    const line = blankLine()
+    focusLineKeyRef.current = line.key
+    setLines((previous) => [...previous, line])
   }
 
   function removeLine(key: number) {
@@ -354,7 +368,18 @@ export function Purchases() {
               <p className="mt-1 text-xs text-slate-500">{t.purchases.noProductsHint}</p>
             </div>
           ) : (
-            <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
+            <form
+              onSubmit={(event) => void handleSubmit(event)}
+              onKeyDown={(event) => {
+                // Ctrl/Cmd+Enter posts the receipt without reaching for the
+                // button (the cashier's hands stay on the numeric keys).
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                  event.preventDefault()
+                  event.currentTarget.requestSubmit()
+                }
+              }}
+              className="space-y-4"
+            >
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label htmlFor="purchase-supplier" className="text-xs font-medium text-slate-600">
@@ -362,7 +387,6 @@ export function Purchases() {
                   </label>
                   <select
                     id="purchase-supplier"
-                    required
                     value={supplierId}
                     disabled={locked}
                     onChange={(event) => setSupplierId(event.target.value)}
@@ -412,20 +436,9 @@ export function Purchases() {
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    {t.purchases.lines}
-                  </span>
-                  <Button
-                    variant="secondary"
-                    className="min-h-9 px-2.5 py-2 text-xs"
-                    onClick={addLine}
-                    disabled={locked}
-                  >
-                    <Icon name="plus" className="h-3.5 w-3.5" />
-                    {t.purchases.addLine}
-                  </Button>
-                </div>
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  {t.purchases.lines}
+                </span>
 
                 {lines.length === 0 ? (
                   <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-slate-500">
@@ -513,6 +526,19 @@ export function Purchases() {
                 )}
               </div>
 
+              {/* The add-line control lives under the list (1.0): it is the
+                  button a cashier hits most, and the bottom of the form is
+                  where the hand already is after typing the last line. */}
+              <Button
+                variant="secondary"
+                className="min-h-11 w-full border-dashed text-sm"
+                onClick={addLine}
+                disabled={locked}
+              >
+                <Icon name="plus" className="h-4 w-4" />
+                {t.purchases.addLine}
+              </Button>
+
               <div className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold text-ink">
                 <span>{t.purchases.total}</span>
                 <span className="tabular-nums">{formatUsdCents(totalUsdCents, lang)}</span>
@@ -559,13 +585,16 @@ export function Purchases() {
                 </p>
               ) : null}
 
-              <div className="flex items-center justify-end gap-2">
-                <Button variant="secondary" onClick={resetForm} disabled={locked}>
-                  {t.purchases.reset}
-                </Button>
-                <Button type="submit" disabled={locked || noProducts}>
-                  {submitting ? t.purchases.submitting : t.purchases.submit}
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                <p className="text-xs text-slate-400">{t.purchases.submitHint}</p>
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" onClick={resetForm} disabled={locked}>
+                    {t.purchases.reset}
+                  </Button>
+                  <Button type="submit" disabled={locked || noProducts}>
+                    {submitting ? t.purchases.submitting : t.purchases.submit}
+                  </Button>
+                </div>
               </div>
             </form>
           )}
