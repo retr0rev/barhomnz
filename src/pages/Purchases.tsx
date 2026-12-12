@@ -33,6 +33,7 @@ import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
 import { Badge, Button, Icon, IconButton } from '../components/ui'
 import { PurchaseDetail } from '../components/PurchaseDetail'
+import { OpeningImport } from '../components/OpeningImport'
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -127,6 +128,8 @@ export function Purchases() {
   const [historyError, setHistoryError] = useState<string | null>(null)
   // Receipt opened from the list; `null` shows the form + list again.
   const [detailId, setDetailId] = useState<number | null>(null)
+  // Bulk opening-stock entry (paste from Excel) replaces the page.
+  const [openingOpen, setOpeningOpen] = useState(false)
 
   const loadData = useCallback(async () => {
     setLoadingData(true)
@@ -337,6 +340,12 @@ export function Purchases() {
   const noProducts = !loadingData && products.length === 0
   const noSuppliers = !loadingData && suppliers.length === 0
 
+  if (openingOpen) {
+    return (
+      <OpeningImport onClose={() => setOpeningOpen(false)} onImported={() => void loadHistory()} />
+    )
+  }
+
   const selectedPurchase =
     detailId === null ? null : history.find((purchase) => purchase.id === detailId) ?? null
 
@@ -348,9 +357,15 @@ export function Purchases() {
 
   return (
     <div className="space-y-4 p-4 lg:p-6">
-      <header>
-        <h1 className="text-lg font-semibold text-ink">{t.purchases.title}</h1>
-        <p className="mt-0.5 text-sm text-slate-500">{t.purchases.subtitle}</p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold text-ink">{t.purchases.title}</h1>
+          <p className="mt-0.5 text-sm text-slate-500">{t.purchases.subtitle}</p>
+        </div>
+        <Button variant="secondary" onClick={() => setOpeningOpen(true)}>
+          <Icon name="plus" className="h-4 w-4" />
+          {t.opening.title}
+        </Button>
       </header>
 
       {dataError ? (

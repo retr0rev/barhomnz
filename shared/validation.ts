@@ -195,6 +195,36 @@ export const purchaseCreate = z.object({
 });
 export type PurchaseCreateInput = z.infer<typeof purchaseCreate>;
 
+/**
+ * `POST /api/import/opening` — bulk opening stock ("فواتير أول المدة").
+ *
+ * One row per product line, exactly as pasted from a spreadsheet. Rows are
+ * grouped by `supplier`, and each group posts one ordinary purchase receipt,
+ * so stock, cost and the ledger stay on the same path as manual receiving.
+ * `sku` is optional: a row without one always creates a new product.
+ */
+export const openingImportRow = z
+  .object({
+    supplier: z.string().trim().min(1).max(200),
+    category: optionalText(120),
+    sku: optionalText(64),
+    nameAr: optionalText(200),
+    nameEn: optionalText(200),
+    unit: z.enum(PRODUCT_UNITS).optional(),
+    qty: positiveInt,
+    unitCostUsdCents: nonNegativeInt,
+    priceUsdCents: nonNegativeInt.optional(),
+  })
+  .superRefine(requireNamePair);
+
+export const openingImportCreate = z.object({
+  clientRequestId,
+  invoiceRef: optionalText(100),
+  note: optionalText(1000),
+  rows: z.array(openingImportRow).min(1).max(2000),
+});
+export type OpeningImportInput = z.infer<typeof openingImportCreate>;
+
 /** `POST /api/rates` — append a revision; USD has no rate row. */
 export const rateCreate = z.object({
   currency: z.enum(RATE_CURRENCIES),

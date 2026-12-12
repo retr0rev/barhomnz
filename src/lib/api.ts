@@ -609,6 +609,48 @@ export const purchasesApi = {
   },
 }
 
+/** `POST /api/import/opening` — bulk opening stock pasted from a sheet. */
+export interface OpeningImportResult {
+  suppliersCreated: number
+  categoriesCreated: number
+  productsCreated: number
+  productsUpdated: number
+  lines: number
+  totalCostUsdCents: number
+  purchases: Array<{
+    id: number
+    supplierId: number
+    supplierName: string
+    lines: number
+    totalCostUsdCents: number
+    replayed: boolean
+  }>
+}
+
+export const openingImportApi = {
+  async create(input: {
+    clientRequestId: string
+    invoiceRef?: string | null
+    note?: string | null
+    rows: Array<{
+      supplier: string
+      category?: string | null
+      sku?: string | null
+      nameAr?: string | null
+      nameEn?: string | null
+      unit?: 'piece' | 'box' | 'set'
+      qty: number
+      unitCostUsdCents: number
+      priceUsdCents?: number
+    }>
+  }): Promise<OpeningImportResult> {
+    return requestJson<OpeningImportResult>('/import/opening', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  },
+}
+
 /** `GET /api/sales` filters; dates are inclusive `YYYY-MM-DD` business dates. */
 export interface SalesListParams {
   from?: string

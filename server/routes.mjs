@@ -20,6 +20,7 @@ import * as shifts from '../functions/api/shifts.ts';
 import * as settings from '../functions/api/settings.ts';
 import * as reports from '../functions/api/reports.ts';
 import * as suppliers from '../functions/api/suppliers.ts';
+import * as openingImport from '../functions/api/import/opening.ts';
 import * as auth from '../functions/api/auth.ts';
 
 /**
@@ -60,6 +61,9 @@ export const ROUTES = [
   // Purchases
   { method: 'GET', pattern: '/api/purchases', handler: purchases.onRequestGet },
   { method: 'POST', pattern: '/api/purchases', handler: purchases.onRequestPost },
+
+  // Bulk opening stock (paste from a spreadsheet)
+  { method: 'POST', pattern: '/api/import/opening', handler: openingImport.onRequestPost },
 
   // Sales + refunds
   { method: 'GET', pattern: '/api/sales', handler: sales.onRequestGet },

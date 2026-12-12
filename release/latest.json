@@ -1,11 +1,11 @@
 {
-  "version": "1.0.2",
-  "pub_date": "2026-12-12T16:56:45Z",
-  "notes": "قائمة الإيصالات صارت قابلة للضغط، وصفحة تفاصيل إيصال كاملة (المورد، المرجع، المستلم، البنود والتكاليف).",
+  "version": "1.0.3",
+  "pub_date": "2026-12-12T17:16:35Z",
+  "notes": "إدخال أول المدة بلصق جدول من Excel: معاينة لكل سطر، إنشاء الفئات والموردين والمنتجات، وإيصال شراء لكل مورد.",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRXNDTTdIbUlNWTVQNXRha3BaWkhTZjh0ME5INzNHWEJFU0xscW9TamQ4dURlRVkxNW94SjQrNENOQ1pScXo0cnRrbUh5QXh2S3dGd004ZmdzUEIvZm9ndTBmM09EbFFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MDk0NTkyCWZpbGU6QmFyaG9tbnpfMS4wLjJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4yCmlsaklKUUpwelFRYXluU2srTlN6SkUwMFhBQ1ROcjJKeFV4aXlONmUxM3RvRnZiOHFDeUFrQ3dxMlZQeHFVVW5YN3ZUbm1aZG5HSWFUd21ZYkJiMERRPT0K",
-      "url": "https://github.com/retr0rev/barhomnz/releases/download/v1.0.2/Barhomnz_1.0.2_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRXNDTTdIbUlNWThwMDIwMlNGUi9rVUg0cHpKNE9MRjVkSkRvd2FPUjVWZWd0YXRVdDZNVWRsUStCYm9YdXp6L1dwNWNJSUhadlRIbm80VG56THArM0MrSXErVno2M1FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MDk1NzQ5CWZpbGU6QmFyaG9tbnpfMS4wLjNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4zCkNpWnljTmJjMnFGV0dMSDNCOXV6cnR0Q2VFdExiODFqdnh1VWlMaG9DZGpXVTdHRzJDS3N0Z0xqbXlkckZiaWVNdlg3OEVSc0FnS0FnSUUyNGh5SEJRPT0K",
+      "url": "https://github.com/retr0rev/barhomnz/releases/download/v1.0.3/Barhomnz_1.0.3_x64-setup.exe"
     }
   }
 }
