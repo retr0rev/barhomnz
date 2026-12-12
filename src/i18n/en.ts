@@ -403,13 +403,12 @@ export const en = {
   about: {
     title: 'About Barhomnz',
     version: 'Version',
-    whatsNew: 'What is new in 1.1.1',
+    whatsNew: 'What is new in 1.1.2',
     items: [
-      'Arabic is the default language, with a bundled Arabic typeface and a right-to-left layout on every screen.',
-      'Product codes are optional: leave the code empty and the app assigns the next automatic one (A-0001).',
-      'Accounting terms are used consistently across the screen, receipts and reports: total due, net sales, shift reconciliation, cost.',
-      'Receipts and report PDFs print in Arabic — Arabic labels, day-first dates and right-to-left tables.',
-      'Arabic counts use correct plurals: بند واحد، بندان، 3 بنود.',
+      'A refreshed interface: calmer hierarchy, one card elevation, quieter category filters, and stock shown as a coloured dot instead of a badge on every card.',
+      'POS: the product name leads, with price and stock beneath; the item in the ticket gets a subtle ring; payment and currency are a clean segmented switch.',
+      'Inventory and reports share one header, KPI strip and table style, with actionable empty states and row hover.',
+      'Views fade in gently (and respect reduced motion), scrollbars follow the theme, and the sign-in fields are larger.',
     ],
     shortcutsTitle: 'Keyboard shortcuts',
     shortcutNav: 'Switch section (POS → Settings)',
