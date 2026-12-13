@@ -56,7 +56,7 @@ export const ADJUSTMENT_REASONS = [
   'loss',
   'return_to_supplier',
 ] as const satisfies readonly AdjustmentReason[];
-export const PRODUCT_UNITS = ['piece', 'box', 'set'] as const satisfies readonly ProductUnit[];
+export const PRODUCT_UNITS = ['piece', 'dozen', 'set', 'pack', 'kg'] as const satisfies readonly ProductUnit[];
 export const RATE_CURRENCIES = ['TL', 'SYP'] as const satisfies readonly FxRate['currency'][];
 
 /* ------------------------------------------------------------------ */
@@ -159,6 +159,8 @@ export const productCreate = z
     nameAr: optionalText(200),
     categoryId: positiveInt.nullable().optional(),
     costUsdCents: nonNegativeInt,
+    /** Reference weight in grams; only meaningful when `unit` is `kg`. */
+    weightGrams: nonNegativeInt.nullable().optional(),
     onHand: nonNegativeInt.optional(),
     binLabel: optionalText(64),
     reorderPoint: nonNegativeInt.optional(),

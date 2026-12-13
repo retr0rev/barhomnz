@@ -33,6 +33,7 @@ export interface ProductFilters {
 }
 
 const USD_INPUT_PATTERN = /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/
+const KG_INPUT_PATTERN = /^(?:\d+(?:\.\d{0,3})?|\.\d{1,3})$/
 
 function assertSafeInteger(value: number, name: string): void {
   if (!Number.isInteger(value) || !Number.isSafeInteger(value)) {
@@ -79,10 +80,45 @@ export function centsToUsdInput(cents: number): string {
 }
 
 /**
+ * Parse a weight typed in kilograms into integer grams using string math.
+ * Accepts `"1"`, `"1.25"`, `"1.250"`, `".5"` (trimmed), i.e. up to three
+ * decimal places. Throws on empty/non-numeric input, a negative value, more
+ * than three decimals, and values outside the safe-integer range.
+ */
+export function kgInputToGrams(raw: string): number {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (!KG_INPUT_PATTERN.test(value)) {
+    throw new TypeError(`Invalid kilogram weight: "${raw}"`)
+  }
+  const dot = value.indexOf('.')
+  const wholePart = dot === -1 ? value : value.slice(0, dot)
+  const fractionPart = dot === -1 ? '' : value.slice(dot + 1)
+  const whole = wholePart === '' ? 0n : BigInt(wholePart)
+  const fraction = BigInt(fractionPart.padEnd(3, '0') || '0')
+  const grams = whole * 1000n + fraction
+  if (grams > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new RangeError(`Kilogram weight exceeds the safe integer range: "${raw}"`)
+  }
+  return Number(grams)
+}
+
+/**
+ * Format integer grams back into a kilogram text-input value, trimming
+ * trailing zeros: `1250 → "1.25"`, `1000 → "1"`, `1 → "0.001"`.
+ */
+export function gramsToKgInput(grams: number): string {
+  assertSafeInteger(grams, 'grams')
+  const negative = grams < 0
+  const absolute = BigInt(Math.abs(grams))
+  const whole = absolute / 1000n
+  const fraction = (absolute % 1000n).toString().padStart(3, '0').replace(/0+$/, '')
+  return `${negative ? '-' : ''}${whole.toString()}${fraction ? `.${fraction}` : ''}`
+}
+
+/**
  * Stock status per spec C14: out = `onHand = 0`; low = `onHand > 0` and
  * `onHand <= reorderPoint`; otherwise in stock.
- */
-export function stockStatusOf(product: { onHand: number; reorderPoint: number }): StockStatus {
+ */export function stockStatusOf(product: { onHand: number; reorderPoint: number }): StockStatus {
   if (product.onHand <= 0) return 'out'
   if (product.onHand <= product.reorderPoint) return 'low'
   return 'in'

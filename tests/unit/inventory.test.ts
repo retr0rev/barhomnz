@@ -3,10 +3,47 @@ import {
   centsToUsdInput,
   countOutOfStock,
   filterProducts,
+  gramsToKgInput,
+  kgInputToGrams,
   stockStatusOf,
   usdInputToCents,
   type StockProductLike,
 } from '../../src/lib/inventory'
+
+describe('kgInputToGrams / gramsToKgInput', () => {
+  it.each([
+    ['1', 1000],
+    ['1.25', 1250],
+    ['1.250', 1250],
+    ['0.001', 1],
+    ['0', 0],
+    ['.5', 500],
+    [' 2.75 ', 2750],
+  ])('parses %j kg → %i grams exactly', (input, expected) => {
+    expect(kgInputToGrams(input)).toBe(expected)
+  })
+
+  it.each(['', '   ', '.', 'abc', '1.2345', '-1', '1,5', '1e3'])( 
+    'throws on invalid weight %j',
+    (input) => {
+      expect(() => kgInputToGrams(input)).toThrow()
+    },
+  )
+
+  it.each([
+    [1000, '1'],
+    [1250, '1.25'],
+    [750, '0.75'],
+    [1, '0.001'],
+    [0, '0'],
+  ])('renders %i grams as %j', (grams, expected) => {
+    expect(gramsToKgInput(grams)).toBe(expected)
+  })
+
+  it('rejects non-integer grams when formatting', () => {
+    expect(() => gramsToKgInput(1.5)).toThrow()
+  })
+})
 
 describe('usdInputToCents', () => {
   it.each([

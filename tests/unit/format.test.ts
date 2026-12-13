@@ -5,10 +5,23 @@ import {
   formatItemCount,
   formatMoneyMinor,
   formatUsdCents,
+  formatWeightGrams,
 } from '../../src/lib/format'
 
 /** Money is wrapped in a Unicode LTR isolate (see format.ts). */
 const _money = (s: string) => `\u2066${s}\u2069`
+
+describe('formatWeightGrams', () => {
+  it('formats grams as kilograms with up to three decimals and an LTR isolate', () => {
+    expect(formatWeightGrams(1250, 'en')).toBe(_money('1.25'))
+    expect(formatWeightGrams(1000, 'en')).toBe(_money('1'))
+    expect(formatWeightGrams(1, 'en')).toBe(_money('0.001'))
+  })
+
+  it('uses the locale decimal separator', () => {
+    expect(formatWeightGrams(1250, 'ar')).toBe(_money('1.25'))
+  })
+})
 
 describe('formatMoneyMinor', () => {
   it('formats USD cents with two decimals and an explicit code', () => {

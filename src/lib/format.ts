@@ -102,6 +102,23 @@ export function formatUsdCents(cents: number, lang: Lang = 'en'): string {
 }
 
 /**
+ * Format a reference weight stored in grams as kilograms, trimming
+ * trailing zeros (`1250 → "1.25"`, `1000 → "1"`) and isolating the number
+ * as one LTR run. The caller appends the localized unit label.
+ */
+export function formatWeightGrams(grams: number, lang: Lang = 'en'): string {
+  const safe = typeof grams === 'number' && Number.isFinite(grams) ? Math.max(0, Math.trunc(grams)) : 0
+  const whole = Math.floor(safe / 1000)
+  const fraction = safe % 1000
+  const wholeText = groupingFormatter(LOCALES[lang]).format(whole)
+  const fractionText =
+    fraction > 0
+      ? `${decimalSeparator(LOCALES[lang])}${fraction.toString().padStart(3, '0').replace(/0+$/, '')}`
+      : ''
+  return isolateLtr(`${wholeText}${fractionText}`)
+}
+
+/**
  * `2026-12-13` → `13/12/2026`. Day-first in both languages (the shop's
  * convention), always one Latin/LTR run so bidi cannot reorder it.
  */

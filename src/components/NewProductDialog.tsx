@@ -9,10 +9,13 @@
 import { useState, type FormEvent } from 'react'
 import { useI18n } from '../i18n'
 import { productsApi, type ProductSummary } from '../lib/api'
+import { kgInputToGrams } from '../lib/inventory'
 import { Button, Icon, IconButton } from './ui'
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
+
+type DialogUnit = 'piece' | 'dozen' | 'set' | 'pack' | 'kg'
 
 export function NewProductDialog({
   initialCostUsdCents,
@@ -27,7 +30,8 @@ export function NewProductDialog({
   const [sku, setSku] = useState('')
   const [nameAr, setNameAr] = useState('')
   const [nameEn, setNameEn] = useState('')
-  const [unit, setUnit] = useState<'piece' | 'box' | 'set'>('piece')
+  const [unit, setUnit] = useState<DialogUnit>('piece')
+  const [weight, setWeight] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -37,6 +41,15 @@ export function NewProductDialog({
     if (!nameAr.trim() && !nameEn.trim()) {
       setError(t.purchases.errNewName)
       return
+    }
+    let weightGrams: number | null = null
+    if (unit === 'kg' && weight.trim() !== '') {
+      try {
+        weightGrams = kgInputToGrams(weight)
+      } catch {
+        setError(t.inventory.errWeight)
+        return
+      }
     }
 
     setSaving(true)
@@ -48,6 +61,7 @@ export function NewProductDialog({
         nameEn: nameEn.trim() || null,
         unit,
         costUsdCents: initialCostUsdCents ?? 0,
+        weightGrams,
         onHand: 0,
       })
       onCreated(product)
@@ -98,14 +112,32 @@ export function NewProductDialog({
             <span className="text-xs font-medium text-slate-600">{t.purchases.unitLabel}</span>
             <select
               value={unit}
-              onChange={(event) => setUnit(event.target.value as 'piece' | 'box' | 'set')}
+              onChange={(event) => {
+                const next = event.target.value as DialogUnit
+                setUnit(next)
+                if (next !== 'kg') setWeight('')
+              }}
               className={INPUT_CLASS}
             >
               <option value="piece">{t.units.piece}</option>
-              <option value="box">{t.units.box}</option>
+              <option value="dozen">{t.units.dozen}</option>
               <option value="set">{t.units.set}</option>
+              <option value="pack">{t.units.pack}</option>
+              <option value="kg">{t.units.kg}</option>
             </select>
           </label>
+          {unit === 'kg' ? (
+            <label className="space-y-1.5 sm:col-span-2">
+              <span className="text-xs font-medium text-slate-600">{t.inventory.weightKg}</span>
+              <input
+                inputMode="decimal"
+                value={weight}
+                onChange={(event) => setWeight(event.target.value)}
+                placeholder={t.inventory.weightPlaceholder}
+                className={INPUT_CLASS}
+              />
+            </label>
+          ) : null}
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-slate-600">{t.purchases.nameAr}</span>
             <input

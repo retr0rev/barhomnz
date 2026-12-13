@@ -8,7 +8,7 @@ describe('parseOpeningTable', () => {
   it('reads an Arabic header row and maps every column', () => {
     const text = [
       'المورد\tالفئة\tالرمز\tالاسم العربي\tالاسم الإنجليزي\tالوحدة\tالكمية\tالكلفة',
-      'شركة الخطيب\tمواد غذائية\t1001\tسكر\tSugar\tكيس\t120\t0.85',
+      'شركة الخطيب\tمواد غذائية\t1001\tسكر\tSugar\tدستة\t120\t0.85',
     ].join('\n')
 
     const { rows, hasHeader } = parseOpeningTable(text)
@@ -20,11 +20,24 @@ describe('parseOpeningTable', () => {
       sku: '1001',
       nameAr: 'سكر',
       nameEn: 'Sugar',
-      unit: 'box',
+      unit: 'dozen',
       qty: 120,
       unitCostUsdCents: 85,
       errors: [],
     })
+  })
+
+  it('maps the new pack and kilogram unit aliases', () => {
+    const text = [
+      'المورد,الرمز,الاسم العربي,الوحدة,الكمية,الكلفة',
+      'مورد,A1,سيريه,سيريه,3,10',
+      'مورد,A2,أرز,كيلوغرام,2,4',
+      'مورد,A3,علب,علبة,1,2',
+    ].join('\n')
+
+    const { rows } = parseOpeningTable(text)
+    expect(rows.map((row) => row.unit)).toEqual(['pack', 'kg', 'dozen'])
+    expect(rows.every((row) => row.errors.length === 0)).toBe(true)
   })
 
   it('accepts an English header and ignores unknown extra columns', () => {

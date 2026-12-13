@@ -70,6 +70,7 @@ interface ProductRow {
   bin_label: string | null;
   reorder_point: number;
   unit: string;
+  weight_grams: number | null;
   active: number;
 }
 
@@ -84,12 +85,13 @@ interface ProductDto {
   binLabel: string | null;
   reorderPoint: number;
   unit: string;
+  weightGrams: number | null;
   active: boolean;
 }
 
 const PRODUCT_SELECT = `
   SELECT id, sku, name_en, name_ar, category_id, cost_usd_cents,
-         on_hand, bin_label, reorder_point, unit, active
+         on_hand, bin_label, reorder_point, unit, weight_grams, active
     FROM products`;
 
 /* Local patch primitives (mirroring shared/validation.ts internals,
@@ -116,6 +118,7 @@ const productPatch = z.object({
   nameAr: optionalText(200),
   categoryId: positiveInt.nullable().optional(),
   costUsdCents: nonNegativeInt.optional(),
+  weightGrams: nonNegativeInt.nullable().optional(),
   binLabel: optionalText(64),
   reorderPoint: nonNegativeInt.optional(),
   unit: z.enum(PRODUCT_UNITS).optional(),
@@ -134,6 +137,7 @@ function toDto(row: ProductRow): ProductDto {
     binLabel: row.bin_label?.trim() ? row.bin_label : null,
     reorderPoint: row.reorder_point,
     unit: row.unit,
+    weightGrams: row.weight_grams,
     active: row.active === 1,
   };
 }
@@ -334,8 +338,8 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
         .prepare(
           `INSERT INTO products
              (sku, name_en, name_ar, category_id, cost_usd_cents,
-              on_hand, bin_label, reorder_point, unit, active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              on_hand, bin_label, reorder_point, unit, weight_grams, active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           sku,
@@ -347,6 +351,7 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
           normalizeText(data.binLabel),
           data.reorderPoint ?? 0,
           data.unit ?? 'piece',
+          data.weightGrams ?? null,
           data.active === false ? 0 : 1,
         ),
     ];
@@ -442,7 +447,7 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
       .prepare(
         `UPDATE products
             SET sku = ?, name_en = ?, name_ar = ?, category_id = ?,
-                cost_usd_cents = ?, bin_label = ?,
+                cost_usd_cents = ?, weight_grams = ?, bin_label = ?,
                 reorder_point = ?, unit = ?, active = ?,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
           WHERE id = ?`,
@@ -453,6 +458,7 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
         nameAr,
         categoryId,
         data.costUsdCents ?? existing.cost_usd_cents,
+        data.weightGrams === undefined ? existing.weight_grams : data.weightGrams,
         data.binLabel === undefined ? normalizeText(existing.bin_label) : normalizeText(data.binLabel),
         data.reorderPoint ?? existing.reorder_point,
         data.unit ?? existing.unit,

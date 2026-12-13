@@ -64,7 +64,7 @@ import {
 import { isAmbiguousSaleError, parseMoneyInput, saleErrorKey, validateCheckout } from '../lib/checkout'
 import { DecimalParseError, type DecimalParseReason } from '../components/ShiftBar'
 import { useShiftOpen, setShiftOpen as publishShiftOpen } from '../lib/shiftStatus'
-import { formatBusinessDate, formatItemCount, formatMoneyMinor, formatProductCount, formatUsdCents } from '../lib/format'
+import { formatBusinessDate, formatItemCount, formatMoneyMinor, formatProductCount, formatUsdCents, formatWeightGrams } from '../lib/format'
 import { centsToUsdInput, usdInputToCents } from '../lib/inventory'
 import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt } from '../lib/receipt'
@@ -877,6 +877,14 @@ export function Pos({ query }: PosProps) {
                           {formatUsdCents(product.costUsdCents ?? 0, lang)}
                         </span>
                       </p>
+                      {product.unit === 'kg' && product.weightGrams != null ? (
+                        <p className="text-[11px] text-slate-500">
+                          {t.pos.weight}{' '}
+                          <span className="tabular-nums text-slate-600">
+                            {formatWeightGrams(product.weightGrams, lang)} {t.units.kg}
+                          </span>
+                        </p>
+                      ) : null}
                       <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
                         <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
                         {t.stock[state]} · <span className="tabular-nums">{product.onHand}</span>

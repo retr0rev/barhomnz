@@ -146,9 +146,13 @@ function displayName(
   return primary || secondary || fallback
 }
 
-/** Backend units are `piece|box|set`; unknown values render verbatim. */
+/** Backend units are `piece|dozen|set|pack|kg`; unknown values render verbatim. */
+const KNOWN_UNITS = ['piece', 'dozen', 'set', 'pack', 'kg'] as const
+
 function unitLabel(unit: string, units: Messages['units']): string {
-  if (unit === 'piece' || unit === 'box' || unit === 'set') return units[unit]
+  if ((KNOWN_UNITS as readonly string[]).includes(unit)) {
+    return units[unit as (typeof KNOWN_UNITS)[number]]
+  }
   return unit
 }
 

@@ -40,6 +40,8 @@ export interface ProductSummary {
    * that need it should fall back to `0`.
    */
   costUsdCents?: number
+  /** Reference weight in grams; only set for kilogram products. */
+  weightGrams?: number | null
   onHand: number
   reorderPoint: number
   unit: ProductUnit
@@ -65,6 +67,7 @@ export interface ProductInput {
   nameAr?: string | null
   categoryId?: number | null
   costUsdCents: number
+  weightGrams?: number | null
   /** Opening stock; recorded server-side as a count-correction movement. */
   onHand?: number
   binLabel?: string | null
@@ -150,7 +153,9 @@ function objectOrNull(value: unknown): Record<string, unknown> | null {
 }
 
 function productUnit(value: unknown): ProductUnit {
-  return value === 'box' || value === 'set' ? value : 'piece'
+  return value === 'dozen' || value === 'set' || value === 'pack' || value === 'kg'
+    ? value
+    : 'piece'
 }
 
 /** Defensive map of a backend product DTO (`null` names stay null). */
@@ -162,6 +167,7 @@ function mapProduct(raw: unknown): ProductSummary {
     nameEn: nullableText(row.nameEn),
     nameAr: nullableText(row.nameAr),
     costUsdCents: finiteNumber(row.costUsdCents),
+    weightGrams: nullableFiniteNumber(row.weightGrams),
     onHand: finiteNumber(row.onHand),
     reorderPoint: finiteNumber(row.reorderPoint),
     unit: productUnit(row.unit),
@@ -635,7 +641,7 @@ export const openingImportApi = {
       sku?: string | null
       nameAr?: string | null
       nameEn?: string | null
-      unit?: 'piece' | 'box' | 'set'
+      unit?: ProductUnit
       qty: number
       unitCostUsdCents: number
     }>

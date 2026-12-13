@@ -27,11 +27,13 @@ import {
   centsToUsdInput,
   countOutOfStock,
   filterProducts,
+  gramsToKgInput,
+  kgInputToGrams,
   stockStatusOf,
   usdInputToCents,
   type StockStatus,
 } from '../lib/inventory'
-import { formatUsdCents } from '../lib/format'
+import { formatUsdCents, formatWeightGrams } from '../lib/format'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
 import { Badge, Button, EmptyState, Icon, IconButton, PageHeader, useEscapeKey, type BadgeTone } from '../components/ui'
@@ -52,7 +54,7 @@ const STOCK_LABEL_KEYS: Record<StockStatus, 'inStock' | 'lowStock' | 'outOfStock
   out: 'outOfStock',
 }
 
-const PRODUCT_UNITS: ProductUnit[] = ['piece', 'box', 'set']
+const PRODUCT_UNITS: ProductUnit[] = ['piece', 'dozen', 'set', 'pack', 'kg']
 
 /** Suggested household-goods categories (§5/C8) — offered, never auto-seeded. */
 const SUGGESTED_CATEGORIES: Array<{ nameEn: string; nameAr: string }> = [
@@ -72,6 +74,7 @@ interface ProductForm {
   nameAr: string
   categoryId: string
   cost: string
+  weight: string
   openingQty: string
   bin: string
   reorderPoint: string
@@ -84,6 +87,7 @@ const EMPTY_PRODUCT_FORM: ProductForm = {
   nameAr: '',
   categoryId: '',
   cost: '',
+  weight: '',
   openingQty: '0',
   bin: '',
   reorderPoint: '0',
@@ -223,6 +227,10 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       nameAr: product.nameAr ?? '',
       categoryId: product.categoryId === null ? '' : String(product.categoryId),
       cost: centsToUsdInput(product.costUsdCents ?? 0),
+      weight:
+        product.unit === 'kg' && product.weightGrams != null
+          ? gramsToKgInput(product.weightGrams)
+          : '',
       openingQty: String(product.onHand),
       bin: product.binLabel ?? '',
       reorderPoint: String(product.reorderPoint),
@@ -260,6 +268,15 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       setFormError(t.inventory.errMoney)
       return
     }
+    let weightGrams: number | null = null
+    if (form.unit === 'kg' && form.weight.trim() !== '') {
+      try {
+        weightGrams = kgInputToGrams(form.weight)
+      } catch {
+        setFormError(t.inventory.errWeight)
+        return
+      }
+    }
     const reorderPoint = parseNonNegativeInt(form.reorderPoint)
     if (reorderPoint === null) {
       setFormError(t.inventory.errReorder)
@@ -282,6 +299,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       nameAr,
       categoryId,
       costUsdCents,
+      weightGrams,
       binLabel: form.bin.trim() || null,
       reorderPoint,
       unit: form.unit,
@@ -624,6 +642,9 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                     {t.inventory.columnQty}
                   </th>
                   <th scope="col" className="px-4 py-2.5 text-start font-medium">
+                    {t.inventory.weight}
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnCost}
                   </th>
                   <th scope="col" className="px-4 py-2.5 text-start font-medium">
@@ -651,6 +672,11 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                       <td className="px-4 py-2.5 text-slate-600">{product.binLabel ?? '—'}</td>
                       <td className="px-4 py-2.5 tabular-nums text-slate-600">
                         {product.onHand} {t.units[product.unit]}
+                      </td>
+                      <td className="px-4 py-2.5 tabular-nums text-slate-600">
+                        {product.unit === 'kg' && product.weightGrams != null
+                          ? `${formatWeightGrams(product.weightGrams, lang)} ${t.units.kg}`
+                          : '—'}
                       </td>
                       <td className="px-4 py-2.5 tabular-nums text-slate-600">
                         {formatUsdCents(product.costUsdCents ?? 0, lang)}
@@ -989,9 +1015,10 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                 <select
                   id="product-unit"
                   value={form.unit}
-                  onChange={(event) =>
-                    setForm({ ...form, unit: event.target.value as ProductUnit })
-                  }
+                  onChange={(event) => {
+                    const unit = event.target.value as ProductUnit
+                    setForm({ ...form, unit, weight: unit === 'kg' ? form.weight : '' })
+                  }}
                   className={INPUT_CLASS}
                 >
                   {PRODUCT_UNITS.map((unit) => (
@@ -1001,6 +1028,21 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                   ))}
                 </select>
               </div>
+              {form.unit === 'kg' ? (
+                <div className="space-y-1.5">
+                  <label htmlFor="product-weight" className="text-xs font-medium text-slate-600">
+                    {t.inventory.weightKg}
+                  </label>
+                  <input
+                    id="product-weight"
+                    inputMode="decimal"
+                    value={form.weight}
+                    onChange={(event) => setForm({ ...form, weight: event.target.value })}
+                    placeholder={t.inventory.weightPlaceholder}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              ) : null}
             </div>
 
             {formError ? (

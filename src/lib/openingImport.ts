@@ -12,6 +12,8 @@
  *  - Arabic-Indic digits, `٬`/`,` thousands separators, `٫` decimal comma.
  */
 
+import type { ProductUnit } from '../../shared/types'
+
 export const OPENING_COLUMNS = [
   'supplier',
   'category',
@@ -35,7 +37,7 @@ export interface ParsedOpeningRow {
   sku: string | null
   nameAr: string | null
   nameEn: string | null
-  unit: 'piece' | 'box' | 'set'
+  unit: ProductUnit
   qty: number | null
   unitCostUsdCents: number | null
   errors: OpeningError[]
@@ -62,7 +64,7 @@ const HEADER_ALIASES: Record<OpeningColumn, readonly string[]> = {
   cost: ['cost', 'unit cost', 'buy price', 'purchase price', 'الكلفة', 'التكلفة', 'سعر الشراء', 'سعر الكلفة'],
 }
 
-const UNIT_ALIASES: Record<string, 'piece' | 'box' | 'set'> = {
+const UNIT_ALIASES: Record<string, ProductUnit> = {
   piece: 'piece',
   pieces: 'piece',
   pc: 'piece',
@@ -71,23 +73,40 @@ const UNIT_ALIASES: Record<string, 'piece' | 'box' | 'set'> = {
   حبات: 'piece',
   قطعة: 'piece',
   قطع: 'piece',
-  box: 'box',
-  boxes: 'box',
-  صندوق: 'box',
-  صناديق: 'box',
-  علبة: 'box',
-  علب: 'box',
-  كيس: 'box',
-  أكياس: 'box',
-  كرتون: 'box',
-  كرتونة: 'box',
-  باكيت: 'box',
+  dozen: 'dozen',
+  dozens: 'dozen',
+  دستة: 'dozen',
+  دسته: 'dozen',
+  دزينة: 'dozen',
+  box: 'dozen',
+  boxes: 'dozen',
+  علبة: 'dozen',
+  علب: 'dozen',
+  pack: 'pack',
+  packs: 'pack',
+  سيريه: 'pack',
+  سيريهات: 'pack',
+  كيس: 'pack',
+  أكياس: 'pack',
+  كرتون: 'pack',
+  كرتونة: 'pack',
+  صندوق: 'pack',
+  صناديق: 'pack',
+  باكيت: 'pack',
   set: 'set',
   sets: 'set',
   طقم: 'set',
   أطقم: 'set',
-  دستة: 'set',
-  دزينة: 'set',
+  kg: 'kg',
+  kilogram: 'kg',
+  kilograms: 'kg',
+  kilo: 'kg',
+  kilos: 'kg',
+  كيلو: 'kg',
+  كيلوغرام: 'kg',
+  'كيلو غرام': 'kg',
+  كغ: 'kg',
+  كغم: 'kg',
 }
 
 const ARABIC_INDIC = '٠١٢٣٤٥٦٧٨٩'
@@ -166,7 +185,7 @@ function matchHeader(cell: string): OpeningColumn | null {
   return null
 }
 
-function mapUnit(raw: string | undefined): 'piece' | 'box' | 'set' {
+function mapUnit(raw: string | undefined): ProductUnit {
   if (!raw) return 'piece'
   return UNIT_ALIASES[raw.trim().toLowerCase()] ?? 'piece'
 }
