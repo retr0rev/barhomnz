@@ -5,11 +5,12 @@
  * real `src/lib/cart.ts` cart (`addToCart`/`increment`/`decrement` clamp to
  * `onHand`; the server stays authoritative at checkout), persisted to
  * `localStorage` under `barhomnz-cart-v1` and pruned against the catalog
- * whenever products (re)load. Checkout rules live in `src/lib/checkout.ts`
+ * whenever products (re)load. Each line carries a manually entered USD
+ * price. Checkout rules live in `src/lib/checkout.ts`
  * (`validateCheckout` gates the Pay CTA, `parseMoneyInput` parses the
- * payment-currency discount/tendered inputs, `saleErrorKey` maps server
- * codes to `checkout.*` messages). The search query is owned by App and
- * shared with the top bar.
+ * payment-currency tendered input, `saleErrorKey` maps server codes to
+ * `checkout.*` messages). The search query is owned by App and shared with
+ * the top bar.
  *
  * Idempotency-key lifecycle (`clientRequestId`, generated lazily at the
  * first submit attempt via a ref): the same key is kept across retries of
@@ -52,8 +53,10 @@ import {
   decrement,
   emptyCart,
   increment,
+  priceIssue,
   previewTotals,
   removeLine,
+  setLinePrice,
   subtotalUsdCents,
   type CartState,
   type PreviewTotals,
@@ -62,6 +65,7 @@ import { isAmbiguousSaleError, parseMoneyInput, saleErrorKey, validateCheckout }
 import { DecimalParseError, type DecimalParseReason } from '../components/ShiftBar'
 import { useShiftOpen, setShiftOpen as publishShiftOpen } from '../lib/shiftStatus'
 import { formatBusinessDate, formatItemCount, formatMoneyMinor, formatProductCount, formatUsdCents } from '../lib/format'
+import { centsToUsdInput, usdInputToCents } from '../lib/inventory'
 import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt } from '../lib/receipt'
 import { saleToReceiptDto } from '../lib/receiptFromSale'
@@ -124,10 +128,22 @@ function pruneCart(cart: CartState, products: ProductSummary[]): CartState {
     const product = byId.get(line.productId)
     if (!product) return []
     const qty = Number.isFinite(line.qty) ? Math.min(Math.trunc(line.qty), product.onHand) : 0
-    return qty >= 1 ? [{ productId: line.productId, qty }] : []
+    if (qty < 1) return []
+    const price =
+      typeof line.unitPriceUsdCents === 'number' &&
+      Number.isSafeInteger(line.unitPriceUsdCents) &&
+      line.unitPriceUsdCents > 0
+        ? line.unitPriceUsdCents
+        : null
+    return [{ productId: line.productId, qty, unitPriceUsdCents: price }]
   })
   const unchanged =
-    lines.length === cart.lines.length && lines.every((line, index) => line.qty === cart.lines[index].qty)
+    lines.length === cart.lines.length &&
+    lines.every(
+      (line, index) =>
+        line.qty === cart.lines[index].qty &&
+        line.unitPriceUsdCents === cart.lines[index].unitPriceUsdCents,
+    )
   return unchanged ? cart : { lines }
 }
 
@@ -142,19 +158,40 @@ function loadStoredCart(): CartState {
     const seen = new Set<number>()
     const lines: CartState['lines'] = []
     for (const entry of parsed.lines) {
-      const row = entry as { productId?: unknown; qty?: unknown } | null
+      const row = entry as {
+        productId?: unknown
+        qty?: unknown
+        unitPriceUsdCents?: unknown
+      } | null
       if (!row || typeof row !== 'object') continue
-      const { productId, qty } = row
+      const { productId, qty, unitPriceUsdCents } = row
       if (!Number.isSafeInteger(productId) || (productId as number) <= 0) continue
       if (!Number.isSafeInteger(qty) || (qty as number) <= 0) continue
       if (seen.has(productId as number)) continue
       seen.add(productId as number)
-      lines.push({ productId: productId as number, qty: qty as number })
+      const price =
+        typeof unitPriceUsdCents === 'number' &&
+        Number.isSafeInteger(unitPriceUsdCents) &&
+        unitPriceUsdCents > 0
+          ? unitPriceUsdCents
+          : null
+      lines.push({ productId: productId as number, qty: qty as number, unitPriceUsdCents: price })
     }
     return { lines }
   } catch {
     return emptyCart()
   }
+}
+
+/** Raw text of the manual USD price inputs, keyed by product id. */
+function priceTextsFromCart(cart: CartState): Record<number, string> {
+  const texts: Record<number, string> = {}
+  for (const line of cart.lines) {
+    if (line.unitPriceUsdCents !== null && line.unitPriceUsdCents > 0) {
+      texts[line.productId] = centsToUsdInput(line.unitPriceUsdCents)
+    }
+  }
+  return texts
 }
 
 interface MoneyParse {
@@ -260,7 +297,9 @@ export function Pos({ query }: PosProps) {
   // Payment intent.
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [currency, setCurrency] = useState<CurrencyCode>('USD')
-  const [discountText, setDiscountText] = useState('')
+  const [priceTexts, setPriceTexts] = useState<Record<number, string>>(() =>
+    priceTextsFromCart(loadStoredCart()),
+  )
   const [tenderedText, setTenderedText] = useState('')
   const [shamcashNo, setShamcashNo] = useState('')
 
@@ -381,7 +420,9 @@ export function Pos({ query }: PosProps) {
   // A cart change after a failed attempt is a new intent: drop the pending
   // idempotency key so the next submit generates a fresh one. Retries with
   // an unchanged cart keep the same key (server replays / no-ops safely).
-  const cartSignature = cart.lines.map((line) => `${line.productId}:${line.qty}`).join(',')
+  const cartSignature = cart.lines
+    .map((line) => `${line.productId}:${line.qty}:${line.unitPriceUsdCents ?? ''}`)
+    .join(',')
   useEffect(() => {
     if (failedAttemptRef.current) {
       clientRequestIdRef.current = null
@@ -400,45 +441,42 @@ export function Pos({ query }: PosProps) {
 
   const ticketLines = cart.lines.flatMap((line) => {
     const product = productsById.get(line.productId)
-    return product ? [{ product, qty: line.qty }] : []
+    return product ? [{ product, qty: line.qty, unitPriceUsdCents: line.unitPriceUsdCents }] : []
   })
 
-  let subtotalCents = 0
-  try {
-    subtotalCents = subtotalUsdCents(cart, productsById)
-  } catch (error) {
-    if (!(error instanceof CartError)) throw error
-    subtotalCents = ticketLines.reduce((sum, line) => sum + line.product.priceUsdCents * line.qty, 0)
-  }
+  const subtotalCents = subtotalUsdCents(cart)
   const ticketCount = ticketLines.reduce((sum, line) => sum + line.qty, 0)
+
+  // Per-line price issues against the product cost (رأس المال). The first
+  // one blocks Pay; the ticket shows the message under the offending line.
+  const priceIssues = new Map<number, 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST'>()
+  let firstPriceError: 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST' | null = null
+  for (const line of cart.lines) {
+    const product = productsById.get(line.productId)
+    if (!product) continue
+    const issue = priceIssue(line.unitPriceUsdCents, product.costUsdCents ?? 0)
+    if (issue !== null) {
+      priceIssues.set(line.productId, issue)
+      if (firstPriceError === null) firstPriceError = issue
+    }
+  }
 
   const selectedRate: FxRate | null =
     currency === 'USD' ? null : (ratesResponse?.rates[currency] ?? null)
   const ratePresent = currency === 'USD' || selectedRate !== null
   const showNoRateWarning = currency !== 'USD' && ratesResponse !== null && selectedRate === null
 
-  const discountParsed = tryParseMoney(discountText, currency, false)
   const tenderedParsed = tryParseMoney(tenderedText, currency, true)
 
   let preview: PreviewTotals | null = null
-  let previewErrorCode: string | null = null
-  if (!cart.lines.length || !ratePresent || discountParsed.minor === null) {
+  if (!cart.lines.length || !ratePresent) {
     preview = null
   } else {
-    try {
-      preview = previewTotals({
-        subtotalUsdCents: subtotalCents,
-        discountPaymentMinor: discountParsed.minor,
-        rate: selectedRate,
-        currency,
-      })
-    } catch (error) {
-      if (error instanceof CartError) {
-        previewErrorCode = error.code
-      } else {
-        throw error
-      }
-    }
+    preview = previewTotals({
+      subtotalUsdCents: subtotalCents,
+      rate: selectedRate,
+      currency,
+    })
   }
   const convertedSubtotalMinor = preview?.convertedSubtotalMinor ?? null
   const totalDueMinor = preview?.totalDueMinor ?? null
@@ -452,20 +490,16 @@ export function Pos({ query }: PosProps) {
     shiftOpen,
     currency,
     ratePresent,
-    discountMinor: discountParsed.minor,
+    priceError: firstPriceError,
     tenderedMinor: tenderedParsed.minor,
     method: paymentMethod,
     shamcashNo,
     totalDueMinor,
-    subtotalUsdCents: subtotalCents,
-    rate: selectedRate,
-    convertedSubtotalMinor,
   })
   const submitDisabled =
     processing ||
     pendingUnknown ||
     validation !== null ||
-    discountParsed.reason !== null ||
     tenderedParsed.reason !== null
   // While a sale result is unknown the whole ticket is frozen: editing it
   // would silently change the intent behind the pending idempotency key.
@@ -474,12 +508,39 @@ export function Pos({ query }: PosProps) {
   function handleCurrencyChange(next: CurrencyCode) {
     if (locked || next === currency) return
     setCurrency(next)
-    // Discount/tendered are entered in the payment currency (C4); carrying
-    // the same digits into another currency would silently reinterpret
-    // them, so reset both inputs on a currency switch.
-    setDiscountText('')
+    // Tendered is entered in the payment currency (C4); carrying the same
+    // digits into another currency would silently reinterpret them, so
+    // reset it on a currency switch.
     setTenderedText('')
     setServerError(null)
+  }
+
+  /** Type a manual USD unit price on one ticket line. */
+  function handleLinePriceChange(productId: number, text: string) {
+    setPriceTexts((previous) => ({ ...previous, [productId]: text }))
+    let cents: number | null = null
+    if (text.trim() !== '') {
+      try {
+        cents = usdInputToCents(text)
+      } catch {
+        cents = null
+      }
+    }
+    setCart((previous) => setLinePrice(previous, productId, cents))
+  }
+
+  /** Add a product from the grid; a brand-new line starts with a blank price. */
+  function handleAddProduct(product: ProductSummary) {
+    const alreadyOnTicket = cartQty(cart, product.id) > 0
+    setCart((previous) => addToCart(previous, product))
+    if (!alreadyOnTicket) {
+      setPriceTexts((previous) => {
+        if (!(product.id in previous)) return previous
+        const next = { ...previous }
+        delete next[product.id]
+        return next
+      })
+    }
   }
 
   function handleMethodChange(next: PaymentMethod) {
@@ -491,7 +552,7 @@ export function Pos({ query }: PosProps) {
   function handleClearTicket() {
     if (locked) return
     setCart(clearCart())
-    setDiscountText('')
+    setPriceTexts({})
     setTenderedText('')
     setShamcashNo('')
     setServerError(null)
@@ -537,7 +598,7 @@ export function Pos({ query }: PosProps) {
       setSaleActionError(null)
       setCompletedSale(dto)
       setCart(clearCart())
-      setDiscountText('')
+      setPriceTexts({})
       setTenderedText('')
       setShamcashNo('')
       void reloadProducts()
@@ -585,11 +646,6 @@ export function Pos({ query }: PosProps) {
   async function submitSale(options?: { acknowledgeDuplicateShamcash?: boolean }): Promise<void> {
     if (processing || pendingUnknown) return
 
-    const discountMinor = discountParsed.minor
-    if (discountText.trim() !== '' && discountMinor === null) {
-      setServerError(parseMessageFor(discountText))
-      return
-    }
     const tenderedMinor =
       paymentMethod === 'cash' && tenderedText.trim() !== '' ? tenderedParsed.minor : null
     if (paymentMethod === 'cash' && tenderedText.trim() !== '' && tenderedMinor === null) {
@@ -607,7 +663,6 @@ export function Pos({ query }: PosProps) {
         cart,
         productsById,
         clientRequestId: clientRequestIdRef.current,
-        discountPaymentMinor: discountMinor ?? 0,
         paymentMethod,
         paymentCurrency: currency,
         tenderedMinor: tenderedMinor ?? undefined,
@@ -790,7 +845,7 @@ export function Pos({ query }: PosProps) {
                 <article
                   key={product.id}
                   onClick={() => {
-                    if (!addDisabled) setCart((previous) => addToCart(previous, product))
+                    if (!addDisabled) handleAddProduct(product)
                   }}
                   className={`group flex cursor-pointer flex-col gap-2.5 rounded-xl border bg-card p-3.5 shadow-card transition-[border-color,box-shadow] duration-150 hover:border-primary/35 hover:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     qty > 0 ? 'border-primary/40 ring-1 ring-inset ring-primary/10' : 'border-border'
@@ -816,8 +871,11 @@ export function Pos({ query }: PosProps) {
                   </p>
                   <div className="mt-auto flex items-end justify-between gap-2 pt-1">
                     <div className="min-w-0">
-                      <p className="text-base font-semibold leading-tight tabular-nums text-ink">
-                        {formatUsdCents(product.priceUsdCents, lang)}
+                      <p className="text-[11px] text-slate-500">
+                        {t.checkout.costRef}{' '}
+                        <span className="font-medium tabular-nums text-slate-600">
+                          {formatUsdCents(product.costUsdCents ?? 0, lang)}
+                        </span>
                       </p>
                       <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
                         <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
@@ -847,7 +905,7 @@ export function Pos({ query }: PosProps) {
                         aria-label={`${t.pos.add}: ${name}`}
                         onClick={(event) => {
                           event.stopPropagation()
-                          setCart((previous) => addToCart(previous, product))
+                          handleAddProduct(product)
                         }}
                         disabled={addDisabled}
                         className="h-9 w-9 rounded-lg bg-primary text-white hover:bg-indigo-600 hover:text-white disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100"
@@ -915,46 +973,86 @@ export function Pos({ query }: PosProps) {
             <ul className="divide-y divide-border">
               {ticketLines.map((line) => {
                 const name = displayName(line.product, lang, line.product.sku)
+                const issue = priceIssues.get(line.product.id) ?? null
+                const unitPrice = line.unitPriceUsdCents
                 return (
-                  <li key={line.product.id} className="flex items-start gap-2 py-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-ink">{name}</p>
-                      <p className="mt-0.5 text-xs tabular-nums text-slate-500">
-                        {formatUsdCents(line.product.priceUsdCents, lang)} × {line.qty}
-                      </p>
-                    </div>
-                    <span className="w-20 shrink-0 text-end text-sm font-semibold tabular-nums text-ink">
-                      {formatUsdCents(line.product.priceUsdCents * line.qty, lang)}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <IconButton
-                        aria-label={`${t.ticket.decrement}: ${name}`}
-                        onClick={() => setCart((previous) => decrement(previous, line.product.id))}
-                        disabled={locked}
-                        className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-slate-50"
-                      >
-                        <Icon name="minus" className="h-4 w-4" />
-                      </IconButton>
-                      <span className="w-5 text-center text-sm font-semibold tabular-nums text-ink">
-                        {line.qty}
+                  <li key={line.product.id} className="space-y-1.5 py-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="min-w-0 truncate text-sm font-medium text-ink">{name}</p>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">
+                        {unitPrice === null ? '—' : formatUsdCents(unitPrice * line.qty, lang)}
                       </span>
-                      <IconButton
-                        aria-label={`${t.ticket.increment}: ${name}`}
-                        onClick={() => setCart((previous) => increment(previous, line.product))}
-                        disabled={locked || line.qty >= line.product.onHand}
-                        className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-slate-50"
-                      >
-                        <Icon name="plus" className="h-4 w-4" />
-                      </IconButton>
-                      <IconButton
-                        aria-label={`${t.ticket.remove}: ${name}`}
-                        onClick={() => setCart((previous) => removeLine(previous, line.product.id))}
-                        disabled={locked}
-                        className="h-9 w-9 rounded-lg hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <Icon name="trash" className="h-4 w-4" />
-                      </IconButton>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        dir="ltr"
+                        autoComplete="off"
+                        aria-label={`${t.ticket.unitPrice}: ${name}`}
+                        aria-invalid={issue !== null}
+                        value={priceTexts[line.product.id] ?? ''}
+                        disabled={locked}
+                        onChange={(event) =>
+                          handleLinePriceChange(line.product.id, event.target.value)
+                        }
+                        placeholder={centsToUsdInput(0)}
+                        className={`h-8 w-20 rounded-md border bg-card px-2 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:opacity-50 ${
+                          issue !== null
+                            ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-500/30'
+                            : 'border-border focus:border-primary focus:ring-primary/30'
+                        }`}
+                      />
+                      <span className="text-[11px] text-slate-500">
+                        {t.checkout.costRef}{' '}
+                        <span className="tabular-nums">
+                          {formatUsdCents(line.product.costUsdCents ?? 0, lang)}
+                        </span>
+                      </span>
+                      <div className="ms-auto flex shrink-0 items-center gap-0.5">
+                        <IconButton
+                          aria-label={`${t.ticket.decrement}: ${name}`}
+                          onClick={() => setCart((previous) => decrement(previous, line.product.id))}
+                          disabled={locked}
+                          className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-slate-50"
+                        >
+                          <Icon name="minus" className="h-4 w-4" />
+                        </IconButton>
+                        <span className="w-5 text-center text-sm font-semibold tabular-nums text-ink">
+                          {line.qty}
+                        </span>
+                        <IconButton
+                          aria-label={`${t.ticket.increment}: ${name}`}
+                          onClick={() => setCart((previous) => increment(previous, line.product))}
+                          disabled={locked || line.qty >= line.product.onHand}
+                          className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-slate-50"
+                        >
+                          <Icon name="plus" className="h-4 w-4" />
+                        </IconButton>
+                        <IconButton
+                          aria-label={`${t.ticket.remove}: ${name}`}
+                          onClick={() => {
+                            setCart((previous) => removeLine(previous, line.product.id))
+                            setPriceTexts((previous) => {
+                              const next = { ...previous }
+                              delete next[line.product.id]
+                              return next
+                            })
+                          }}
+                          disabled={locked}
+                          className="h-9 w-9 rounded-lg hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Icon name="trash" className="h-4 w-4" />
+                        </IconButton>
+                      </div>
+                    </div>
+                    {issue !== null ? (
+                      <p className="text-[11px] font-medium text-rose-600">
+                        {issue === 'PRICE_REQUIRED'
+                          ? t.checkout.errPriceRequired
+                          : t.checkout.errPriceNotAboveCost}
+                      </p>
+                    ) : null}
                   </li>
                 )
               })}
@@ -1013,36 +1111,6 @@ export function Pos({ query }: PosProps) {
                   {convertedSubtotalMinor !== null
                     ? formatMoneyMinor(convertedSubtotalMinor, currency, lang)
                     : '—'}
-                </span>
-              </div>
-            ) : null}
-
-            <div className="flex items-center justify-between gap-2 text-sm">
-              <label htmlFor="ticket-discount" className="text-slate-600">
-                {t.checkout.discount} <span className="tabular-nums">({currency})</span>
-              </label>
-              <input
-                id="ticket-discount"
-                inputMode="decimal"
-                autoComplete="off"
-                value={discountText}
-                disabled={locked}
-                onChange={(event) => setDiscountText(event.target.value)}
-                placeholder="0"
-                className="h-8 w-24 rounded-md border border-border bg-card px-2 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-              />
-            </div>
-            {discountParsed.reason !== null ? (
-              <p className="text-end text-xs text-rose-600">
-                {discountParsed.reason === 'digits' ? t.checkout.errDecimals : t.checkout.errNumber}
-              </p>
-            ) : previewErrorCode === 'DISCOUNT_EXCEEDS_SUBTOTAL' ? (
-              <p className="text-end text-xs text-rose-600">{t.checkout.errDiscountExceeds}</p>
-            ) : discountParsed.minor !== null && discountParsed.minor > 0 ? (
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="text-slate-600">{t.checkout.discount}</span>
-                <span className="tabular-nums text-slate-600">
-                  −{formatMoneyMinor(discountParsed.minor, currency, lang)}
                 </span>
               </div>
             ) : null}
@@ -1208,11 +1276,6 @@ export function Pos({ query }: PosProps) {
                 </div>
               ) : null}
             </dl>
-            {completedSale.warnings?.includes('BELOW_COST') ? (
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20">
-                {t.checkout.belowCostNote}
-              </p>
-            ) : null}
             {saleActionError ? (
               <p role="alert" className="text-sm text-rose-600">
                 {saleActionError}

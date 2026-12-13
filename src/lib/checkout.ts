@@ -3,7 +3,7 @@
  * no React. The POS ticket (Pos.tsx) owns the state, this module owns the
  * rules:
  *
- * - `parseMoneyInput` turns a decimal text amount (discount / tendered,
+ * - `parseMoneyInput` turns a decimal text amount (a line price / tendered,
  *   entered in the payment currency, spec C4) into integer minor units.
  * - `validateCheckout` is the ordered gate for the Pay CTA: it returns
  *   the *first* failure code, or `null` when the ticket may be submitted.
@@ -16,10 +16,9 @@
  *   definitive 4xx rejections may unlock the ticket for edits; an
  *   ambiguous failure must be retried with the frozen payload first.
  */
-import { MINOR_DIGITS, type CurrencyCode, type FxRate, type PaymentMethod } from '../../shared/types'
+import { MINOR_DIGITS, type CurrencyCode, type PaymentMethod } from '../../shared/types'
 import { parseDecimalToMinor } from '../components/ShiftBar'
 import { ApiRequestError } from './api'
-import { CartError, previewTotals } from './cart'
 
 export type { CurrencyCode, PaymentMethod }
 
@@ -49,10 +48,11 @@ export interface ValidateCheckoutInput {
   /** Whether today's rate exists for a non-USD currency. */
   ratePresent: boolean
   /**
-   * Discount in payment-currency minor units, or `null` when the text
-   * input failed to parse (the caller shows the parse error inline).
+   * First unusable manual line price: `PRICE_REQUIRED` when a line is
+   * still blank, `PRICE_NOT_ABOVE_COST` when it is at or below the
+   * product cost (رأس المال). `null` when every line is priced.
    */
-  discountMinor: number | null
+  priceError: 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST' | null
   /**
    * Cash tendered in payment-currency minor units, or `null` when no
    * tender was entered / the input failed to parse. `null` is allowed —
@@ -63,18 +63,9 @@ export interface ValidateCheckoutInput {
   shamcashNo: string
   /**
    * Preview total due in payment minor units, or `null` when it cannot
-   * be previewed yet (no rate, unparsable discount, discount exceeds).
+   * be previewed yet (no rate, no priced lines).
    */
   totalDueMinor: number | null
-  /**
-   * Optional preview inputs for the `DISCOUNT_EXCEEDS_SUBTOTAL` check,
-   * which runs the real `previewTotals` (Task 10a) and catches its
-   * `CartError`. When `convertedSubtotalMinor` is given instead, the
-   * check is a plain comparison against it.
-   */
-  subtotalUsdCents?: number
-  rate?: FxRate | null
-  convertedSubtotalMinor?: number | null
 }
 
 export interface CheckoutValidationFailure {
@@ -85,15 +76,9 @@ export interface CheckoutValidationFailure {
  * Ordered checkout gate — returns the first failure, `null` when valid.
  *
  * Order (first failure wins): `EMPTY_CART` → `SHIFT_UNKNOWN` /
- * `NO_OPEN_SHIFT` → `RATE_NOT_SET` → `INVALID_DISCOUNT` →
- * `DISCOUNT_EXCEEDS_SUBTOTAL` → `SHAMCASH_NO_REQUIRED` →
+ * `NO_OPEN_SHIFT` → `RATE_NOT_SET` → `PRICE_REQUIRED` /
+ * `PRICE_NOT_ABOVE_COST` → `SHAMCASH_NO_REQUIRED` →
  * `INSUFFICIENT_TENDER`.
- *
- * `DISCOUNT_EXCEEDS_SUBTOTAL` is derived via `previewTotals` when the
- * caller supplied `subtotalUsdCents` (+ `rate` for non-USD sales), or via
- * `convertedSubtotalMinor` when supplied directly; with neither, the
- * check is skipped and the server stays the authority (its 422 maps
- * through {@link saleErrorKey}).
  */
 export function validateCheckout(input: ValidateCheckoutInput): CheckoutValidationFailure | null {
   // Tolerate the `paymentMethod` spelling at runtime for call sites that
@@ -106,30 +91,8 @@ export function validateCheckout(input: ValidateCheckoutInput): CheckoutValidati
   if (!input.shiftOpen) return { code: 'NO_OPEN_SHIFT' }
   if (input.currency !== 'USD' && !input.ratePresent) return { code: 'RATE_NOT_SET' }
 
-  const discount = input.discountMinor
-  if (discount === null || !Number.isSafeInteger(discount) || discount < 0) {
-    return { code: 'INVALID_DISCOUNT' }
-  }
-
-  if (
-    input.convertedSubtotalMinor !== null &&
-    input.convertedSubtotalMinor !== undefined &&
-    discount > input.convertedSubtotalMinor
-  ) {
-    return { code: 'DISCOUNT_EXCEEDS_SUBTOTAL' }
-  }
-  if (input.subtotalUsdCents !== undefined && (input.currency === 'USD' || input.rate != null)) {
-    try {
-      previewTotals({
-        subtotalUsdCents: input.subtotalUsdCents,
-        discountPaymentMinor: discount,
-        rate: input.currency === 'USD' ? null : (input.rate ?? null),
-        currency: input.currency,
-      })
-    } catch (error) {
-      if (error instanceof CartError) return { code: error.code }
-      throw error
-    }
+  if (input.priceError !== null && input.priceError !== undefined) {
+    return { code: input.priceError }
   }
 
   if (method === 'shamcash' && input.shamcashNo.trim() === '') {
@@ -154,7 +117,8 @@ export type CheckoutErrorKey =
   | 'errNoOpenShift'
   | 'errRateNotSet'
   | 'errInsufficientStock'
-  | 'errDiscountExceeds'
+  | 'errPriceRequired'
+  | 'errPriceNotAboveCost'
   | 'errInsufficientTender'
   | 'errZeroTotalShamcash'
   | 'errShamcashRequired'
@@ -169,7 +133,8 @@ const SALE_ERROR_KEYS: Readonly<Record<string, CheckoutErrorKey>> = {
   NO_OPEN_SHIFT: 'errNoOpenShift',
   RATE_NOT_SET: 'errRateNotSet',
   INSUFFICIENT_STOCK: 'errInsufficientStock',
-  DISCOUNT_EXCEEDS_SUBTOTAL: 'errDiscountExceeds',
+  PRICE_REQUIRED: 'errPriceRequired',
+  PRICE_NOT_ABOVE_COST: 'errPriceNotAboveCost',
   INSUFFICIENT_TENDER: 'errInsufficientTender',
   ZERO_TOTAL_SHAMCASH: 'errZeroTotalShamcash',
   SHAMCASH_NO_REQUIRED: 'errShamcashRequired',
@@ -178,7 +143,6 @@ const SALE_ERROR_KEYS: Readonly<Record<string, CheckoutErrorKey>> = {
   // Client-side / envelope codes (api.ts `requestJson`).
   EMPTY_CART: 'errEmptyCart',
   VALIDATION_ERROR: 'errValidation',
-  INVALID_DISCOUNT: 'errValidation',
   INVALID_TENDERED: 'errValidation',
   NETWORK_ERROR: 'errNetwork',
   HTTP_ERROR: 'errGeneric',

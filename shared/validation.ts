@@ -159,7 +159,6 @@ export const productCreate = z
     nameAr: optionalText(200),
     categoryId: positiveInt.nullable().optional(),
     costUsdCents: nonNegativeInt,
-    priceUsdCents: nonNegativeInt,
     onHand: nonNegativeInt.optional(),
     binLabel: optionalText(64),
     reorderPoint: nonNegativeInt.optional(),
@@ -214,7 +213,6 @@ export const openingImportRow = z
     unit: z.enum(PRODUCT_UNITS).optional(),
     qty: positiveInt,
     unitCostUsdCents: nonNegativeInt,
-    priceUsdCents: nonNegativeInt.optional(),
   })
   .superRefine(requireNamePair);
 
@@ -261,10 +259,11 @@ export const saleCreate = z.object({
       z.object({
         productId: positiveInt,
         qty: positiveInt,
+        /** Manual USD price per unit; must be > the product cost. */
+        unitPriceUsdCents: positiveInt,
       }),
     )
     .min(1),
-  discountPaymentMinor: nonNegativeInt.optional(),
   paymentMethod: z.enum(PAYMENT_METHODS),
   paymentCurrency: z.enum(CURRENCY_CODES),
   tenderedMinor: nonNegativeInt.nullable().optional(),

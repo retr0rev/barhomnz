@@ -4,10 +4,10 @@
  * Routes (Routing: `sales.ts` serves `/api/sales` exactly,
  * `sales/[id].ts` re-exports {@link onRequestGet} for `/api/sales/:id`):
  *
- * - `POST /api/sales` — checkout. The client sends product IDs/quantities
- *   and payment inputs only (`saleCreate`); the server reloads products
- *   and the pinned rate and recalculates every total via
- *   {@link priceSale}. Handler order:
+ * - `POST /api/sales` — checkout. The client sends product IDs/quantities,
+ *   a manually entered USD unit price per line, and payment inputs
+ *   (`saleCreate`); the server reloads products and the pinned rate and
+ *   recalculates every total via {@link priceSale}. Handler order:
  *   1. Idempotency: an existing `client_request_id` returns the original
  *      `SaleDto` with 200 and changes nothing.
  *   2. Open shift required, else `422 NO_OPEN_SHIFT`.
@@ -22,7 +22,7 @@
  *   5. ShamCash requires a non-empty trimmed receipt number, else
  *      `400 SHAMCASH_NO_REQUIRED`.
  *   6. `priceSale` — pricing failures map to 422 (`INSUFFICIENT_STOCK`,
- *      `DISCOUNT_EXCEEDS_SUBTOTAL`).
+ *      `PRICE_NOT_ABOVE_COST`).
  *   7. Zero-total ShamCash → `422 ZERO_TOTAL_SHAMCASH` (zero-total cash
  *      is allowed).
  *   8. Duplicate ShamCash receipt # (global, trimmed exact match) →
@@ -128,7 +128,6 @@ interface ProductRow {
   name_en: string | null;
   name_ar: string | null;
   cost_usd_cents: number;
-  price_usd_cents: number;
   on_hand: number;
 }
 
@@ -623,7 +622,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     const placeholders = chunk.map(() => '?').join(', ');
     const { results: productRows } = await db
       .prepare(
-        `SELECT id, sku, name_en, name_ar, cost_usd_cents, price_usd_cents, on_hand
+        `SELECT id, sku, name_en, name_ar, cost_usd_cents, on_hand
            FROM products
           WHERE id IN (${placeholders})`,
       )
@@ -679,12 +678,11 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           nameEn: product.name_en,
           nameAr: product.name_ar,
           qty: line.qty,
-          unitPriceUsdCents: product.price_usd_cents,
+          unitPriceUsdCents: line.unitPriceUsdCents,
           unitCostUsdCents: product.cost_usd_cents,
           onHand: product.on_hand,
         };
       }),
-      discountPaymentMinor: data.discountPaymentMinor ?? 0,
       paymentCurrency: data.paymentCurrency,
       rate,
     });

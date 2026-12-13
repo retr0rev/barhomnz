@@ -11,8 +11,10 @@ import {
   decrement,
   emptyCart,
   increment,
+  priceIssue,
   previewTotals,
   removeLine,
+  setLinePrice,
   setQty,
   subtotalUsdCents,
   type CartState,
@@ -22,7 +24,7 @@ const product = (overrides: Partial<ProductSummary> & Pick<ProductSummary, 'id'>
   sku: `SKU-${overrides.id}`,
   nameEn: `Product ${overrides.id}`,
   nameAr: `منتج ${overrides.id}`,
-  priceUsdCents: 1500,
+  costUsdCents: 1000,
   onHand: 10,
   reorderPoint: 1,
   unit: 'piece',
@@ -52,6 +54,15 @@ const tlRate = (unitsPerUsd: string): FxRate => ({
   unitsPerUsd,
 })
 
+/** A cart with manually entered USD prices. */
+const pricedCart = (lines: Array<{ id: number; qty: number; price: number }>): CartState => ({
+  lines: lines.map((line) => ({
+    productId: line.id,
+    qty: line.qty,
+    unitPriceUsdCents: line.price,
+  })),
+})
+
 describe('addToCart / increment', () => {
   it('clamps the resulting quantity to onHand (onHand=2, add×3 → qty 2)', () => {
     const scarce = product({ id: 1, onHand: 2 })
@@ -59,7 +70,7 @@ describe('addToCart / increment', () => {
     cart = addToCart(cart, scarce)
     cart = addToCart(cart, scarce)
     cart = addToCart(cart, scarce)
-    expect(cart.lines).toEqual([{ productId: 1, qty: 2 }])
+    expect(cart.lines).toEqual([{ productId: 1, qty: 2, unitPriceUsdCents: null }])
     expect(cartQty(cart, 1)).toBe(2)
   })
 
@@ -87,20 +98,28 @@ describe('addToCart / increment', () => {
     cart = addToCart(cart, b)
     cart = addToCart(cart, a, 99)
     expect(cart.lines).toEqual([
-      { productId: 2, qty: 1 },
-      { productId: 1, qty: 3 },
+      { productId: 2, qty: 1, unitPriceUsdCents: null },
+      { productId: 1, qty: 3, unitPriceUsdCents: null },
     ])
+  })
+
+  it('keeps a manually entered price when adding more units', () => {
+    const p = product({ id: 1, onHand: 10 })
+    let cart = addToCart(emptyCart(), p)
+    cart = setLinePrice(cart, 1, 2500)
+    cart = addToCart(cart, p, 2)
+    expect(cart.lines).toEqual([{ productId: 1, qty: 3, unitPriceUsdCents: 2500 }])
   })
 
   it('never mutates the input cart or its lines', () => {
     const p = product({ id: 1, onHand: 10 })
-    const cart: CartState = { lines: [{ productId: 1, qty: 1 }] }
+    const cart: CartState = { lines: [{ productId: 1, qty: 1, unitPriceUsdCents: 1500 }] }
     const lineRef = cart.lines[0]
     const next = addToCart(cart, p)
     expect(next).not.toBe(cart)
     expect(next.lines).not.toBe(cart.lines)
     expect(next.lines[0]).not.toBe(lineRef)
-    expect(cart.lines).toEqual([{ productId: 1, qty: 1 }])
+    expect(cart.lines).toEqual([{ productId: 1, qty: 1, unitPriceUsdCents: 1500 }])
   })
 })
 
@@ -109,7 +128,7 @@ describe('decrement / setQty / removeLine / clearCart', () => {
     const p = product({ id: 1 })
     let cart = addToCart(emptyCart(), p, 2)
     cart = decrement(cart, 1)
-    expect(cart.lines).toEqual([{ productId: 1, qty: 1 }])
+    expect(cart.lines).toEqual([{ productId: 1, qty: 1, unitPriceUsdCents: null }])
     cart = decrement(cart, 1)
     expect(cart.lines).toEqual([])
   })
@@ -128,20 +147,42 @@ describe('decrement / setQty / removeLine / clearCart', () => {
     expect(cart.lines).toEqual([])
   })
 
-  it('setQty creates a line for a product not yet on the ticket', () => {
+  it('setQty creates an unpriced line for a product not yet on the ticket', () => {
     const p = product({ id: 7, onHand: 5 })
     const cart = setQty(emptyCart(), p, 3)
-    expect(cart.lines).toEqual([{ productId: 7, qty: 3 }])
+    expect(cart.lines).toEqual([{ productId: 7, qty: 3, unitPriceUsdCents: null }])
   })
 
   it('removeLine drops only the named line; clearCart is an empty cart', () => {
     let cart = addToCart(emptyCart(), product({ id: 1 }))
     cart = addToCart(cart, product({ id: 2 }))
     cart = removeLine(cart, 1)
-    expect(cart.lines).toEqual([{ productId: 2, qty: 1 }])
+    expect(cart.lines).toEqual([{ productId: 2, qty: 1, unitPriceUsdCents: null }])
     expect(removeLine(cart, 99)).toBe(cart)
     expect(clearCart()).toEqual({ lines: [] })
     expect(clearCart()).toEqual(emptyCart())
+  })
+})
+
+describe('setLinePrice / priceIssue', () => {
+  it('sets and clears the manual price, returning the same cart when unchanged', () => {
+    let cart = addToCart(emptyCart(), product({ id: 1 }))
+    cart = setLinePrice(cart, 1, 1500)
+    expect(cart.lines[0].unitPriceUsdCents).toBe(1500)
+    expect(setLinePrice(cart, 1, 1500)).toBe(cart)
+    cart = setLinePrice(cart, 1, null)
+    expect(cart.lines[0].unitPriceUsdCents).toBeNull()
+    expect(setLinePrice(cart, 99, 100)).toBe(cart)
+  })
+
+  it('requires a positive integer price', () => {
+    expect(priceIssue(null, 500)).toBe('PRICE_REQUIRED')
+    expect(priceIssue(0, 500)).toBe('PRICE_REQUIRED')
+    expect(priceIssue(1.5, 500)).toBe('PRICE_REQUIRED')
+    expect(priceIssue(500, 500)).toBe('PRICE_NOT_ABOVE_COST')
+    expect(priceIssue(499, 500)).toBe('PRICE_NOT_ABOVE_COST')
+    expect(priceIssue(501, 500)).toBeNull()
+    expect(priceIssue(100, 0)).toBeNull()
   })
 })
 
@@ -157,98 +198,59 @@ describe('cartQty / cartItemCount', () => {
 })
 
 describe('subtotalUsdCents', () => {
-  it('sums qty × priceUsdCents in integer cents (2×1500 + 1×499 = 3499)', () => {
-    const a = product({ id: 1, priceUsdCents: 1500 })
-    const b = product({ id: 2, priceUsdCents: 499 })
-    let cart = addToCart(emptyCart(), a, 2)
-    cart = addToCart(cart, b, 1)
-    expect(subtotalUsdCents(cart, byId(a, b))).toBe(3499)
-    expect(subtotalUsdCents(emptyCart(), byId(a, b))).toBe(0)
+  it('sums qty × manual price in integer cents (2×1500 + 1×499 = 3499)', () => {
+    const cart = pricedCart([
+      { id: 1, qty: 2, price: 1500 },
+      { id: 2, qty: 1, price: 499 },
+    ])
+    expect(subtotalUsdCents(cart)).toBe(3499)
+    expect(subtotalUsdCents(emptyCart())).toBe(0)
   })
 
-  it('throws PRODUCT_NOT_FOUND with the missing productId in details', () => {
-    const cart: CartState = { lines: [{ productId: 42, qty: 1 }] }
-    const error = thrownCartError(() => subtotalUsdCents(cart, byId()))
-    expect(error.code).toBe('PRODUCT_NOT_FOUND')
-    expect(error.details).toEqual({ productId: 42 })
+  it('counts unpriced lines as zero until the cashier types a price', () => {
+    const cart = pricedCart([{ id: 1, qty: 2, price: 1500 }])
+    cart.lines.push({ productId: 2, qty: 3, unitPriceUsdCents: null })
+    expect(subtotalUsdCents(cart)).toBe(3000)
   })
 })
 
 describe('previewTotals', () => {
-  it('matches the TL vector: 6000c at 38.50, discount 19250 → 231000 converted, 211750 due', () => {
+  it('matches the TL vector: 6000c at 38.50 → 231000 converted and due', () => {
     const totals = previewTotals({
       subtotalUsdCents: 6000,
-      discountPaymentMinor: 19250,
       rate: tlRate('38.50'),
       currency: 'TL',
     })
-    expect(totals).toEqual({ convertedSubtotalMinor: 231000, totalDueMinor: 211750 })
-  })
-
-  it('throws DISCOUNT_EXCEEDS_SUBTOTAL when the discount exceeds the converted subtotal', () => {
-    const error = thrownCartError(() =>
-      previewTotals({
-        subtotalUsdCents: 6000,
-        discountPaymentMinor: 231001,
-        rate: tlRate('38.50'),
-        currency: 'TL',
-      }),
-    )
-    expect(error.code).toBe('DISCOUNT_EXCEEDS_SUBTOTAL')
-  })
-
-  it('allows a discount exactly equal to the converted subtotal (due 0)', () => {
-    expect(
-      previewTotals({
-        subtotalUsdCents: 6000,
-        discountPaymentMinor: 231000,
-        rate: tlRate('38.50'),
-        currency: 'TL',
-      }),
-    ).toEqual({ convertedSubtotalMinor: 231000, totalDueMinor: 0 })
+    expect(totals).toEqual({ convertedSubtotalMinor: 231000, totalDueMinor: 231000 })
   })
 
   it('is the identity for USD with a null rate', () => {
     expect(
       previewTotals({
         subtotalUsdCents: 3499,
-        discountPaymentMinor: 499,
         rate: null,
         currency: 'USD',
       }),
-    ).toEqual({ convertedSubtotalMinor: 3499, totalDueMinor: 3000 })
-  })
-
-  it('throws INVALID_DISCOUNT for a negative discount', () => {
-    const error = thrownCartError(() =>
-      previewTotals({
-        subtotalUsdCents: 6000,
-        discountPaymentMinor: -1,
-        rate: tlRate('38.50'),
-        currency: 'TL',
-      }),
-    )
-    expect(error.code).toBe('INVALID_DISCOUNT')
+    ).toEqual({ convertedSubtotalMinor: 3499, totalDueMinor: 3499 })
   })
 })
 
 describe('buildSaleRequest', () => {
-  const mug = product({ id: 1, priceUsdCents: 1500, onHand: 10 })
-  const towel = product({ id: 2, priceUsdCents: 499, onHand: 5 })
+  const mug = product({ id: 1, costUsdCents: 900, onHand: 10 })
+  const towel = product({ id: 2, costUsdCents: 300, onHand: 5 })
   const productsById = byId(mug, towel)
 
-  const stockedCart = (): CartState => {
-    let cart = addToCart(emptyCart(), mug, 2)
-    cart = addToCart(cart, towel, 1)
-    return cart
-  }
+  const stockedCart = (): CartState =>
+    pricedCart([
+      { id: 1, qty: 2, price: 1500 },
+      { id: 2, qty: 1, price: 499 },
+    ])
 
   it('builds the exact SaleRequest shape for a cash sale (deepEqual)', () => {
     const request = buildSaleRequest({
       cart: stockedCart(),
       productsById,
       clientRequestId: 'req-cash-1',
-      discountPaymentMinor: 500,
       paymentMethod: 'cash',
       paymentCurrency: 'USD',
       tenderedMinor: 10000,
@@ -256,10 +258,9 @@ describe('buildSaleRequest', () => {
     const expected: SaleRequest = {
       clientRequestId: 'req-cash-1',
       lines: [
-        { productId: 1, qty: 2 },
-        { productId: 2, qty: 1 },
+        { productId: 1, qty: 2, unitPriceUsdCents: 1500 },
+        { productId: 2, qty: 1, unitPriceUsdCents: 499 },
       ],
-      discountPaymentMinor: 500,
       paymentMethod: 'cash',
       paymentCurrency: 'USD',
       tenderedMinor: 10000,
@@ -276,7 +277,6 @@ describe('buildSaleRequest', () => {
       cart: stockedCart(),
       productsById,
       clientRequestId: 'req-cash-2',
-      discountPaymentMinor: 0,
       paymentMethod: 'cash',
       paymentCurrency: 'USD',
     })
@@ -288,7 +288,6 @@ describe('buildSaleRequest', () => {
       cart: stockedCart(),
       productsById,
       clientRequestId: 'req-sham-1',
-      discountPaymentMinor: 19250,
       paymentMethod: 'shamcash',
       paymentCurrency: 'TL',
       shamcashReceiptNo: ' 00123 ',
@@ -296,10 +295,9 @@ describe('buildSaleRequest', () => {
     const expected: SaleRequest = {
       clientRequestId: 'req-sham-1',
       lines: [
-        { productId: 1, qty: 2 },
-        { productId: 2, qty: 1 },
+        { productId: 1, qty: 2, unitPriceUsdCents: 1500 },
+        { productId: 2, qty: 1, unitPriceUsdCents: 499 },
       ],
-      discountPaymentMinor: 19250,
       paymentMethod: 'shamcash',
       paymentCurrency: 'TL',
       shamcashReceiptNo: '00123',
@@ -314,7 +312,6 @@ describe('buildSaleRequest', () => {
       cart: stockedCart(),
       productsById,
       clientRequestId: 'req-sham-2',
-      discountPaymentMinor: 0,
       paymentMethod: 'shamcash',
       paymentCurrency: 'TL',
       shamcashReceiptNo: '00123',
@@ -331,7 +328,6 @@ describe('buildSaleRequest', () => {
           cart: stockedCart(),
           productsById,
           clientRequestId: 'req-sham-3',
-          discountPaymentMinor: 0,
           paymentMethod: 'shamcash',
           paymentCurrency: 'TL',
           shamcashReceiptNo,
@@ -347,7 +343,6 @@ describe('buildSaleRequest', () => {
         cart: emptyCart(),
         productsById,
         clientRequestId: 'req-empty',
-        discountPaymentMinor: 0,
         paymentMethod: 'cash',
         paymentCurrency: 'USD',
       }),
@@ -358,13 +353,12 @@ describe('buildSaleRequest', () => {
   it('throws INSUFFICIENT_STOCK with the productId when a quantity exceeds onHand', () => {
     // A hand-built cart bypassing addToCart's clamp (stock may also have
     // dropped since the line was added) — the builder must refuse it.
-    const cart: CartState = { lines: [{ productId: 2, qty: 6 }] } // towel onHand is 5
+    const cart = pricedCart([{ id: 2, qty: 6, price: 499 }]) // towel onHand is 5
     const error = thrownCartError(() =>
       buildSaleRequest({
         cart,
         productsById,
         clientRequestId: 'req-stock',
-        discountPaymentMinor: 0,
         paymentMethod: 'cash',
         paymentCurrency: 'USD',
       }),
@@ -374,13 +368,12 @@ describe('buildSaleRequest', () => {
   })
 
   it('throws PRODUCT_NOT_FOUND for a line missing from productsById', () => {
-    const cart: CartState = { lines: [{ productId: 99, qty: 1 }] }
+    const cart = pricedCart([{ id: 99, qty: 1, price: 1500 }])
     const error = thrownCartError(() =>
       buildSaleRequest({
         cart,
         productsById,
         clientRequestId: 'req-missing',
-        discountPaymentMinor: 0,
         paymentMethod: 'cash',
         paymentCurrency: 'USD',
       }),
@@ -389,18 +382,41 @@ describe('buildSaleRequest', () => {
     expect(error.details).toEqual({ productId: 99 })
   })
 
-  it('throws INVALID_DISCOUNT for a negative discount', () => {
+  it('throws PRICE_REQUIRED for an unpriced line', () => {
+    const cart = stockedCart()
+    cart.lines[1] = { ...cart.lines[1], unitPriceUsdCents: null }
     const error = thrownCartError(() =>
       buildSaleRequest({
-        cart: stockedCart(),
+        cart,
         productsById,
-        clientRequestId: 'req-discount',
-        discountPaymentMinor: -5,
+        clientRequestId: 'req-price',
         paymentMethod: 'cash',
         paymentCurrency: 'USD',
       }),
     )
-    expect(error.code).toBe('INVALID_DISCOUNT')
+    expect(error.code).toBe('PRICE_REQUIRED')
+    expect(error.details).toMatchObject({ productId: 2 })
+  })
+
+  it('rejects a price at or below cost (equal to cost included)', () => {
+    for (const price of [300, 299]) {
+      // towel cost is 300c.
+      const cart = pricedCart([
+        { id: 1, qty: 1, price: 1500 },
+        { id: 2, qty: 1, price },
+      ])
+      const error = thrownCartError(() =>
+        buildSaleRequest({
+          cart,
+          productsById,
+          clientRequestId: 'req-cost',
+          paymentMethod: 'cash',
+          paymentCurrency: 'USD',
+        }),
+      )
+      expect(error.code).toBe('PRICE_NOT_ABOVE_COST')
+      expect(error.details).toMatchObject({ productId: 2 })
+    }
   })
 
   it('copies lines instead of aliasing cart line objects', () => {
@@ -409,11 +425,13 @@ describe('buildSaleRequest', () => {
       cart,
       productsById,
       clientRequestId: 'req-copy',
-      discountPaymentMinor: 0,
       paymentMethod: 'cash',
       paymentCurrency: 'USD',
     })
-    expect(request.lines).toEqual(cart.lines)
+    expect(request.lines).toEqual([
+      { productId: 1, qty: 2, unitPriceUsdCents: 1500 },
+      { productId: 2, qty: 1, unitPriceUsdCents: 499 },
+    ])
     expect(request.lines[0]).not.toBe(cart.lines[0])
   })
 })

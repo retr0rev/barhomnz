@@ -315,7 +315,6 @@ export default function ReportsPage() {
           totalsHeading: s.pdfTotals,
           receiptsLabel: s.receipts,
           grossLabel: s.gross,
-          discountLabel: s.discount,
           refundsLabel: s.refunds,
           netLabel: s.net,
           bucketsHeading: s.pdfBuckets,
@@ -323,7 +322,6 @@ export default function ReportsPage() {
             s.method,
             s.currency,
             s.gross,
-            s.discount,
             s.refunds,
             s.net,
             s.netUsd,
@@ -495,7 +493,6 @@ export default function ReportsPage() {
     const cards: Array<{ label: string; value: string }> = [
       { label: s.receipts, value: String(report.receiptCount) },
       { label: s.gross, value: formatUsdCents(report.totalsUsd.grossUsdCents, lang) },
-      { label: s.discount, value: formatUsdCents(report.totalsUsd.discountUsdCents, lang) },
       { label: s.refunds, value: formatUsdCents(report.totalsUsd.refundsUsdCents, lang) },
       { label: s.net, value: formatUsdCents(report.totalsUsd.netUsdCents, lang) },
     ]
@@ -530,9 +527,6 @@ export default function ReportsPage() {
                     {s.gross}
                   </th>
                   <th scope="col" className="px-4 py-2.5 text-end font-medium">
-                    {s.discount}
-                  </th>
-                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.refunds}
                   </th>
                   <th scope="col" className="px-4 py-2.5 text-end font-medium">
@@ -557,9 +551,6 @@ export default function ReportsPage() {
                     <td className="px-4 py-2.5 text-slate-600">{bucket.paymentCurrency}</td>
                     <td className="px-4 py-2.5 text-end tabular-nums text-slate-600">
                       {formatMoneyMinor(bucket.grossDueMinor, bucket.paymentCurrency, lang)}
-                    </td>
-                    <td className="px-4 py-2.5 text-end tabular-nums text-slate-600">
-                      {formatMoneyMinor(bucket.discountPaymentMinor, bucket.paymentCurrency, lang)}
                     </td>
                     <td className="px-4 py-2.5 text-end tabular-nums text-slate-600">
                       {formatMoneyMinor(bucket.refundsDueMinor, bucket.paymentCurrency, lang)}
@@ -720,9 +711,6 @@ export default function ReportsPage() {
                 {s.cost}
               </th>
               <th scope="col" className="px-4 py-2.5 text-end font-medium">
-                {s.price}
-              </th>
-              <th scope="col" className="px-4 py-2.5 text-end font-medium">
                 {s.stockValue}
               </th>
               <th scope="col" className="px-4 py-2.5 text-start font-medium">
@@ -743,9 +731,6 @@ export default function ReportsPage() {
                 </td>
                 <td className="px-4 py-2.5 text-end tabular-nums text-slate-600">
                   {formatUsdCents(row.costUsdCents, lang)}
-                </td>
-                <td className="px-4 py-2.5 text-end tabular-nums text-slate-600">
-                  {formatUsdCents(row.priceUsdCents, lang)}
                 </td>
                 <td className="px-4 py-2.5 text-end tabular-nums text-slate-600">
                   {formatUsdCents(row.stockValueUsdCents, lang)}

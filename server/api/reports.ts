@@ -31,10 +31,7 @@
  * Daily bucket semantics (pinned by the endpoint contract):
  * - `grossDueMinor` = Σ `sales.total_due_minor` of the sales on that date
  *   (all statuses, including later-refunded sales) — the cash/ShamCash
- *   amount actually due, i.e. AFTER the ticket discount.
- * - `discountPaymentMinor` / `discountUsdCents` = Σ the sale discount
- *   columns, informational (canonical USD discount comes from
- *   `sales.discount_usd_cents`, never re-derived from the payment currency).
+ *   amount actually due.
  * - `grossUsdCents` = Σ `sales.net_usd_cents` (the canonical USD value of
  *   the same dues) — the USD counterpart of `grossDueMinor`.
  * - Refunds land in the bucket of the refund's own method/currency on the
@@ -245,11 +242,9 @@ export interface DailyBucket {
   paymentMethod: PaymentMethod;
   paymentCurrency: CurrencyCode;
   grossDueMinor: number;
-  discountPaymentMinor: number;
   refundsDueMinor: number;
   netDueMinor: number;
   grossUsdCents: number;
-  discountUsdCents: number;
   refundsUsdCents: number;
   netUsdCents: number;
   count: number;
@@ -257,7 +252,6 @@ export interface DailyBucket {
 
 export interface DailyTotalsUsd {
   grossUsdCents: number;
-  discountUsdCents: number;
   refundsUsdCents: number;
   netUsdCents: number;
   receiptCount: number;
@@ -275,9 +269,7 @@ interface DailySalesRow {
   payment_currency: string;
   count: number;
   gross_due_minor: number;
-  discount_payment_minor: number;
   gross_usd_cents: number;
-  discount_usd_cents: number;
 }
 
 const METHOD_RANK: Record<string, number> = { cash: 0, shamcash: 1 };
@@ -297,9 +289,7 @@ export async function fetchDaily(
     .prepare(
       `SELECT payment_method, payment_currency, COUNT(*) AS count,
               COALESCE(SUM(total_due_minor), 0) AS gross_due_minor,
-              COALESCE(SUM(discount_payment_minor), 0) AS discount_payment_minor,
-              COALESCE(SUM(net_usd_cents), 0) AS gross_usd_cents,
-              COALESCE(SUM(discount_usd_cents), 0) AS discount_usd_cents
+              COALESCE(SUM(net_usd_cents), 0) AS gross_usd_cents
          FROM sales
         WHERE business_date = ?
         GROUP BY payment_method, payment_currency`,
@@ -319,11 +309,9 @@ export async function fetchDaily(
         paymentMethod: method as PaymentMethod,
         paymentCurrency: currency as CurrencyCode,
         grossDueMinor: 0,
-        discountPaymentMinor: 0,
         refundsDueMinor: 0,
         netDueMinor: 0,
         grossUsdCents: 0,
-        discountUsdCents: 0,
         refundsUsdCents: 0,
         netUsdCents: 0,
         count: 0,
@@ -336,9 +324,7 @@ export async function fetchDaily(
   for (const row of salesResult.results) {
     const bucket = bucketFor(row.payment_method, row.payment_currency);
     bucket.grossDueMinor += row.gross_due_minor;
-    bucket.discountPaymentMinor += row.discount_payment_minor;
     bucket.grossUsdCents += row.gross_usd_cents;
-    bucket.discountUsdCents += row.discount_usd_cents;
     bucket.count += row.count;
   }
 
@@ -363,14 +349,12 @@ export async function fetchDaily(
   const totalsUsd = ordered.reduce<DailyTotalsUsd>(
     (totals, bucket) => ({
       grossUsdCents: totals.grossUsdCents + bucket.grossUsdCents,
-      discountUsdCents: totals.discountUsdCents + bucket.discountUsdCents,
       refundsUsdCents: totals.refundsUsdCents + bucket.refundsUsdCents,
       netUsdCents: totals.netUsdCents + bucket.netUsdCents,
       receiptCount: totals.receiptCount,
     }),
     {
       grossUsdCents: 0,
-      discountUsdCents: 0,
       refundsUsdCents: 0,
       netUsdCents: 0,
       receiptCount: 0,
@@ -627,7 +611,6 @@ export interface StockReportRow {
   onHand: number;
   unit: string;
   costUsdCents: number;
-  priceUsdCents: number;
   stockValueUsdCents: number;
   status: StockStatus;
 }
@@ -647,12 +630,11 @@ interface StockDbRow {
   reorder_point: number;
   unit: string;
   cost_usd_cents: number;
-  price_usd_cents: number;
 }
 
 const STOCK_SELECT = `
   SELECT id, sku, name_en, name_ar, category_id, bin_label, on_hand,
-         reorder_point, unit, cost_usd_cents, price_usd_cents
+         reorder_point, unit, cost_usd_cents
     FROM products
    WHERE active = 1`;
 
@@ -674,7 +656,6 @@ function toStockRow(row: StockDbRow): StockReportRow {
     onHand: row.on_hand,
     unit: row.unit,
     costUsdCents: row.cost_usd_cents,
-    priceUsdCents: row.price_usd_cents,
     stockValueUsdCents: row.on_hand * row.cost_usd_cents,
     status: stockStatus(row.on_hand, row.reorder_point),
   };
@@ -1087,11 +1068,9 @@ async function exportCsv(db: DatabaseHandle, url: URL, type: ExportType): Promis
         'paymentMethod',
         'paymentCurrency',
         'grossDueMinor',
-        'discountPaymentMinor',
         'refundsDueMinor',
         'netDueMinor',
         'grossUsdCents',
-        'discountUsdCents',
         'refundsUsdCents',
         'netUsdCents',
         'count',
@@ -1101,11 +1080,9 @@ async function exportCsv(db: DatabaseHandle, url: URL, type: ExportType): Promis
         bucket.paymentMethod,
         bucket.paymentCurrency,
         bucket.grossDueMinor,
-        bucket.discountPaymentMinor,
         bucket.refundsDueMinor,
         bucket.netDueMinor,
         bucket.grossUsdCents,
-        bucket.discountUsdCents,
         bucket.refundsUsdCents,
         bucket.netUsdCents,
         bucket.count,
@@ -1171,7 +1148,6 @@ async function exportCsv(db: DatabaseHandle, url: URL, type: ExportType): Promis
         ...(withReorder ? ['reorderPoint'] : []),
         'unit',
         'costUsdCents',
-        'priceUsdCents',
         'stockValueUsdCents',
         'status',
       ],
@@ -1186,7 +1162,6 @@ async function exportCsv(db: DatabaseHandle, url: URL, type: ExportType): Promis
         ...('reorderPoint' in row ? [row.reorderPoint] : []),
         row.unit,
         row.costUsdCents,
-        row.priceUsdCents,
         row.stockValueUsdCents,
         row.status,
       ]),

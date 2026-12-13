@@ -9,7 +9,8 @@
  *     created in one `db.batch()` when missing.
  *  2. Products are matched by SKU (case-insensitive). Missing ones are
  *     created with `on_hand = 0` in one `db.batch()`; existing ones get the
- *     supplied price (and category/name only when they were empty).
+ *     category/name only when they were empty. (1.3: products no longer
+ *     carry a sale price — the ticket price is manual.)
  *  3. Each supplier group then posts one ORDINARY purchase receipt — the same
  *     statements `POST /api/purchases` uses — so stock, latest cost and
  *     `inventory_movements` behave exactly like manual receiving.
@@ -52,7 +53,6 @@ function hasArabic(value: string): boolean {
 interface ProductLookup {
   id: number;
   categoryId: number | null;
-  priceUsdCents: number;
   nameEn: string | null;
   nameAr: string | null;
 }
@@ -140,14 +140,13 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
   /* ------------------------------------------------------------------ */
 
   const productRows = await db
-    .prepare('SELECT id, sku, name_en, name_ar, category_id, price_usd_cents FROM products')
+    .prepare('SELECT id, sku, name_en, name_ar, category_id FROM products')
     .all<{
       id: number;
       sku: string;
       name_en: string | null;
       name_ar: string | null;
       category_id: number | null;
-      price_usd_cents: number;
     }>();
 
   const productsBySku = new Map<string, ProductLookup>();
@@ -156,7 +155,6 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
     productsBySku.set(key(row.sku), {
       id: row.id,
       categoryId: row.category_id,
-      priceUsdCents: row.price_usd_cents,
       nameEn: row.name_en,
       nameAr: row.name_ar,
     });
@@ -171,19 +169,17 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
     return `A-${String(autoSkuSeed).padStart(4, '0')}`;
   }
 
-  // Rows to create, and price patches for rows that already exist.
+  // Rows to create (1.3: no sale price on products).
   interface NewProduct {
     sku: string;
     nameEn: string | null;
     nameAr: string | null;
     categoryId: number | null;
     costUsdCents: number;
-    priceUsdCents: number;
     unit: string;
   }
 
   const toCreate: NewProduct[] = [];
-  const pricePatches: Array<{ id: number; priceUsdCents: number }> = [];
   // Row index → how its product will be resolved (created ids are filled in
   // after the batch, using the statement order).
   const rowProduct: Array<{ newIndex: number | null; productId: number | null }> = [];
@@ -200,13 +196,11 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
         nameAr: normalizeText(row.nameAr),
         categoryId,
         costUsdCents: row.unitCostUsdCents,
-        priceUsdCents: row.priceUsdCents ?? 0,
         unit: row.unit ?? 'piece',
       });
       productsBySku.set(key(autoSku), {
         id: -1,
         categoryId,
-        priceUsdCents: row.priceUsdCents ?? 0,
         nameEn: normalizeText(row.nameEn),
         nameAr: normalizeText(row.nameAr),
       });
@@ -216,10 +210,6 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
 
     const existing = productsBySku.get(key(sku));
     if (existing) {
-      if (row.priceUsdCents !== undefined && row.priceUsdCents !== existing.priceUsdCents) {
-        existing.priceUsdCents = row.priceUsdCents;
-        pricePatches.push({ id: existing.id, priceUsdCents: row.priceUsdCents });
-      }
       rowProduct.push({ newIndex: null, productId: existing.id });
       continue;
     }
@@ -230,13 +220,11 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
       nameAr: normalizeText(row.nameAr),
       categoryId,
       costUsdCents: row.unitCostUsdCents,
-      priceUsdCents: row.priceUsdCents ?? 0,
       unit: row.unit ?? 'piece',
     });
     productsBySku.set(key(sku), {
       id: -1,
       categoryId,
-      priceUsdCents: row.priceUsdCents ?? 0,
       nameEn: normalizeText(row.nameEn),
       nameAr: normalizeText(row.nameAr),
     });
@@ -250,8 +238,8 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
           .prepare(
             `INSERT INTO products
                (sku, name_en, name_ar, category_id, cost_usd_cents,
-                price_usd_cents, on_hand, bin_label, reorder_point, unit, active)
-             VALUES (?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, 1)`,
+                on_hand, bin_label, reorder_point, unit, active)
+             VALUES (?, ?, ?, ?, ?, 0, NULL, 0, ?, 1)`,
           )
           .bind(
             product.sku,
@@ -259,7 +247,6 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
             product.nameAr,
             product.categoryId,
             product.costUsdCents,
-            product.priceUsdCents,
             product.unit,
           ),
       ),
@@ -270,20 +257,6 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
       const lookup = productsBySku.get(key(product.sku));
       if (lookup && id > 0) lookup.id = id;
     });
-  }
-
-  if (pricePatches.length > 0) {
-    await db.batch(
-      pricePatches.map((patch) =>
-        db
-          .prepare(
-            `UPDATE products
-                SET price_usd_cents = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-              WHERE id = ?`,
-          )
-          .bind(patch.priceUsdCents, patch.id),
-      ),
-    );
   }
 
   /* ------------------------------------------------------------------ */
@@ -437,7 +410,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
       suppliersCreated: newSupplierNames.length,
       categoriesCreated: newCategoryNames.length,
       productsCreated: toCreate.length,
-      productsUpdated: pricePatches.length,
+      productsUpdated: 0,
       lines: lineCount,
       totalCostUsdCents,
       purchases: posted,

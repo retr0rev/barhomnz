@@ -1,6 +1,12 @@
 /**
  * POS cart core (Task 10a) — pure functions only: no fetch, no React.
  *
+ * 1.3: products no longer carry a sale price. Every ticket line holds the
+ * **manually entered USD unit price** (`unitPriceUsdCents`, `null` until
+ * the cashier types one). The product's cost (رأس المال) is only a floor
+ * and a reference: a line must be priced strictly above it, so a ticket
+ * can never be submitted at a loss by accident.
+ *
  * The cart is `{ lines: CartLine[] }`; array order is insertion order
  * (first add wins the slot, later updates keep the position), which is
  * also the order lines are sent in a `SaleRequest`. Every update is
@@ -23,10 +29,14 @@ import type { ProductSummary } from './api'
 
 export type { CurrencyCode, FxRate, PaymentMethod, SaleRequest }
 
-/** One ticket line: a product and how many units are on the ticket. */
+/**
+ * One ticket line: a product, how many units are on the ticket, and the
+ * manually entered USD unit price (`null` = not priced yet).
+ */
 export interface CartLine {
   productId: number
   qty: number
+  unitPriceUsdCents: number | null
 }
 
 /**
@@ -75,9 +85,25 @@ function clampToOnHand(qty: number, product: ProductSummary): number {
 }
 
 /**
+ * Validate a manual unit price against the product cost (رأس المال).
+ * Returns `null` when the price is a valid safe integer above cost.
+ */
+export function priceIssue(
+  unitPriceUsdCents: number | null | undefined,
+  costUsdCents: number,
+): 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST' | null {
+  if (unitPriceUsdCents === null || unitPriceUsdCents === undefined) return 'PRICE_REQUIRED'
+  if (!Number.isSafeInteger(unitPriceUsdCents) || unitPriceUsdCents <= 0) return 'PRICE_REQUIRED'
+  if (unitPriceUsdCents <= Math.max(costUsdCents, 0)) return 'PRICE_NOT_ABOVE_COST'
+  return null
+}
+
+/**
  * Add `qty` units of `product` (default 1), clamping the resulting
- * quantity to `product.onHand`. A product with `onHand` 0 (or a
- * non-positive `qty`) leaves the cart unchanged.
+ * quantity to `product.onHand`. A new line starts unpriced; an existing
+ * line keeps the price the cashier already typed.
+ * A product with `onHand` 0 (or a non-positive `qty`) leaves the cart
+ * unchanged.
  */
 export function addToCart(cart: CartState, product: ProductSummary, qty = 1): CartState {
   if (product.onHand <= 0) return cart
@@ -89,6 +115,7 @@ export function addToCart(cart: CartState, product: ProductSummary, qty = 1): Ca
     const line: CartLine = {
       productId: product.id,
       qty: Math.min(addQty, Math.max(product.onHand, 0)),
+      unitPriceUsdCents: null,
     }
     return { lines: [...cart.lines, line] }
   }
@@ -97,7 +124,7 @@ export function addToCart(cart: CartState, product: ProductSummary, qty = 1): Ca
   const nextQty = Math.min(currentQty + addQty, Math.max(product.onHand, 0))
   if (nextQty === currentQty) return cart
   const lines = cart.lines.slice()
-  lines[index] = { productId: product.id, qty: nextQty }
+  lines[index] = { ...cart.lines[index], qty: nextQty }
   return { lines }
 }
 
@@ -114,28 +141,48 @@ export function decrement(cart: CartState, productId: number): CartState {
     return { lines: cart.lines.filter((line) => line.productId !== productId) }
   }
   const lines = cart.lines.slice()
-  lines[index] = { productId, qty: cart.lines[index].qty - 1 }
+  lines[index] = { ...cart.lines[index], qty: cart.lines[index].qty - 1 }
   return { lines }
 }
 
 /**
  * Set a line's quantity, clamped to `[0, product.onHand]`; 0 removes
  * the line. Setting a product not on the ticket appends it (when the
- * clamped quantity is above 0); existing lines keep their position.
+ * clamped quantity is above 0); existing lines keep their position and
+ * manual price.
  */
 export function setQty(cart: CartState, product: ProductSummary, qty: number): CartState {
   const nextQty = clampToOnHand(qty, product)
   const index = lineIndex(cart, product.id)
   if (index === -1) {
     if (nextQty === 0) return cart
-    return { lines: [...cart.lines, { productId: product.id, qty: nextQty }] }
+    return {
+      lines: [...cart.lines, { productId: product.id, qty: nextQty, unitPriceUsdCents: null }],
+    }
   }
   if (nextQty === 0) {
     return { lines: cart.lines.filter((line) => line.productId !== product.id) }
   }
   if (nextQty === cart.lines[index].qty) return cart
   const lines = cart.lines.slice()
-  lines[index] = { productId: product.id, qty: nextQty }
+  lines[index] = { ...cart.lines[index], qty: nextQty }
+  return { lines }
+}
+
+/**
+ * Set (or clear, with `null`) the manually entered USD unit price of a
+ * line. Absent lines and unchanged prices return the cart as-is.
+ */
+export function setLinePrice(
+  cart: CartState,
+  productId: number,
+  unitPriceUsdCents: number | null,
+): CartState {
+  const index = lineIndex(cart, productId)
+  if (index === -1) return cart
+  if (cart.lines[index].unitPriceUsdCents === unitPriceUsdCents) return cart
+  const lines = cart.lines.slice()
+  lines[index] = { ...cart.lines[index], unitPriceUsdCents }
   return { lines }
 }
 
@@ -156,29 +203,22 @@ export function cartItemCount(cart: CartState): number {
 }
 
 /**
- * Ticket subtotal in integer USD cents (`Σ qty × priceUsdCents`).
- * Throws `CartError('PRODUCT_NOT_FOUND')` when a line's product is
- * missing from `productsById` — never price a line we cannot see.
+ * Ticket subtotal in integer USD cents (`Σ qty × unitPriceUsdCents`).
+ * Unpriced lines count as 0 — checkout validation blocks them before a
+ * sale can be submitted.
  */
-export function subtotalUsdCents(
-  cart: CartState,
-  productsById: ReadonlyMap<number, ProductSummary>,
-): number {
+export function subtotalUsdCents(cart: CartState): number {
   let total = 0
   for (const line of cart.lines) {
-    const product = productsById.get(line.productId)
-    if (product === undefined) {
-      throw new CartError('PRODUCT_NOT_FOUND', undefined, { productId: line.productId })
-    }
-    total += line.qty * product.priceUsdCents
+    if (line.unitPriceUsdCents === null) continue
+    total += line.qty * line.unitPriceUsdCents
   }
   return total
 }
 
-/** Input for `previewTotals` — discount is entered in payment minor units. */
+/** Input for `previewTotals` — the priced subtotal and the payment currency. */
 export interface PreviewTotalsInput {
   subtotalUsdCents: number
-  discountPaymentMinor: number
   /** FX rate for non-USD currencies; must be `null` for USD. */
   rate: FxRate | null
   currency: CurrencyCode
@@ -192,24 +232,15 @@ export interface PreviewTotals {
 /**
  * Client-side preview of the ticket totals in the payment currency
  * (preview only — the server recalculates authoritatively at checkout).
- * The USD subtotal is converted once via `shared/money`; the discount
- * (already in payment minor units) is subtracted from the converted
- * subtotal. Throws `INVALID_DISCOUNT` for a negative/non-integer
- * discount and `DISCOUNT_EXCEEDS_SUBTOTAL` when the discount exceeds
- * the converted subtotal.
+ * The USD subtotal is converted once via `shared/money`; there is no
+ * discount in 1.3, so the amount due is exactly the converted subtotal.
  */
 export function previewTotals(input: PreviewTotalsInput): PreviewTotals {
-  const { subtotalUsdCents: subtotal, discountPaymentMinor, rate, currency } = input
-  if (!Number.isInteger(discountPaymentMinor) || discountPaymentMinor < 0) {
-    throw new CartError('INVALID_DISCOUNT')
-  }
+  const { subtotalUsdCents: subtotal, rate, currency } = input
   const convertedSubtotalMinor = convertUsdCentsToPaymentMinor(subtotal, rate, currency)
-  if (discountPaymentMinor > convertedSubtotalMinor) {
-    throw new CartError('DISCOUNT_EXCEEDS_SUBTOTAL')
-  }
   return {
     convertedSubtotalMinor,
-    totalDueMinor: convertedSubtotalMinor - discountPaymentMinor,
+    totalDueMinor: convertedSubtotalMinor,
   }
 }
 
@@ -218,8 +249,6 @@ export interface BuildSaleRequestInput {
   cart: CartState
   productsById: ReadonlyMap<number, ProductSummary>
   clientRequestId: string
-  /** Ticket discount in integer minor units of `paymentCurrency`. */
-  discountPaymentMinor: number
   paymentMethod: PaymentMethod
   paymentCurrency: CurrencyCode
   /** Cash only: amount tendered, in payment-currency minor units. */
@@ -240,16 +269,17 @@ export interface BuildSaleRequestInput {
  *
  * Throws `CartError` with codes: `EMPTY_CART`, `PRODUCT_NOT_FOUND`,
  * `INSUFFICIENT_STOCK` (details `{ productId }`) for any line whose
- * quantity is not an integer in `[1, onHand]`, `INVALID_DISCOUNT` for
- * a negative/non-integer discount, `SHAMCASH_NO_REQUIRED`, and
- * `INVALID_TENDERED` for a negative/non-integer cash tender.
+ * quantity is not an integer in `[1, onHand]`, `PRICE_REQUIRED` /
+ * `PRICE_NOT_ABOVE_COST` (details `{ productId }`) for an unusable
+ * manual price, `SHAMCASH_NO_REQUIRED`, and `INVALID_TENDERED` for a
+ * negative/non-integer cash tender.
  */
 export function buildSaleRequest(input: BuildSaleRequestInput): SaleRequest {
   const { cart, productsById } = input
   if (cart.lines.length === 0) {
     throw new CartError('EMPTY_CART')
   }
-  for (const line of cart.lines) {
+  const pricedLines = cart.lines.map((line) => {
     const product = productsById.get(line.productId)
     if (product === undefined) {
       throw new CartError('PRODUCT_NOT_FOUND', undefined, { productId: line.productId })
@@ -257,17 +287,24 @@ export function buildSaleRequest(input: BuildSaleRequestInput): SaleRequest {
     if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > product.onHand) {
       throw new CartError('INSUFFICIENT_STOCK', undefined, { productId: line.productId })
     }
-  }
-
-  const discountPaymentMinor = input.discountPaymentMinor ?? 0
-  if (!Number.isInteger(discountPaymentMinor) || discountPaymentMinor < 0) {
-    throw new CartError('INVALID_DISCOUNT')
-  }
+    const issue = priceIssue(line.unitPriceUsdCents, product.costUsdCents ?? 0)
+    if (issue !== null) {
+      throw new CartError(issue, undefined, {
+        productId: line.productId,
+        unitPriceUsdCents: line.unitPriceUsdCents,
+        costUsdCents: product.costUsdCents ?? 0,
+      })
+    }
+    return {
+      productId: line.productId,
+      qty: line.qty,
+      unitPriceUsdCents: line.unitPriceUsdCents as number,
+    }
+  })
 
   const request: SaleRequest = {
     clientRequestId: input.clientRequestId,
-    lines: cart.lines.map((line) => ({ productId: line.productId, qty: line.qty })),
-    discountPaymentMinor,
+    lines: pricedLines,
     paymentMethod: input.paymentMethod,
     paymentCurrency: input.paymentCurrency,
   }

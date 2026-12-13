@@ -25,12 +25,11 @@ import {
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
 
-const ERROR_KEYS: Record<OpeningError, 'errSupplier' | 'errName' | 'errQty' | 'errCost' | 'errPrice'> = {
+const ERROR_KEYS: Record<OpeningError, 'errSupplier' | 'errName' | 'errQty' | 'errCost'> = {
   supplier: 'errSupplier',
   name: 'errName',
   qty: 'errQty',
   cost: 'errCost',
-  price: 'errPrice',
 }
 
 export function OpeningImport({
@@ -115,7 +114,6 @@ export function OpeningImport({
           unit: row.unit,
           qty: row.qty as number,
           unitCostUsdCents: row.unitCostUsdCents as number,
-          ...(row.priceUsdCents === null ? {} : { priceUsdCents: row.priceUsdCents }),
         }))
 
       const response = await openingImportApi.create({

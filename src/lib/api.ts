@@ -40,7 +40,6 @@ export interface ProductSummary {
    * that need it should fall back to `0`.
    */
   costUsdCents?: number
-  priceUsdCents: number
   onHand: number
   reorderPoint: number
   unit: ProductUnit
@@ -66,7 +65,6 @@ export interface ProductInput {
   nameAr?: string | null
   categoryId?: number | null
   costUsdCents: number
-  priceUsdCents: number
   /** Opening stock; recorded server-side as a count-correction movement. */
   onHand?: number
   binLabel?: string | null
@@ -79,10 +77,9 @@ export interface ProductInput {
  * `PATCH /api/products/:id` payload. `onHand` is deliberately absent:
  * quantities change only via purchases, sales/refunds and adjustments.
  */
-export type ProductPatchInput = Omit<ProductInput, 'sku' | 'onHand' | 'costUsdCents' | 'priceUsdCents'> & {
+export type ProductPatchInput = Omit<ProductInput, 'sku' | 'onHand' | 'costUsdCents'> & {
   sku?: string
   costUsdCents?: number
-  priceUsdCents?: number
 }
 
 /** `POST /api/products/:id/adjust` payload (Task 7). */
@@ -165,7 +162,6 @@ function mapProduct(raw: unknown): ProductSummary {
     nameEn: nullableText(row.nameEn),
     nameAr: nullableText(row.nameAr),
     costUsdCents: finiteNumber(row.costUsdCents),
-    priceUsdCents: finiteNumber(row.priceUsdCents),
     onHand: finiteNumber(row.onHand),
     reorderPoint: finiteNumber(row.reorderPoint),
     unit: productUnit(row.unit),
@@ -642,7 +638,6 @@ export const openingImportApi = {
       unit?: 'piece' | 'box' | 'set'
       qty: number
       unitCostUsdCents: number
-      priceUsdCents?: number
     }>
   }): Promise<OpeningImportResult> {
     return requestJson<OpeningImportResult>('/import/opening', {
@@ -681,7 +676,7 @@ export const salesApi = {
    * surface as {@link ApiRequestError} with `details` preserved, notably
    * `409 DUPLICATE_SHAMCASH` (`details.earlier`) and the 422 codes
    * (`NO_OPEN_SHIFT`, `RATE_NOT_SET`, `INSUFFICIENT_STOCK`,
-   * `DISCOUNT_EXCEEDS_SUBTOTAL`, `INSUFFICIENT_TENDER`,
+   * `PRICE_NOT_ABOVE_COST`, `INSUFFICIENT_TENDER`,
    * `ZERO_TOTAL_SHAMCASH`). Replaying the same `clientRequestId`
    * returns the original sale (200).
    */
@@ -825,13 +820,11 @@ export type StockStatus = 'in' | 'low' | 'out'
 export interface DailyBucket {
   paymentMethod: PaymentMethod
   paymentCurrency: CurrencyCode
-  /** Sum of `sales.total_due_minor` (after ticket discount). */
+  /** Sum of `sales.total_due_minor` for the bucket. */
   grossDueMinor: number
-  discountPaymentMinor: number
   refundsDueMinor: number
   netDueMinor: number
   grossUsdCents: number
-  discountUsdCents: number
   refundsUsdCents: number
   netUsdCents: number
   /** Sale receipts in the bucket (refund-only buckets stay 0). */
@@ -841,7 +834,6 @@ export interface DailyBucket {
 /** Canonical USD echo of the daily buckets. */
 export interface DailyTotalsUsd {
   grossUsdCents: number
-  discountUsdCents: number
   refundsUsdCents: number
   netUsdCents: number
   receiptCount: number
@@ -897,7 +889,6 @@ export interface StockRow {
   onHand: number
   unit: string
   costUsdCents: number
-  priceUsdCents: number
   stockValueUsdCents: number
   status: StockStatus
 }

@@ -72,11 +72,10 @@ export interface DailyPdfLabels {
   totalsHeading: string;
   receiptsLabel: string;
   grossLabel: string;
-  discountLabel: string;
   refundsLabel: string;
   netLabel: string;
   bucketsHeading: string;
-  /** `[method, currency, gross, discount, refunds, net, netUsd, count]`. */
+  /** `[method, currency, gross, refunds, net, netUsd, count]`. */
   bucketHeader: readonly string[];
   methodCash: string;
   methodShamcash: string;
@@ -407,7 +406,6 @@ export async function generateDailyPdf(
   const headline = [
     { label: labels.receiptsLabel, value: String(report.receiptCount) },
     { label: labels.grossLabel, value: money(totals.grossUsdCents, 'USD') },
-    { label: labels.discountLabel, value: money(totals.discountUsdCents, 'USD') },
     { label: labels.refundsLabel, value: money(totals.refundsUsdCents, 'USD') },
     { label: labels.netLabel, value: money(totals.netUsdCents, 'USD') },
   ];
@@ -419,7 +417,6 @@ export async function generateDailyPdf(
       bucket.paymentMethod === 'cash' ? labels.methodCash : labels.methodShamcash,
       bucket.paymentCurrency,
       money(bucket.grossDueMinor, bucket.paymentCurrency),
-      money(bucket.discountPaymentMinor, bucket.paymentCurrency),
       money(bucket.refundsDueMinor, bucket.paymentCurrency),
       money(bucket.netDueMinor, bucket.paymentCurrency),
       money(bucket.netUsdCents, 'USD'),

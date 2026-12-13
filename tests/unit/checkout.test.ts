@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { FxRate } from '../../shared/types'
 import { ApiRequestError } from '../../src/lib/api'
 import { DecimalParseError } from '../../src/components/ShiftBar'
 import {
@@ -10,13 +9,6 @@ import {
   type ValidateCheckoutInput,
 } from '../../src/lib/checkout'
 
-const tlRate = (unitsPerUsd: string): FxRate => ({
-  id: 1,
-  currency: 'TL',
-  effectiveDate: '2026-12-09',
-  unitsPerUsd,
-})
-
 /** A fully valid cash-USD ticket; each case overrides one field. */
 function validInput(overrides: Partial<ValidateCheckoutInput> = {}): ValidateCheckoutInput {
   return {
@@ -24,7 +16,7 @@ function validInput(overrides: Partial<ValidateCheckoutInput> = {}): ValidateChe
     shiftOpen: true,
     currency: 'USD',
     ratePresent: true,
-    discountMinor: 0,
+    priceError: null,
     tenderedMinor: null,
     method: 'cash',
     shamcashNo: '',
@@ -83,7 +75,7 @@ describe('validateCheckout', () => {
 
   it('EMPTY_CART wins over every other failure', () => {
     expect(
-      validateCheckout(validInput({ cartEmpty: true, shiftOpen: false, discountMinor: null })),
+      validateCheckout(validInput({ cartEmpty: true, shiftOpen: false, priceError: 'PRICE_REQUIRED' })),
     ).toEqual({ code: 'EMPTY_CART' })
   })
 
@@ -92,9 +84,16 @@ describe('validateCheckout', () => {
     expect(validateCheckout(validInput({ shiftOpen: null }))).toEqual({ code: 'SHIFT_UNKNOWN' })
   })
 
-  it('no-open-shift wins over rate/discount failures', () => {
+  it('no-open-shift wins over rate/price failures', () => {
     expect(
-      validateCheckout(validInput({ shiftOpen: false, currency: 'TL', ratePresent: false })),
+      validateCheckout(
+        validInput({
+          shiftOpen: false,
+          currency: 'TL',
+          ratePresent: false,
+          priceError: 'PRICE_REQUIRED',
+        }),
+      ),
     ).toEqual({ code: 'NO_OPEN_SHIFT' })
   })
 
@@ -108,77 +107,29 @@ describe('validateCheckout', () => {
     expect(validateCheckout(validInput({ currency: 'USD', ratePresent: false }))).toBeNull()
   })
 
-  it('rate failure wins over an unparsable discount', () => {
+  it('rate failure wins over an unpriced line', () => {
     expect(
       validateCheckout(
-        validInput({ currency: 'TL', ratePresent: false, discountMinor: null }),
+        validInput({ currency: 'TL', ratePresent: false, priceError: 'PRICE_REQUIRED' }),
       ),
     ).toEqual({ code: 'RATE_NOT_SET' })
   })
 
-  it('unparsable discount (null) -> INVALID_DISCOUNT; so do negative/non-integer values', () => {
-    expect(validateCheckout(validInput({ discountMinor: null }))).toEqual({
-      code: 'INVALID_DISCOUNT',
+  it('unpriced line -> PRICE_REQUIRED; at/below cost -> PRICE_NOT_ABOVE_COST', () => {
+    expect(validateCheckout(validInput({ priceError: 'PRICE_REQUIRED' }))).toEqual({
+      code: 'PRICE_REQUIRED',
     })
-    expect(validateCheckout(validInput({ discountMinor: -1 }))).toEqual({
-      code: 'INVALID_DISCOUNT',
-    })
-    expect(validateCheckout(validInput({ discountMinor: 1.5 }))).toEqual({
-      code: 'INVALID_DISCOUNT',
+    expect(validateCheckout(validInput({ priceError: 'PRICE_NOT_ABOVE_COST' }))).toEqual({
+      code: 'PRICE_NOT_ABOVE_COST',
     })
   })
 
-  it('discount above the converted subtotal -> DISCOUNT_EXCEEDS_SUBTOTAL (converted provided)', () => {
-    expect(
-      validateCheckout(validInput({ discountMinor: 6001, convertedSubtotalMinor: 6000 })),
-    ).toEqual({ code: 'DISCOUNT_EXCEEDS_SUBTOTAL' })
-    // Exactly the converted subtotal is allowed (due 0, cash).
+  it('price failure wins over a missing ShamCash number', () => {
     expect(
       validateCheckout(
-        validInput({ discountMinor: 6000, convertedSubtotalMinor: 6000, totalDueMinor: 0 }),
+        validInput({ method: 'shamcash', priceError: 'PRICE_NOT_ABOVE_COST' }),
       ),
-    ).toBeNull()
-  })
-
-  it('discount above the converted subtotal -> DISCOUNT_EXCEEDS_SUBTOTAL (via previewTotals)', () => {
-    const rate = tlRate('38.50')
-    expect(
-      validateCheckout(
-        validInput({
-          currency: 'TL',
-          ratePresent: true,
-          discountMinor: 231001,
-          totalDueMinor: null,
-          subtotalUsdCents: 6000,
-          rate,
-        }),
-      ),
-    ).toEqual({ code: 'DISCOUNT_EXCEEDS_SUBTOTAL' })
-    // TL vector: discount 19250 on 6000c at 38.50 -> due 211750, valid.
-    expect(
-      validateCheckout(
-        validInput({
-          currency: 'TL',
-          ratePresent: true,
-          discountMinor: 19250,
-          totalDueMinor: 211750,
-          subtotalUsdCents: 6000,
-          rate,
-        }),
-      ),
-    ).toBeNull()
-  })
-
-  it('discount-exceeds wins over a missing ShamCash number', () => {
-    expect(
-      validateCheckout(
-        validInput({
-          method: 'shamcash',
-          discountMinor: 6001,
-          convertedSubtotalMinor: 6000,
-        }),
-      ),
-    ).toEqual({ code: 'DISCOUNT_EXCEEDS_SUBTOTAL' })
+    ).toEqual({ code: 'PRICE_NOT_ABOVE_COST' })
   })
 
   it('ShamCash without a receipt number -> SHAMCASH_NO_REQUIRED (blank counts as missing)', () => {
@@ -214,10 +165,10 @@ describe('validateCheckout', () => {
     ).toBeNull()
   })
 
-  it('first-failure order: shift > rate > discount > shamcash > tender', () => {
+  it('first-failure order: shift > rate > price > shamcash > tender', () => {
     expect(
-      validateCheckout(validInput({ method: 'shamcash', discountMinor: null })),
-    ).toEqual({ code: 'INVALID_DISCOUNT' })
+      validateCheckout(validInput({ method: 'shamcash', priceError: 'PRICE_REQUIRED' })),
+    ).toEqual({ code: 'PRICE_REQUIRED' })
     expect(
       validateCheckout(
         validInput({ method: 'cash', tenderedMinor: 1, shamcashNo: '' }),
@@ -231,7 +182,8 @@ describe('saleErrorKey', () => {
     expect(saleErrorKey('NO_OPEN_SHIFT')).toBe('errNoOpenShift')
     expect(saleErrorKey('RATE_NOT_SET')).toBe('errRateNotSet')
     expect(saleErrorKey('INSUFFICIENT_STOCK')).toBe('errInsufficientStock')
-    expect(saleErrorKey('DISCOUNT_EXCEEDS_SUBTOTAL')).toBe('errDiscountExceeds')
+    expect(saleErrorKey('PRICE_REQUIRED')).toBe('errPriceRequired')
+    expect(saleErrorKey('PRICE_NOT_ABOVE_COST')).toBe('errPriceNotAboveCost')
     expect(saleErrorKey('INSUFFICIENT_TENDER')).toBe('errInsufficientTender')
     expect(saleErrorKey('ZERO_TOTAL_SHAMCASH')).toBe('errZeroTotalShamcash')
     expect(saleErrorKey('SHAMCASH_NO_REQUIRED')).toBe('errShamcashRequired')

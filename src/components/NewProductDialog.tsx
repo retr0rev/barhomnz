@@ -28,28 +28,14 @@ export function NewProductDialog({
   const [nameAr, setNameAr] = useState('')
   const [nameEn, setNameEn] = useState('')
   const [unit, setUnit] = useState<'piece' | 'box' | 'set'>('piece')
-  const [price, setPrice] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  function parseCents(raw: string): number | null {
-    const value = raw.trim()
-    if (!value) return null
-    if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return null
-    const [whole, fraction = ''] = value.split('.')
-    return Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving) return
     if (!nameAr.trim() && !nameEn.trim()) {
       setError(t.purchases.errNewName)
-      return
-    }
-    const priceCents = price.trim() === '' ? 0 : parseCents(price)
-    if (priceCents === null) {
-      setError(t.purchases.errNewPrice)
       return
     }
 
@@ -62,7 +48,6 @@ export function NewProductDialog({
         nameEn: nameEn.trim() || null,
         unit,
         costUsdCents: initialCostUsdCents ?? 0,
-        priceUsdCents: priceCents,
         onHand: 0,
       })
       onCreated(product)
@@ -137,16 +122,6 @@ export function NewProductDialog({
               onChange={(event) => setNameEn(event.target.value)}
               className={INPUT_CLASS}
               dir="ltr"
-            />
-          </label>
-          <label className="space-y-1.5 sm:col-span-2">
-            <span className="text-xs font-medium text-slate-600">{t.purchases.salePrice}</span>
-            <input
-              inputMode="decimal"
-              value={price}
-              onChange={(event) => setPrice(event.target.value)}
-              placeholder="0.00"
-              className={INPUT_CLASS}
             />
           </label>
         </div>

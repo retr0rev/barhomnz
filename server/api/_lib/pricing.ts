@@ -7,23 +7,17 @@
  *
  * - Ticket subtotal (USD cents) is converted **once** into the payment
  *   currency, half-up, via the pinned rate (`shared/money`).
- * - The discount is a fixed integer amount in **payment-currency minor
- *   units**; it may not exceed the converted subtotal.
- * - Canonical USD net is derived back from the payment total due at the
- *   same rate; the USD discount (`subtotal − net`) is allocated to lines
- *   by largest remainder for profit reporting.
- * - Stock is guarded per product (cumulative across duplicate lines);
- *   selling below cost never blocks — it only adds a `BELOW_COST`
- *   warning (spec §8.1).
+ * - 1.3: there is no product sale price and no ticket discount. Every
+ *   line carries a manually entered USD unit price; the ticket subtotal
+ *   is exactly the sum of those lines.
+ * - A line priced at or below its product cost (رأس المال) is rejected —
+ *   the server never posts a sale that loses money by mistake.
+ * - Stock is guarded per product (cumulative across duplicate lines).
  *
  * Money math itself lives in `shared/money.ts`: exact BigInt/rational
  * arithmetic, no floats. This module only orchestrates it.
  */
-import {
-  allocateByLargestRemainder,
-  convertUsdCentsToPaymentMinor,
-  netUsdCentsFromPaymentMinor,
-} from '../../../shared/money';
+import { convertUsdCentsToPaymentMinor } from '../../../shared/money';
 import type { CurrencyCode, FxRate } from '../../../shared/types';
 
 /** One product snapshot as reloaded from the DB for pricing. */
@@ -38,7 +32,7 @@ export interface PriceLineInput {
   onHand: number;
 }
 
-/** One priced line: USD gross, allocated USD discount, net and profit. */
+/** One priced line: USD gross, net and profit (discount fields are 0). */
 export interface PricedLine {
   productId: number;
   sku: string;
@@ -119,22 +113,16 @@ function assertNonNegativeInt(value: number, name: string, productId: number): v
  *   the authoritative core).
  * - `INSUFFICIENT_STOCK` — cumulative quantity for a product exceeds
  *   its `onHand` (details `{ productId }`).
- * - `DISCOUNT_EXCEEDS_SUBTOTAL` — the payment-currency discount exceeds
- *   the converted subtotal.
- * - `RATE_INVALID` — a non-USD rate is missing, malformed or `< 1`, or
- *   the derived USD net exceeds the subtotal (M6 defense in depth).
+ * - `PRICE_NOT_ABOVE_COST` — a manual line price is at or below the
+ *   product cost (details `{ productId }`).
+ * - `RATE_INVALID` — a non-USD rate is missing, malformed or `< 1` (M6).
  */
 export function priceSale(input: {
   lines: PriceLineInput[];
-  discountPaymentMinor: number;
   paymentCurrency: CurrencyCode;
   rate: FxRate | null;
 }): PricedSale {
-  const { lines, discountPaymentMinor, paymentCurrency: currency, rate } = input;
-
-  if (!Number.isSafeInteger(discountPaymentMinor) || discountPaymentMinor < 0) {
-    throw new PricingError('INVALID_DISCOUNT', 'discountPaymentMinor must be a non-negative safe integer');
-  }
+  const { lines, paymentCurrency: currency, rate } = input;
 
   const grosses: number[] = [];
   const cumulativeByProduct = new Map<number, number>();
@@ -149,6 +137,19 @@ export function priceSale(input: {
     assertNonNegativeInt(line.unitPriceUsdCents, 'unitPriceUsdCents', line.productId);
     assertNonNegativeInt(line.unitCostUsdCents, 'unitCostUsdCents', line.productId);
     assertNonNegativeInt(line.onHand, 'onHand', line.productId);
+
+    // 1.3: the manual price must be strictly above cost (رأس المال).
+    if (line.unitPriceUsdCents <= line.unitCostUsdCents) {
+      throw new PricingError(
+        'PRICE_NOT_ABOVE_COST',
+        'the sale price must be higher than the product cost',
+        {
+          productId: line.productId,
+          unitPriceUsdCents: line.unitPriceUsdCents,
+          unitCostUsdCents: line.unitCostUsdCents,
+        },
+      );
+    }
 
     const cumulativeQty = (cumulativeByProduct.get(line.productId) ?? 0) + line.qty;
     if (cumulativeQty > line.onHand) {
@@ -187,45 +188,20 @@ export function priceSale(input: {
   // the pinned rate first (the route does; USD passes `null`).
   const convertedSubtotalMinor = convertUsdCentsToPaymentMinor(subtotalUsdCents, rate, currency);
 
-  if (discountPaymentMinor > convertedSubtotalMinor) {
-    throw new PricingError(
-      'DISCOUNT_EXCEEDS_SUBTOTAL',
-      'discount exceeds the converted subtotal',
-      { discountPaymentMinor, convertedSubtotalMinor },
-    );
-  }
+  // No discount: the canonical USD net is the subtotal itself, and the
+  // payment-currency total is its single conversion. This also avoids a
+  // round-trip rounding cent appearing as a phantom discount.
+  const totalDueMinor = convertedSubtotalMinor;
+  const netUsdCents = subtotalUsdCents;
+  const discountUsdCents = 0;
+  const discountPaymentMinor = 0;
+  const allocations: number[] = grosses.map(() => 0);
 
-  const totalDueMinor = convertedSubtotalMinor - discountPaymentMinor;
-  const netUsdCents = netUsdCentsFromPaymentMinor(totalDueMinor, rate, currency);
-  // M6 defense in depth: the derived USD net can never legitimately
-  // exceed the subtotal (the payment discount only lowers it).
-  if (netUsdCents > subtotalUsdCents) {
-    throw new PricingError('RATE_INVALID', 'derived USD net exceeds the subtotal', {
-      currency,
-      unitsPerUsd: rate?.unitsPerUsd ?? null,
-      subtotalUsdCents,
-      netUsdCents,
-    });
-  }
-  const discountUsdCents = subtotalUsdCents - netUsdCents;
-
-  // Allocate the USD discount by largest remainder over line grosses.
-  // Zero discount (the common case) allocates all-zero without calling
-  // the allocator — never allocate a positive total over zero weights
-  // (a zero subtotal can only carry a zero discount anyway, since the
-  // discount may not exceed the converted subtotal).
-  const allocations: number[] =
-    discountUsdCents > 0
-      ? allocateByLargestRemainder(grosses, discountUsdCents)
-      : grosses.map(() => 0);
-
-  let belowCost = false;
   const pricedLines: PricedLine[] = lines.map((line, index) => {
     const grossUsdCents = grosses[index];
     const allocatedDiscountUsdCents = allocations[index];
     const netLineUsdCents = grossUsdCents - allocatedDiscountUsdCents;
     const profitUsdCents = netLineUsdCents - line.qty * line.unitCostUsdCents;
-    if (profitUsdCents < 0) belowCost = true;
     return {
       productId: line.productId,
       sku: line.sku,
@@ -249,6 +225,6 @@ export function priceSale(input: {
     totalDueMinor,
     netUsdCents,
     discountUsdCents,
-    warnings: belowCost ? ['BELOW_COST'] : [],
+    warnings: [],
   };
 }

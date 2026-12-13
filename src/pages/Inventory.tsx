@@ -72,7 +72,6 @@ interface ProductForm {
   nameAr: string
   categoryId: string
   cost: string
-  price: string
   openingQty: string
   bin: string
   reorderPoint: string
@@ -85,7 +84,6 @@ const EMPTY_PRODUCT_FORM: ProductForm = {
   nameAr: '',
   categoryId: '',
   cost: '',
-  price: '',
   openingQty: '0',
   bin: '',
   reorderPoint: '0',
@@ -225,7 +223,6 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       nameAr: product.nameAr ?? '',
       categoryId: product.categoryId === null ? '' : String(product.categoryId),
       cost: centsToUsdInput(product.costUsdCents ?? 0),
-      price: centsToUsdInput(product.priceUsdCents),
       openingQty: String(product.onHand),
       bin: product.binLabel ?? '',
       reorderPoint: String(product.reorderPoint),
@@ -255,12 +252,10 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       return
     }
     let costUsdCents: number
-    let priceUsdCents: number
     try {
       // A blank money field means zero, not invalid: a new item can be
-      // entered before its cost is known (the price is what the POS needs).
+      // entered before its cost is known.
       costUsdCents = form.cost.trim() === '' ? 0 : usdInputToCents(form.cost)
-      priceUsdCents = form.price.trim() === '' ? 0 : usdInputToCents(form.price)
     } catch {
       setFormError(t.inventory.errMoney)
       return
@@ -287,7 +282,6 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       nameAr,
       categoryId,
       costUsdCents,
-      priceUsdCents,
       binLabel: form.bin.trim() || null,
       reorderPoint,
       unit: form.unit,
@@ -633,9 +627,6 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                     {t.inventory.columnCost}
                   </th>
                   <th scope="col" className="px-4 py-2.5 text-start font-medium">
-                    {t.inventory.columnPrice}
-                  </th>
-                  <th scope="col" className="px-4 py-2.5 text-start font-medium">
                     {t.inventory.columnStatus}
                   </th>
                   <th scope="col" className="px-4 py-2.5 text-end font-medium">
@@ -663,9 +654,6 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                       </td>
                       <td className="px-4 py-2.5 tabular-nums text-slate-600">
                         {formatUsdCents(product.costUsdCents ?? 0, lang)}
-                      </td>
-                      <td className="px-4 py-2.5 tabular-nums text-slate-600">
-                        {formatUsdCents(product.priceUsdCents, lang)}
                       </td>
                       <td className="px-4 py-2.5">
                         <Badge tone={STOCK_BADGE_TONES[status]}>
@@ -937,19 +925,6 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                   inputMode="decimal"
                   value={form.cost}
                   onChange={(event) => setForm({ ...form, cost: event.target.value })}
-                  placeholder="0.00"
-                  className={INPUT_CLASS}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="product-price" className="text-xs font-medium text-slate-600">
-                  {t.inventory.priceUsd}
-                </label>
-                <input
-                  id="product-price"
-                  inputMode="decimal"
-                  value={form.price}
-                  onChange={(event) => setForm({ ...form, price: event.target.value })}
                   placeholder="0.00"
                   className={INPUT_CLASS}
                 />

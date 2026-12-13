@@ -21,12 +21,11 @@ export const OPENING_COLUMNS = [
   'unit',
   'qty',
   'cost',
-  'price',
 ] as const
 
 export type OpeningColumn = (typeof OPENING_COLUMNS)[number]
 
-export type OpeningError = 'supplier' | 'name' | 'qty' | 'cost' | 'price'
+export type OpeningError = 'supplier' | 'name' | 'qty' | 'cost'
 
 export interface ParsedOpeningRow {
   /** 1-based line number in the pasted text (header excluded). */
@@ -39,7 +38,6 @@ export interface ParsedOpeningRow {
   unit: 'piece' | 'box' | 'set'
   qty: number | null
   unitCostUsdCents: number | null
-  priceUsdCents: number | null
   errors: OpeningError[]
 }
 
@@ -62,7 +60,6 @@ const HEADER_ALIASES: Record<OpeningColumn, readonly string[]> = {
   unit: ['unit', 'الوحدة', 'وحدة القياس'],
   qty: ['qty', 'quantity', 'count', 'الكمية', 'كمية', 'العدد'],
   cost: ['cost', 'unit cost', 'buy price', 'purchase price', 'الكلفة', 'التكلفة', 'سعر الشراء', 'سعر الكلفة'],
-  price: ['price', 'sale price', 'selling price', 'سعر البيع', 'السعر', 'سعر المبيع'],
 }
 
 const UNIT_ALIASES: Record<string, 'piece' | 'box' | 'set'> = {
@@ -219,18 +216,15 @@ export function parseOpeningTable(text: string): ParsedOpeningTable {
     const nameEn = cell('nameEn') || null
     const qtyRaw = cell('qty')
     const costRaw = cell('cost')
-    const priceRaw = cell('price')
 
     const qty = parseQty(qtyRaw)
     const cost = parseCents(costRaw)
-    const price = priceRaw === '' ? null : parseCents(priceRaw)
 
     const errors: OpeningError[] = []
     if (!supplier) errors.push('supplier')
     if (!nameAr && !nameEn) errors.push('name')
     if (qty === null) errors.push('qty')
     if (cost === null) errors.push('cost')
-    if (priceRaw !== '' && price === null) errors.push('price')
 
     rows.push({
       line: entry.index + 1,
@@ -242,7 +236,6 @@ export function parseOpeningTable(text: string): ParsedOpeningTable {
       unit: mapUnit(cell('unit') || undefined),
       qty,
       unitCostUsdCents: cost,
-      priceUsdCents: price,
       errors,
     })
   }
@@ -252,4 +245,4 @@ export function parseOpeningTable(text: string): ParsedOpeningTable {
 
 /** The header line to copy back into Excel (canonical column order). */
 export const OPENING_TEMPLATE_HEADER =
-  'المورد\tالفئة\tالرمز\tالاسم العربي\tالاسم الإنجليزي\tالوحدة\tالكمية\tالتكلفة\tسعر البيع'
+  'المورد\tالفئة\tالرمز\tالاسم العربي\tالاسم الإنجليزي\tالوحدة\tالكمية\tالتكلفة'

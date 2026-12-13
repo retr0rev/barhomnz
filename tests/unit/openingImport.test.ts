@@ -7,8 +7,8 @@ import {
 describe('parseOpeningTable', () => {
   it('reads an Arabic header row and maps every column', () => {
     const text = [
-      'المورد\tالفئة\tالرمز\tالاسم العربي\tالاسم الإنجليزي\tالوحدة\tالكمية\tالكلفة\tسعر البيع',
-      'شركة الخطيب\tمواد غذائية\t1001\tسكر\tSugar\tكيس\t120\t0.85\t1.10',
+      'المورد\tالفئة\tالرمز\tالاسم العربي\tالاسم الإنجليزي\tالوحدة\tالكمية\tالكلفة',
+      'شركة الخطيب\tمواد غذائية\t1001\tسكر\tSugar\tكيس\t120\t0.85',
     ].join('\n')
 
     const { rows, hasHeader } = parseOpeningTable(text)
@@ -23,15 +23,14 @@ describe('parseOpeningTable', () => {
       unit: 'box',
       qty: 120,
       unitCostUsdCents: 85,
-      priceUsdCents: 110,
       errors: [],
     })
   })
 
   it('accepts an English header and ignores unknown extra columns', () => {
     const text = [
-      'Supplier,Category,SKU,Name,Qty,Cost,Price,Notes',
-      'Al-Khatib,Dairy,2001,Milk,24,1.50,2.00,keep cold',
+      'Supplier,Category,SKU,Name,Qty,Cost,Notes',
+      'Al-Khatib,Dairy,2001,Milk,24,1.50,keep cold',
     ].join('\n')
 
     const { rows } = parseOpeningTable(text)
@@ -39,12 +38,11 @@ describe('parseOpeningTable', () => {
     expect(rows[0].nameEn).toBe('Milk')
     expect(rows[0].qty).toBe(24)
     expect(rows[0].unitCostUsdCents).toBe(150)
-    expect(rows[0].priceUsdCents).toBe(200)
     expect(rows[0].errors).toEqual([])
   })
 
   it('falls back to the canonical column order without a header', () => {
-    const text = 'شركة الخطيب\tبقالة\t3001\tزيت\tOil\tpiece\t10\t2.25\t3'
+    const text = 'شركة الخطيب\tبقالة\t3001\tزيت\tOil\tpiece\t10\t2.25'
     const { rows, hasHeader } = parseOpeningTable(text)
 
     expect(hasHeader).toBe(false)
@@ -57,8 +55,18 @@ describe('parseOpeningTable', () => {
       unit: 'piece',
       qty: 10,
       unitCostUsdCents: 225,
-      priceUsdCents: 300,
     })
+  })
+
+  it('ignores a legacy sale-price column (1.3 removed product prices)', () => {
+    const text = [
+      'المورد\tالفئة\tالرمز\tالاسم العربي\tالاسم الإنجليزي\tالوحدة\tالكمية\tالكلفة\tسعر البيع',
+      'شركة الخطيب\tمواد غذائية\t1001\tسكر\tSugar\tكيس\t120\t0.85\t1.10',
+    ].join('\n')
+
+    const { rows } = parseOpeningTable(text)
+    expect(rows[0].errors).toEqual([])
+    expect(rows[0].unitCostUsdCents).toBe(85)
   })
 
   it('normalises Arabic-Indic digits and separators', () => {
@@ -72,12 +80,11 @@ describe('parseOpeningTable', () => {
 
   it('flags the exact problems per row', () => {
     const text = [
-      'المورد,الرمز,الاسم العربي,الكمية,الكلفة,سعر البيع',
+      'المورد,الرمز,الاسم العربي,الكمية,الكلفة',
       ',9,بلا مورد,5,1',
       'مورد,,,5,1',
       'مورد,7,بلا كمية,x,1',
       'مورد,8,بلا كلفة,5,',
-      'مورد,9,سعر خاطئ,5,1,1.234',
     ].join('\n')
 
     const { rows } = parseOpeningTable(text)
@@ -85,7 +92,6 @@ describe('parseOpeningTable', () => {
     expect(rows[1].errors).toEqual(['name'])
     expect(rows[2].errors).toEqual(['qty'])
     expect(rows[3].errors).toEqual(['cost'])
-    expect(rows[4].errors).toEqual(['price'])
   })
 
   it('keeps a quoted cell that contains the delimiter', () => {
@@ -109,7 +115,6 @@ describe('parseOpeningTable', () => {
       'unit',
       'qty',
       'cost',
-      'price',
     ])
   })
 

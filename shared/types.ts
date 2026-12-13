@@ -63,6 +63,11 @@ export interface FxRate {
 export interface SaleRequestLine {
   productId: number;
   qty: number;
+  /**
+   * Manually entered sale price for one unit, in USD cents (1.3).
+   * The server rejects a line priced at or below the product cost.
+   */
+  unitPriceUsdCents: number;
 }
 
 /**
@@ -76,12 +81,6 @@ export interface SaleRequestLine {
 export interface SaleRequest {
   clientRequestId: string;
   lines: SaleRequestLine[];
-  /**
-   * Ticket discount in integer minor units of `paymentCurrency`
-   * (0 when omitted). Validated server-side against the converted
-   * subtotal; never trusted as a USD amount.
-   */
-  discountPaymentMinor?: number;
   paymentMethod: PaymentMethod;
   paymentCurrency: CurrencyCode;
   /** Cash only: amount tendered, in payment-currency minor units. */
