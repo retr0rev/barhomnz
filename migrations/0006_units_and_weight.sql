@@ -4,6 +4,8 @@
 -- `box` unit becomes `dozen`.
 PRAGMA foreign_keys = OFF;
 
+BEGIN IMMEDIATE;
+
 CREATE TABLE products_new (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,
   sku               TEXT NOT NULL,
@@ -43,5 +45,7 @@ CREATE UNIQUE INDEX idx_products_sku_nocase
   ON products (sku COLLATE NOCASE);
 CREATE INDEX idx_products_category ON products (category_id);
 CREATE INDEX idx_products_bin ON products (bin_label);
+
+COMMIT;
 
 PRAGMA foreign_keys = ON;

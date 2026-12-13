@@ -113,7 +113,20 @@ async function applyMigrations(db, log) {
     const sql = await readFile(join(dir, file), 'utf8');
     log(`[db] applying ${file}`);
     // exec() runs multi-statement scripts; the shim maps to raw exec.
-    await db.exec(sql);
+    // A migration may open its own transaction (0006 rebuilds products);
+    // roll that back on failure so the next launch can retry, and restore
+    // the foreign-key guard in case the migration disabled it.
+    try {
+      await db.exec(sql);
+    } catch (error) {
+      try {
+        await db.exec('ROLLBACK');
+      } catch {
+        // No active transaction (the failure came before BEGIN).
+      }
+      await db.exec('PRAGMA foreign_keys = ON');
+      throw error;
+    }
     await db
       .prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)')
       .bind(file, new Date().toISOString())

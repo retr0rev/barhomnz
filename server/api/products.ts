@@ -125,8 +125,25 @@ const productPatch = z.object({
   active: z.boolean().optional(),
 });
 
-function toDto(row: ProductRow): ProductDto {
-  return {
+/**
+ * Weight invariant: only kilogram products may carry a reference weight.
+ * `requested === undefined` means the field was omitted; when the patch
+ * also changes the unit, an omitted weight starts from null instead of
+ * resurrecting the previous value.
+ */
+export function resolveWeightGrams(
+  finalUnit: string,
+  unitChanged: boolean,
+  requested: number | null | undefined,
+  existing: number | null,
+): number | null {
+  if (finalUnit !== 'kg') return null;
+  if (requested !== undefined) return requested;
+  if (unitChanged) return null;
+  return existing;
+}
+
+function toDto(row: ProductRow): ProductDto {  return {
     id: row.id,
     sku: row.sku,
     nameEn: row.name_en?.trim() ? row.name_en : null,
@@ -351,7 +368,7 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
           normalizeText(data.binLabel),
           data.reorderPoint ?? 0,
           data.unit ?? 'piece',
-          data.weightGrams ?? null,
+          resolveWeightGrams(data.unit ?? 'piece', false, data.weightGrams, null),
           data.active === false ? 0 : 1,
         ),
     ];
@@ -442,6 +459,14 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
   }
 
   let row: ProductRow | null;
+  const finalUnit = data.unit ?? existing.unit;
+  const unitChanged = data.unit !== undefined && data.unit !== existing.unit;
+  const weightGrams = resolveWeightGrams(
+    finalUnit,
+    unitChanged,
+    data.weightGrams,
+    existing.weight_grams,
+  );
   try {
     await db
       .prepare(
@@ -458,10 +483,10 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
         nameAr,
         categoryId,
         data.costUsdCents ?? existing.cost_usd_cents,
-        data.weightGrams === undefined ? existing.weight_grams : data.weightGrams,
+        weightGrams,
         data.binLabel === undefined ? normalizeText(existing.bin_label) : normalizeText(data.binLabel),
         data.reorderPoint ?? existing.reorder_point,
-        data.unit ?? existing.unit,
+        finalUnit,
         data.active === undefined ? existing.active : data.active ? 1 : 0,
         id,
       )
