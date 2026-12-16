@@ -404,10 +404,10 @@ export const en = {
   about: {
     title: 'About Barhomnz',
     version: 'Version',
-    whatsNew: 'What is new in 1.3.3',
+    whatsNew: 'What is new in 1.3.4',
     items: [
-      'The page keeps your scroll position after saving an edited product in Inventory, instead of jumping to the top.',
-      'The same applies to archiving, deleting, adjustments, and category actions.',
+      'A new «Shelves» logo: a B built from two shelves on an indigo tile with an amber price-tag slot.',
+      'The new logo appears in the app icon, sidebar, sign-in screen, and About section.',
     ],
     shortcutsTitle: 'Keyboard shortcuts',
     shortcutNav: 'Switch section (POS → Settings)',

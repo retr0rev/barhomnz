@@ -45,9 +45,13 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary text-lg font-bold text-white shadow-[0_1px_2px_rgba(79,70,229,0.35),inset_0_1px_0_rgba(255,255,255,0.18)]">
-              {t.app.name.charAt(0)}
-            </div>
+            <img
+              src="/brand/logo.svg"
+              alt=""
+              width={44}
+              height={44}
+              className="h-11 w-11 shrink-0 rounded-xl shadow-[0_1px_2px_rgba(79,70,229,0.35)]"
+            />
             <div className="min-w-0">
               <p className="truncate text-base font-semibold leading-tight text-ink">
                 {t.app.name}

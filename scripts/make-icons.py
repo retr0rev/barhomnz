@@ -1,105 +1,92 @@
 """
-Generate the Barhomnz app icon without any image library.
+Generate the Barhomnz app icon set from the approved «الرفوف» mark.
+
+Requires Pillow (`pip install pillow`). The 512-unit master is drawn at 2x
+(1024 px) and downsampled with Lanczos.
 
 Writes:
   src-tauri/icons/32x32.png
   src-tauri/icons/128x128.png
   src-tauri/icons/128x128@2x.png
   src-tauri/icons/icon.png      (512x512)
-  src-tauri/icons/icon.ico      (PNG-embedded ICO, 256px)
-
-The mark is the brand indigo (#4F46E5) tile with a white "B" monogram
-drawn from a 16x16 bitmap and scaled with nearest-neighbour, so it stays
-crisp at 32px. Pure stdlib: zlib for compression, struct for headers.
+  src-tauri/icons/icon.ico      (multi-size: 16, 32, 48, 64, 128, 256)
 """
 import os
-import struct
-import zlib
+from PIL import Image, ImageDraw
 
-INDIGO = (0x4F, 0x46, 0xE5, 255)
-WHITE = (0xFF, 0xFF, 0xFF, 255)
-
-# 16x16 "B" glyph, 1 = ink.
-GLYPH = [
-    "0000000000000000",
-    "0001111111100000",
-    "0001111111110000",
-    "0001100000011000",
-    "0001100000011000",
-    "0001100000011000",
-    "0001111111100000",
-    "0001111111110000",
-    "0001100000011000",
-    "0001100000011000",
-    "0001100000011000",
-    "0001100000011000",
-    "0001111111110000",
-    "0001111111100000",
-    "0000000000000000",
-    "0000000000000000",
-]
+BASE = 512
+S = 2  # master scale: 512 viewBox -> 1024 px
+TOP = (0x58, 0x50, 0xEC)
+BOTTOM = (0x3F, 0x38, 0xC9)
+WHITE = (255, 255, 255, 255)
+AMBER = (0xF5, 0x9E, 0x0B, 255)
 
 
-def build_pixels(size: int):
-    """RGBA rows for a `size` square: indigo tile + centred white glyph."""
-    scale = size // 16
-    margin = (size - 16 * scale) // 2
-    rows = []
+def px(value: float) -> int:
+    return round(value * S)
+
+
+def rect(draw: ImageDraw.ImageDraw, x, y, w, h, r, fill):
+    draw.rounded_rectangle(
+        (px(x), px(y), px(x + w) - 1, px(y + h) - 1),
+        radius=px(r),
+        fill=fill,
+    )
+
+
+def diagonal_gradient(size: int) -> Image.Image:
+    span = size - 1
+    pixels = []
     for y in range(size):
-        row = bytearray()
-        gy = (y - margin) // scale if scale else 0
+        ty = y / span
         for x in range(size):
-            gx = (x - margin) // scale if scale else 0
-            inside = (
-                0 <= gy < 16
-                and 0 <= gx < 16
-                and scale > 0
-                and GLYPH[gy][gx] == "1"
+            t = (x / span + ty) / 2
+            pixels.append(
+                (
+                    round(TOP[0] + (BOTTOM[0] - TOP[0]) * t),
+                    round(TOP[1] + (BOTTOM[1] - TOP[1]) * t),
+                    round(TOP[2] + (BOTTOM[2] - TOP[2]) * t),
+                )
             )
-            row.extend(WHITE if inside else INDIGO)
-        rows.append(bytes(row))
-    return rows
+    image = Image.new("RGB", (size, size))
+    image.putdata(pixels)
+    return image
 
 
-def write_png(path: str, size: int):
-    raw = b"".join(b"\x00" + row for row in build_pixels(size))
+def make_master() -> Image.Image:
+    size = BASE * S
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
 
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        return (
-            struct.pack(">I", len(data))
-            + tag
-            + data
-            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-        )
-
-    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
-    png = (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", zlib.compress(raw, 9))
-        + chunk(b"IEND", b"")
+    # Rounded tile filled with the diagonal indigo gradient.
+    tile_mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(tile_mask).rounded_rectangle(
+        (0, 0, size - 1, size - 1), radius=px(118), fill=255
     )
-    with open(path, "wb") as handle:
-        handle.write(png)
-    return png
+    img.paste(diagonal_gradient(size), (0, 0), tile_mask)
 
-
-def write_ico(path: str, png_bytes: bytes, size: int = 256):
-    """Single-image ICO with an embedded PNG (Vista+ format)."""
-    header = struct.pack("<HHH", 0, 1, 1)  # reserved, type=icon, count
-    entry = struct.pack(
-        "<BBBBHHII",
-        size if size < 256 else 0,  # width (0 means 256)
-        size if size < 256 else 0,  # height
-        0,  # palette colours
-        0,  # reserved
-        1,  # colour planes
-        32,  # bits per pixel
-        len(png_bytes),
-        header.__len__() + 16,  # offset to image data
+    # Subtle inner highlight following the tile edge.
+    highlight = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ImageDraw.Draw(highlight).rounded_rectangle(
+        (px(2), px(2), size - px(2) - 1, size - px(2) - 1),
+        radius=px(116),
+        outline=(255, 255, 255, 36),
+        width=px(4),
     )
-    with open(path, "wb") as handle:
-        handle.write(header + entry + png_bytes)
+    img = Image.alpha_composite(img, highlight)
+
+    # White «B» built from a spine and two stacked shelves.
+    mark_mask = Image.new("L", (size, size), 0)
+    md = ImageDraw.Draw(mark_mask)
+    rect(md, 126, 118, 64, 276, 32, 255)
+    rect(md, 158, 118, 196, 118, 46, 255)
+    rect(md, 158, 260, 236, 134, 50, 255)
+    rect(md, 196, 306, 140, 42, 21, 0)
+    white = Image.new("RGBA", (size, size), WHITE)
+    img.paste(white, (0, 0), mark_mask)
+
+    # Amber shelf slot: the price tag accent.
+    rect(ImageDraw.Draw(img), 196, 162, 104, 30, 15, AMBER)
+    return img
 
 
 def main():
@@ -107,19 +94,26 @@ def main():
     icons_dir = os.path.join(here, "..", "src-tauri", "icons")
     os.makedirs(icons_dir, exist_ok=True)
 
+    master = make_master()
+
     for name, size in [
         ("32x32.png", 32),
         ("128x128.png", 128),
         ("128x128@2x.png", 256),
         ("icon.png", 512),
     ]:
-        write_png(os.path.join(icons_dir, name), size)
+        master.resize((size, size), Image.LANCZOS).save(
+            os.path.join(icons_dir, name), "PNG"
+        )
         print(f"  wrote {name} ({size}x{size})")
 
-    png256 = write_png(os.path.join(icons_dir, "_256.png"), 256)
-    write_ico(os.path.join(icons_dir, "icon.ico"), png256, 256)
-    os.remove(os.path.join(icons_dir, "_256.png"))
-    print("  wrote icon.ico (256x256)")
+    ico_source = master.resize((256, 256), Image.LANCZOS)
+    ico_source.save(
+        os.path.join(icons_dir, "icon.ico"),
+        format="ICO",
+        sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+    )
+    print("  wrote icon.ico (16-256)")
 
 
 if __name__ == "__main__":

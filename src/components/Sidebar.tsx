@@ -97,9 +97,13 @@ export function Sidebar({ view, onNavigate, lowStockCount = 0 }: SidebarProps) {
           collapsed ? 'justify-center px-0' : ''
         }`}
       >
-        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-primary text-sm font-bold text-white shadow-[0_1px_2px_rgba(79,70,229,0.35),inset_0_1px_0_rgba(255,255,255,0.18)]">
-          {t.app.name.charAt(0)}
-        </div>
+        <img
+          src="/brand/logo.svg"
+          alt=""
+          width={36}
+          height={36}
+          className="h-9 w-9 shrink-0 rounded-[10px] shadow-[0_1px_2px_rgba(79,70,229,0.35)]"
+        />
         {collapsed ? null : (
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold leading-tight text-ink">{t.app.name}</p>

@@ -428,14 +428,27 @@ export default function SettingsPage() {
 
         {/* About ---------------------------------------------------------- */}
         <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card lg:p-5 xl:col-span-2">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <img
+              src="/brand/logo.svg"
+              alt=""
+              width={40}
+              height={40}
+              className="h-10 w-10 shrink-0 rounded-xl shadow-card"
+            />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold leading-tight text-ink">{t.app.name}</p>
+              <p className="truncate text-xs leading-tight text-slate-500">{t.app.tagline}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-3">
             <h2 className="text-base font-semibold text-ink">{t.about.title}</h2>
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-600">
               {t.about.version} {APP_VERSION}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="secondary"
               className="px-3 py-1.5 text-xs"

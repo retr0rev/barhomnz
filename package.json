@@ -1,7 +1,7 @@
 {
   "name": "barhomnz",
   "private": true,
-  "version": "1.3.3",
+  "version": "1.3.4",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "server:build": "node server/build.mjs",
     "stage": "node scripts/stage-resources.mjs",
-    "icons": "python3 scripts/make-icons.py",
+    "icons": "python scripts/make-icons.py",
     "local": "npm run server:build && node server/dist/main.mjs",
     "seed": "node server/seed.mjs",
     "verify:auth": "node server/build.mjs && node server/dist/verify-auth.mjs",
