@@ -54,7 +54,7 @@ const STOCK_LABEL_KEYS: Record<StockStatus, 'inStock' | 'lowStock' | 'outOfStock
   out: 'outOfStock',
 }
 
-const PRODUCT_UNITS: ProductUnit[] = ['piece', 'dozen', 'set', 'pack', 'kg']
+const PRODUCT_UNITS: ProductUnit[] = ['piece', 'dozen', 'set', 'pack', 'kg', 'carton']
 
 /** Suggested household-goods categories (§5/C8) — offered, never auto-seeded. */
 const SUGGESTED_CATEGORIES: Array<{ nameEn: string; nameAr: string }> = [

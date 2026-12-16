@@ -111,3 +111,38 @@ describe('migration 0006', () => {
     db.close()
   })
 })
+
+describe('migration 0007', () => {
+  it('allows carton, keeps existing units and weights, and stays atomic', () => {
+    const db = freshDb()
+    db.exec(migration('0006_units_and_weight.sql'))
+    db.prepare(
+      "INSERT INTO products (sku, name_en, cost_usd_cents, unit, weight_grams) VALUES ('KG-1', 'Rice', 400, 'kg', 1250)",
+    ).run()
+
+    const failing = migration('0007_carton_unit.sql').replace(
+      /\nCOMMIT;/,
+      '\nINSERT INTO missing_table VALUES (1);\nCOMMIT;',
+    )
+    expect(() => applyMirroringRunner(db, failing)).toThrow()
+    expect(
+      (db.prepare("SELECT COUNT(*) AS n FROM products WHERE sku = 'KG-1'").get() as { n: number }).n,
+    ).toBe(1)
+
+    db.exec(migration('0007_carton_unit.sql'))
+
+    const kg = db.prepare("SELECT unit, weight_grams FROM products WHERE sku = 'KG-1'").get() as {
+      unit: string
+      weight_grams: number | null
+    }
+    expect(kg).toEqual({ unit: 'kg', weight_grams: 1250 })
+
+    db.prepare(
+      "INSERT INTO products (sku, name_en, cost_usd_cents, unit) VALUES ('CARTON-1', 'Tea', 100, 'carton')",
+    ).run()
+    const fk = db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }
+    expect(fk.foreign_keys).toBe(1)
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+    db.close()
+  })
+})

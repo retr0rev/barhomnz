@@ -15,7 +15,7 @@ import { Button, Icon, IconButton } from './ui'
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
 
-type DialogUnit = 'piece' | 'dozen' | 'set' | 'pack' | 'kg'
+type DialogUnit = 'piece' | 'dozen' | 'set' | 'pack' | 'kg' | 'carton'
 
 export function NewProductDialog({
   initialCostUsdCents,
@@ -124,6 +124,7 @@ export function NewProductDialog({
               <option value="set">{t.units.set}</option>
               <option value="pack">{t.units.pack}</option>
               <option value="kg">{t.units.kg}</option>
+              <option value="carton">{t.units.carton}</option>
             </select>
           </label>
           {unit === 'kg' ? (

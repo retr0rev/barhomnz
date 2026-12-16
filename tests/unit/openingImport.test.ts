@@ -27,16 +27,18 @@ describe('parseOpeningTable', () => {
     })
   })
 
-  it('maps the new pack and kilogram unit aliases', () => {
+  it('maps the new pack, carton and kilogram unit aliases', () => {
     const text = [
       'المورد,الرمز,الاسم العربي,الوحدة,الكمية,الكلفة',
       'مورد,A1,سيريه,سيريه,3,10',
       'مورد,A2,أرز,كيلوغرام,2,4',
       'مورد,A3,علب,علبة,1,2',
+      'مورد,A4,شاي,كرت,5,6',
+      'مورد,A5,قهوة,Carton,5,6',
     ].join('\n')
 
     const { rows } = parseOpeningTable(text)
-    expect(rows.map((row) => row.unit)).toEqual(['pack', 'kg', 'dozen'])
+    expect(rows.map((row) => row.unit)).toEqual(['pack', 'kg', 'dozen', 'carton', 'carton'])
     expect(rows.every((row) => row.errors.length === 0)).toBe(true)
   })
 

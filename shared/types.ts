@@ -33,7 +33,7 @@ export type SaleStatus = 'completed' | 'refunded';
 export type ShiftStatus = 'open' | 'closed';
 
 /** Product stock unit (C13). */
-export type ProductUnit = 'piece' | 'dozen' | 'set' | 'pack' | 'kg';
+export type ProductUnit = 'piece' | 'dozen' | 'set' | 'pack' | 'kg' | 'carton';
 
 /** Stock-ledger movement kinds (spec §6 `inventory_movements.type`). */
 export type MovementType = 'sale' | 'refund' | 'purchase' | 'adjustment';

@@ -56,7 +56,7 @@ export const ADJUSTMENT_REASONS = [
   'loss',
   'return_to_supplier',
 ] as const satisfies readonly AdjustmentReason[];
-export const PRODUCT_UNITS = ['piece', 'dozen', 'set', 'pack', 'kg'] as const satisfies readonly ProductUnit[];
+export const PRODUCT_UNITS = ['piece', 'dozen', 'set', 'pack', 'kg', 'carton'] as const satisfies readonly ProductUnit[];
 export const RATE_CURRENCIES = ['TL', 'SYP'] as const satisfies readonly FxRate['currency'][];
 
 /* ------------------------------------------------------------------ */

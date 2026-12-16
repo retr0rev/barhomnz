@@ -153,7 +153,7 @@ function objectOrNull(value: unknown): Record<string, unknown> | null {
 }
 
 function productUnit(value: unknown): ProductUnit {
-  return value === 'dozen' || value === 'set' || value === 'pack' || value === 'kg'
+  return value === 'dozen' || value === 'set' || value === 'pack' || value === 'kg' || value === 'carton'
     ? value
     : 'piece'
 }
