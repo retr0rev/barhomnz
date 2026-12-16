@@ -59,6 +59,7 @@ import type { CurrencyCode, PaymentMethod, ShiftCurrencyTotalDto } from '../../s
 import { buildCsv } from '../../shared/csv';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { cogsReversalForReturn } from './_lib/returns';
 import {
   CURRENCY_ORDER,
   businessDateInTz,
@@ -232,6 +233,45 @@ async function fetchRefundsInRange(
     const date = refundBusinessDate(row, timeZone);
     return date >= from && date <= to;
   });
+}
+
+interface RefundItemCostRow {
+  refund_id: number;
+  product_id: number;
+  sku: string;
+  name_en: string | null;
+  name_ar: string | null;
+  qty: number;
+  refund_usd_cents: number;
+  cost_usd_cents: number;
+  restock: number;
+}
+
+/** Per-line return rows (1.4 refund_items) for a set of refund ids. */
+async function loadRefundItemCosts(
+  db: DatabaseHandle,
+  refundIds: number[],
+): Promise<Map<number, RefundItemCostRow[]>> {
+  const byRefund = new Map<number, RefundItemCostRow[]>();
+  for (let index = 0; index < refundIds.length; index += 90) {
+    const chunk = refundIds.slice(index, index + 90);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const { results } = await db
+      .prepare(
+        `SELECT refund_id, product_id, sku, name_en, name_ar, qty,
+                refund_usd_cents, cost_usd_cents, restock
+           FROM refund_items
+          WHERE refund_id IN (${placeholders})`,
+      )
+      .bind(...chunk)
+      .all<RefundItemCostRow>();
+    for (const row of results) {
+      const list = byRefund.get(row.refund_id);
+      if (list) list.push(row);
+      else byRefund.set(row.refund_id, [row]);
+    }
+  }
+  return byRefund;
 }
 
 /* ------------------------------------------------------------------ */
@@ -438,14 +478,16 @@ export async function fetchProfit(
   }
 
   const refunds = await fetchRefundsInRange(db, from, to, timeZone);
-  const saleIds = [...new Set(refunds.map((refund) => refund.sale_id))];
-  const linesBySale = await loadLineCosts(db, saleIds);
+  const refundItemsByRefund = await loadRefundItemCosts(
+    db,
+    refunds.map((refund) => refund.id),
+  );
 
   for (const refund of refunds) {
     const day = dayFor(refundBusinessDate(refund, timeZone));
-    for (const line of linesBySale.get(refund.sale_id) ?? []) {
-      day.netRevenueUsdCents -= line.net_line_total_usd_cents;
-      day.costUsdCents -= line.qty * line.unit_cost_usd_cents;
+    for (const item of refundItemsByRefund.get(refund.id) ?? []) {
+      day.netRevenueUsdCents -= item.refund_usd_cents;
+      day.costUsdCents -= cogsReversalForReturn(item.cost_usd_cents, item.restock === 1);
     }
   }
 
@@ -564,15 +606,25 @@ export async function fetchTopSellers(
   }
 
   const refunds = await fetchRefundsInRange(db, from, to, timeZone);
-  const saleIds = [...new Set(refunds.map((refund) => refund.sale_id))];
-  const linesBySale = await loadTopSellerLines(db, saleIds);
+  const refundItemsByRefund = await loadRefundItemCosts(
+    db,
+    refunds.map((refund) => refund.id),
+  );
 
   for (const refund of refunds) {
-    for (const line of linesBySale.get(refund.sale_id) ?? []) {
-      const accumulator = accumulatorFor(line);
-      accumulator.qtySold -= line.qty;
-      accumulator.netUsdCents -= line.net_line_total_usd_cents;
-      accumulator.costUsdCents -= line.qty * line.unit_cost_usd_cents;
+    for (const item of refundItemsByRefund.get(refund.id) ?? []) {
+      const accumulator = accumulatorFor({
+        product_id: item.product_id,
+        sku: item.sku,
+        name_en: item.name_en,
+        name_ar: item.name_ar,
+        qty: item.qty,
+        unit_cost_usd_cents: 0,
+        net_line_total_usd_cents: 0,
+      });
+      accumulator.qtySold -= item.qty;
+      accumulator.netUsdCents -= item.refund_usd_cents;
+      accumulator.costUsdCents -= cogsReversalForReturn(item.cost_usd_cents, item.restock === 1);
     }
   }
 

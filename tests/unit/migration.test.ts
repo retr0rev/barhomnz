@@ -146,3 +146,58 @@ describe('migration 0007', () => {
     db.close()
   })
 })
+
+describe('migration 0008', () => {
+  it('adds purchase edits, supplier payments, partial returns and is atomic', () => {
+    const db = freshDb()
+    db.exec(migration('0006_units_and_weight.sql'))
+    db.exec(migration('0007_carton_unit.sql'))
+
+    const failing = migration('0008_ledger_purchasing_returns.sql').replace(
+      /\nCOMMIT;/,
+      '\nINSERT INTO missing_table VALUES (1);\nCOMMIT;',
+    )
+    expect(() => applyMirroringRunner(db, failing)).toThrow()
+
+    const tablesAfterFailure = (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('purchase_edits','supplier_payments','refund_items')")
+        .all() as Array<{ name: string }>
+    ).map((row) => row.name)
+    expect(tablesAfterFailure).toEqual([])
+    const fkAfterFailure = db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }
+    expect(fkAfterFailure.foreign_keys).toBe(1)
+
+    db.exec(migration('0008_ledger_purchasing_returns.sql'))
+
+    const tables = (
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('purchase_edits','supplier_payments','refund_items') ORDER BY name",
+        )
+        .all() as Array<{ name: string }>
+    ).map((row) => row.name)
+    expect(tables).toEqual(['purchase_edits', 'refund_items', 'supplier_payments'])
+
+    const purchaseColumns = (
+      db.prepare('PRAGMA table_info(purchases)').all() as Array<{ name: string }>
+    ).map((column) => column.name)
+    expect(purchaseColumns).toContain('updated_at')
+    expect(purchaseColumns).toContain('updated_by')
+
+    const refundColumns = (
+      db.prepare('PRAGMA table_info(refunds)').all() as Array<{ name: string }>
+    ).map((column) => column.name)
+    expect(refundColumns).toEqual(
+      expect.arrayContaining(['business_date', 'reason', 'note']),
+    )
+
+    const setting = db
+      .prepare("SELECT value FROM settings WHERE key = 'return_window_days'")
+      .get() as { value: string }
+    expect(setting.value).toBe('14')
+    expect(db.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 })
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+    db.close()
+  })
+})

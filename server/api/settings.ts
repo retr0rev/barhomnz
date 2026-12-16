@@ -50,6 +50,7 @@ const SETTINGS_WHITELIST = [
   'shop_address_en',
   'shop_address_ar',
   'timezone',
+  'return_window_days',
 ] as const;
 
 const WRITABLE_KEYS: ReadonlySet<string> = new Set(SETTINGS_WHITELIST);
@@ -111,6 +112,16 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     if (!isValidTimeZone(values.timezone)) {
       return fail('INVALID_TIMEZONE', 422, 'Invalid timezone', {
         timezone: values.timezone,
+      });
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(values, 'return_window_days')) {
+    const raw = values.return_window_days.trim();
+    const days = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(days) || days > 3650) {
+      return fail('INVALID_RETURN_WINDOW', 422, 'Return window must be 0-3650 days', {
+        returnWindowDays: values.return_window_days,
       });
     }
   }

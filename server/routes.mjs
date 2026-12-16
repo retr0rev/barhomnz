@@ -13,6 +13,7 @@ import * as categories from './api/categories.ts';
 import * as inventory from './api/inventory.ts';
 import * as kpis from './api/inventory/kpis.ts';
 import * as purchases from './api/purchases.ts';
+import * as supplierPayments from './api/supplierPayments.ts';
 import * as sales from './api/sales.ts';
 import * as refunds from './api/refunds.ts';
 import * as rates from './api/rates.ts';
@@ -59,9 +60,14 @@ export const ROUTES = [
   { method: 'POST', pattern: '/api/suppliers', handler: suppliers.onRequestPost },
   { method: 'PATCH', pattern: '/api/suppliers/:id', handler: suppliers.onRequestPatch },
 
-  // Purchases
+  // Purchases + supplier payments
   { method: 'GET', pattern: '/api/purchases', handler: purchases.onRequestGet },
   { method: 'POST', pattern: '/api/purchases', handler: purchases.onRequestPost },
+  { method: 'PATCH', pattern: '/api/purchases/:id', handler: purchases.onRequestPatch },
+  { method: 'DELETE', pattern: '/api/purchases/:id', handler: purchases.onRequestDelete },
+  { method: 'GET', pattern: '/api/supplier-payments', handler: supplierPayments.onRequestGet },
+  { method: 'POST', pattern: '/api/supplier-payments', handler: supplierPayments.onRequestPost },
+  { method: 'DELETE', pattern: '/api/supplier-payments/:id', handler: supplierPayments.onRequestDelete },
 
   // Bulk opening stock (paste from a spreadsheet)
   { method: 'POST', pattern: '/api/import/opening', handler: openingImport.onRequestPost },
@@ -78,6 +84,7 @@ export const ROUTES = [
   { method: 'POST', pattern: '/api/sales', handler: sales.onRequestPost },
   { method: 'GET', pattern: '/api/sales/:id', handler: sales.onRequestGet },
   { method: 'POST', pattern: '/api/sales/:id/refunds', handler: refunds.onRequestPost },
+  { method: 'GET', pattern: '/api/returns', handler: refunds.onRequestGetList },
 
   // Rates
   { method: 'GET', pattern: '/api/rates', handler: rates.onRequestGet },

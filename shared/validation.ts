@@ -35,6 +35,7 @@
  * ```
  */
 import { z } from 'zod';
+import { RETURN_REASONS } from './types';
 import type {
   AdjustmentReason,
   CurrencyCode,
@@ -179,23 +180,51 @@ export const supplierCreate = z.object({
 });
 export type SupplierCreateInput = z.infer<typeof supplierCreate>;
 
-/** `POST /api/purchases` — Task 8 payload; server sets `received_at`. */
+/** One purchase line (shared by create and full-state edit). */
+const purchaseLine = z.object({
+  productId: positiveInt,
+  qty: positiveInt,
+  unitCostUsdCents: nonNegativeInt,
+});
+
+/** `POST /api/purchases` — Task 8 payload; `receivedDate` optional. */
 export const purchaseCreate = z.object({
   clientRequestId,
   supplierId: positiveInt,
   invoiceRef: optionalText(100),
   note: optionalText(1000),
-  lines: z
-    .array(
-      z.object({
-        productId: positiveInt,
-        qty: positiveInt,
-        unitCostUsdCents: nonNegativeInt,
-      }),
-    )
-    .min(1),
+  receivedDate: businessDate.optional(),
+  lines: z.array(purchaseLine).min(1),
 });
 export type PurchaseCreateInput = z.infer<typeof purchaseCreate>;
+
+/** `PATCH /api/purchases/:id` — full target state edit (1.4). */
+export const purchaseUpdate = z.object({
+  clientRequestId,
+  supplierId: positiveInt,
+  invoiceRef: optionalText(100),
+  note: optionalText(1000),
+  receivedDate: businessDate.optional(),
+  lines: z.array(purchaseLine).min(1),
+});
+export type PurchaseUpdateInput = z.infer<typeof purchaseUpdate>;
+
+/** `DELETE /api/purchases/:id` body (1.4). */
+export const purchaseDelete = z.object({
+  clientRequestId,
+});
+export type PurchaseDeleteInput = z.infer<typeof purchaseDelete>;
+
+/** `POST /api/supplier-payments` — payment voucher against one purchase. */
+export const supplierPaymentCreate = z.object({
+  clientRequestId,
+  purchaseId: positiveInt,
+  amountUsdCents: positiveInt,
+  method: z.enum(PAYMENT_METHODS),
+  reference: optionalText(100),
+  note: optionalText(1000),
+});
+export type SupplierPaymentCreateInput = z.infer<typeof supplierPaymentCreate>;
 
 /**
  * `POST /api/import/opening` — bulk opening stock ("فواتير أول المدة").
@@ -275,11 +304,29 @@ export const saleCreate = z.object({
 export type SaleCreateInput = z.infer<typeof saleCreate>;
 
 /**
- * `POST /api/sales/:id/refunds` — Task 14 payload. Confirmation rules
- * for ShamCash originals are enforced by the route, not here.
+ * `POST /api/sales/:id/refunds` — Task 14 payload, extended in 1.4 for
+ * partial returns. Omitted `lines` keeps the legacy full-remaining return.
  */
 export const refundCreate = z.object({
   clientRequestId,
+  lines: z
+    .array(
+      z
+        .object({
+          saleItemId: positiveInt.optional(),
+          productId: positiveInt.optional(),
+          qty: positiveInt,
+          restock: z.boolean().optional(),
+        })
+        .refine(
+          (line) => line.saleItemId !== undefined || line.productId !== undefined,
+          'saleItemId is required',
+        ),
+    )
+    .min(1)
+    .optional(),
+  reason: z.enum(RETURN_REASONS).optional(),
+  note: optionalText(500),
   shamcashSentConfirmed: z.boolean().optional(),
   externalRef: optionalText(100),
 });

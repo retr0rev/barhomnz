@@ -336,7 +336,12 @@ export function refundToReceiptDto(
   sale: SaleDto,
   shop?: ReceiptShopInfo,
 ): ReceiptDto {
-  const base = shop ? withShopOverride(saleToReceiptDto(sale), shop) : saleToReceiptDto(sale);
+  const snapshot = asRecord(refund.receiptSnapshot);
+  const enriched =
+    snapshot !== null
+      ? overlaySnapshot(saleToReceiptDto(sale), snapshot)
+      : saleToReceiptDto(sale);
+  const base = shop ? withShopOverride(enriched, shop) : enriched;
   return {
     ...base,
     receiptNo: refund.receiptSnapshot?.receiptNo ?? base.receiptNo,

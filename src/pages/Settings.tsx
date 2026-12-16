@@ -62,6 +62,7 @@ interface ShopForm {
   shop_address_en: string
   shop_address_ar: string
   timezone: string
+  return_window_days: string
 }
 
 const EMPTY_SHOP: ShopForm = {
@@ -71,6 +72,7 @@ const EMPTY_SHOP: ShopForm = {
   shop_address_en: '',
   shop_address_ar: '',
   timezone: 'Asia/Damascus',
+  return_window_days: '14',
 }
 
 interface RateFormState {
@@ -163,6 +165,7 @@ export default function SettingsPage() {
         shop_address_en: values.shop_address_en ?? '',
         shop_address_ar: values.shop_address_ar ?? '',
         timezone: values.timezone ?? 'Asia/Damascus',
+        return_window_days: values.return_window_days ?? '14',
       })
     } catch {
       setShopError(strings.errLoad)
@@ -218,6 +221,17 @@ export default function SettingsPage() {
     event.preventDefault()
     if (savingShop) return
 
+    const returnWindow = shopForm.return_window_days.trim()
+    const returnWindowValue = Number(returnWindow)
+    if (
+      !/^\d+$/.test(returnWindow) ||
+      !Number.isSafeInteger(returnWindowValue) ||
+      returnWindowValue > 3650
+    ) {
+      setShopError(strings.errReturnWindow)
+      return
+    }
+
     setSavingShop(true)
     setShopError(null)
     setShopSaved(false)
@@ -229,13 +243,16 @@ export default function SettingsPage() {
         shop_address_en: shopForm.shop_address_en.trim(),
         shop_address_ar: shopForm.shop_address_ar.trim(),
         timezone: shopForm.timezone,
+        return_window_days: String(returnWindowValue),
       })
       setShopSaved(true)
     } catch (error) {
       setShopError(
         error instanceof ApiRequestError && error.code === 'INVALID_TIMEZONE'
           ? strings.errTimezone
-          : strings.errSaveSettings,
+          : error instanceof ApiRequestError && error.code === 'INVALID_RETURN_WINDOW'
+            ? strings.errReturnWindow
+            : strings.errSaveSettings,
       )
     } finally {
       setSavingShop(false)
@@ -406,6 +423,21 @@ export default function SettingsPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="shop-return-window" className="text-xs font-medium text-slate-600">
+                  {strings.returnWindowDays}
+                </label>
+                <input
+                  id="shop-return-window"
+                  inputMode="numeric"
+                  value={shopForm.return_window_days}
+                  onChange={(event) =>
+                    setShopForm({ ...shopForm, return_window_days: event.target.value })
+                  }
+                  className={INPUT_CLASS}
+                />
+                <p className="text-xs text-slate-500">{strings.returnWindowHint}</p>
               </div>
 
               <div className="flex items-center gap-3 border-t border-border pt-3">

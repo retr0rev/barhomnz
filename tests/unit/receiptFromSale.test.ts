@@ -9,6 +9,7 @@ import type { ReceiptDto, SaleDto, SaleLineDto } from '../../shared/types';
 
 function line(overrides: Partial<SaleLineDto> = {}): SaleLineDto {
   return {
+    id: 1,
     productId: 1,
     sku: 'AB-12',
     nameEn: 'Cotton Towel',
@@ -290,10 +291,13 @@ describe('refundToReceiptDto', () => {
     totalDueMinor: 3000,
     netUsdCents: 3000,
     externalRef: null,
+    reason: null,
+    note: null,
     shamcashSentConfirmed: false,
     actor: 'owner@local',
     clientRequestId: 'test-refund-1',
     receiptSnapshot: null,
+    items: [],
     createdAt: '2026-12-09T16:00:00Z',
     businessDate: '2026-12-09',
   };

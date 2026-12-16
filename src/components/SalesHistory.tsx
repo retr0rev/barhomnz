@@ -1,20 +1,12 @@
 /**
- * Sales history panel (Task 12) + refund dialog (Task 14 UI).
+ * Sales history panel + customer returns dialog (1.4 partial returns).
  *
- * Lists `GET /api/sales` for a business-date range, newest first, and offers
- * per-row actions:
- * - Print: the 80mm thermal receipt (`printReceipt`).
- * - Download PDF: `generateReceiptPdf` + a blob download link.
- * - Refund: full-sale reversal through `POST /api/sales/:id/refunds`.
- *
- * Receipts always render from the immutable sale snapshot via
- * `saleToReceiptDto`; after a refund the row's print/PDF actions switch to
- * the refund variant (`refundToReceiptDto`, `kind: 'refund'`,
- * `originalReceiptNo`). A refund uses one `clientRequestId` per dialog
- * intent — retries reuse it, a new dialog or a success regenerates it.
+ * Lists `GET /api/sales` and `GET /api/returns` for a business-date range.
+ * Each row can print the original receipt, print its latest return receipt,
+ * or open the return dialog with the remaining returnable quantities.
  */
-import { useCallback, useEffect, useState } from 'react'
-import type { ReceiptDto, SaleDto } from '../../shared/types'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ReceiptDto, ReturnReason, SaleDto, SaleLineDto } from '../../shared/types'
 import {
   ApiRequestError,
   newClientRequestId,
@@ -56,7 +48,7 @@ function truncateMiddle(value: string, max = 14): string {
 export interface SalesHistoryProps {
   open: boolean
   onClose: () => void
-  /** Called after a successful refund; the POS refreshes its product list. */
+  /** Called after a successful return; the POS refreshes its product list. */
   onRefunded?: () => void
 }
 
@@ -64,6 +56,74 @@ interface DateRange {
   from: string
   to: string
 }
+
+interface LineReturnState {
+  line: SaleLineDto
+  returnedQty: number
+  remainingQty: number
+  remainingUsdCents: number
+  remainingMinor: number
+}
+
+interface ReturnDraftLine {
+  qty: string
+  restock: boolean
+}
+
+/** Remaining returnable state of every line of a sale. */
+function lineStatesForSale(sale: SaleDto, returns: RefundDto[]): LineReturnState[] {
+  const prior = new Map<number, { qty: number; usd: number; minor: number }>()
+  for (const refund of returns) {
+    for (const item of refund.items) {
+      const current = prior.get(item.saleItemId) ?? { qty: 0, usd: 0, minor: 0 }
+      current.qty += item.qty
+      current.usd += item.refundUsdCents
+      current.minor += item.refundPaymentMinor
+      prior.set(item.saleItemId, current)
+    }
+  }
+  return sale.lines.map((line) => {
+    const used = prior.get(line.id) ?? { qty: 0, usd: 0, minor: 0 }
+    return {
+      line,
+      returnedQty: used.qty,
+      remainingQty: Math.max(line.qty - used.qty, 0),
+      remainingUsdCents: Math.max(line.netLineTotalUsdCents - used.usd, 0),
+      remainingMinor: Math.max(line.netLineTotalMinor - used.minor, 0),
+    }
+  })
+}
+
+function returnLinePreview(
+  state: LineReturnState,
+  requestedQty: number,
+): { usd: number; minor: number } | null {
+  if (
+    !Number.isSafeInteger(requestedQty) ||
+    requestedQty < 0 ||
+    requestedQty > state.remainingQty ||
+    state.remainingQty <= 0
+  ) {
+    return null
+  }
+  if (requestedQty === 0) return { usd: 0, minor: 0 }
+  const usd =
+    requestedQty === state.remainingQty
+      ? state.remainingUsdCents
+      : Math.floor((state.remainingUsdCents * requestedQty) / state.remainingQty)
+  const minor =
+    requestedQty === state.remainingQty
+      ? state.remainingMinor
+      : Math.floor((state.remainingMinor * requestedQty) / state.remainingQty)
+  return { usd, minor }
+}
+
+const REASON_KEYS = [
+  ['changed_mind', 'reasonChangedMind'],
+  ['defective', 'reasonDefective'],
+  ['wrong_item', 'reasonWrongItem'],
+  ['other', 'reasonOther'],
+] as const
 
 export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
   const { t, lang } = useI18n()
@@ -75,32 +135,40 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
     to: localToday(),
   }))
   const [sales, setSales] = useState<SaleDto[]>([])
+  const [returns, setReturns] = useState<RefundDto[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [pdfBusyId, setPdfBusyId] = useState<number | null>(null)
 
-  // Refunds recorded in this session, keyed by sale id (for the refund
-  // receipt variant + the inline "Refunded" state).
-  const [refunds, setRefunds] = useState<Record<number, RefundDto>>({})
-  const [refundSale, setRefundSale] = useState<SaleDto | null>(null)
-  const [refundRequestId, setRefundRequestId] = useState('')
+  const [returnSale, setReturnSale] = useState<SaleDto | null>(null)
+  const [returnSaleHistory, setReturnSaleHistory] = useState<RefundDto[]>([])
+  const [returnDrafts, setReturnDrafts] = useState<Record<number, ReturnDraftLine>>({})
+  const [returnReason, setReturnReason] = useState<ReturnReason>('changed_mind')
+  const [returnNote, setReturnNote] = useState('')
+  const [returnRequestId, setReturnRequestId] = useState('')
   const [shamcashConfirmed, setShamcashConfirmed] = useState(false)
   const [externalRef, setExternalRef] = useState('')
-  const [refundSubmitting, setRefundSubmitting] = useState(false)
-  const [refundError, setRefundError] = useState<string | null>(null)
+  const [returnSubmitting, setReturnSubmitting] = useState(false)
+  const [returnError, setReturnError] = useState<string | null>(null)
 
   const load = useCallback(
     async (range: DateRange) => {
       setLoading(true)
       setLoadError(null)
       try {
-        const rows = await salesApi.list({
-          from: range.from || undefined,
-          to: range.to || undefined,
-        })
+        const [rows, returnRows] = await Promise.all([
+          salesApi.list({
+            from: range.from || undefined,
+            to: range.to || undefined,
+          }),
+          // Returns belong to the sale regardless of the range: a return
+          // made today for an old sale must still reduce its remaining qty.
+          refundsApi.list(),
+        ])
         setSales(Array.isArray(rows) ? rows : [])
+        setReturns(Array.isArray(returnRows) ? returnRows : [])
       } catch {
         setLoadError(t.history.loadError)
       } finally {
@@ -115,31 +183,43 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
     void load(applied)
   }, [open, applied, load])
 
-  function isRefunded(sale: SaleDto): boolean {
-    return sale.status === 'refunded' || refunds[sale.id] !== undefined
+  const returnsBySale = useMemo(() => {
+    const map = new Map<number, RefundDto[]>()
+    for (const refund of returns) {
+      const list = map.get(refund.saleId)
+      if (list) list.push(refund)
+      else map.set(refund.saleId, [refund])
+    }
+    return map
+  }, [returns])
+
+  function returnsForSale(saleId: number): RefundDto[] {
+    return returnsBySale.get(saleId) ?? []
   }
 
-  function receiptFor(sale: SaleDto): ReceiptDto {
-    const refund = refunds[sale.id]
-    return refund ? refundToReceiptDto(refund, sale) : saleToReceiptDto(sale)
-  }
-
-  function printOptions(sale: SaleDto): ReceiptPrintOptions {
-    return isRefunded(sale)
-      ? { lang, kind: 'refund', originalReceiptNo: sale.receiptNo }
-      : { lang }
+  function receiptForSale(sale: SaleDto): ReceiptDto {
+    return saleToReceiptDto(sale)
   }
 
   function handlePrint(sale: SaleDto): void {
     setActionError(null)
-    printReceipt(receiptFor(sale), printOptions(sale))
+    printReceipt(receiptForSale(sale), { lang } satisfies ReceiptPrintOptions)
+  }
+
+  function handlePrintReturn(sale: SaleDto, refund: RefundDto): void {
+    setActionError(null)
+    printReceipt(refundToReceiptDto(refund, sale), {
+      lang,
+      kind: 'refund',
+      originalReceiptNo: sale.receiptNo,
+    })
   }
 
   async function handleDownloadPdf(sale: SaleDto): Promise<void> {
     setPdfBusyId(sale.id)
     setActionError(null)
     try {
-      const blob = await generateReceiptPdf(receiptFor(sale), printOptions(sale))
+      const blob = await generateReceiptPdf(receiptForSale(sale), { lang })
       await saveBlob(blob, `receipt-${sale.receiptNo}.pdf`)
     } catch {
       setActionError(t.history.errGeneric)
@@ -148,24 +228,34 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
     }
   }
 
-  function openRefund(sale: SaleDto): void {
-    setRefundSale(sale)
-    // One idempotency key per refund intent: retries inside this dialog
-    // reuse it; a success or a fresh dialog generates a new one.
-    setRefundRequestId(newClientRequestId())
+  function openReturn(sale: SaleDto): void {
+    const history = returnsForSale(sale.id)
+    const states = lineStatesForSale(sale, history)
+    const drafts: Record<number, ReturnDraftLine> = {}
+    for (const state of states) {
+      if (state.remainingQty <= 0) continue
+      drafts[state.line.id] = {
+        qty: String(state.remainingQty),
+        restock: true,
+      }
+    }
+    setReturnSale(sale)
+    setReturnSaleHistory(history)
+    setReturnDrafts(drafts)
+    setReturnReason('changed_mind')
+    setReturnNote('')
+    setReturnRequestId(newClientRequestId())
     setShamcashConfirmed(false)
     setExternalRef('')
-    setRefundError(null)
+    setReturnError(null)
     setActionError(null)
   }
 
-  function closeRefund(): void {
-    if (!refundSubmitting) {
-      setRefundSale(null)
-    }
+  function closeReturn(): void {
+    if (!returnSubmitting) setReturnSale(null)
   }
 
-  function refundErrorMessage(error: unknown): string {
+  function returnErrorMessage(error: unknown): string {
     if (error instanceof ApiRequestError) {
       switch (error.code) {
         case 'NO_OPEN_SHIFT':
@@ -174,6 +264,11 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
           return t.history.errAlreadyRefunded
         case 'SHAMCASH_REFUND_NOT_CONFIRMED':
           return t.history.errShamcashNotConfirmed
+        case 'RETURN_WINDOW_EXPIRED':
+          return t.history.errReturnWindow
+        case 'RETURN_QTY_EXCEEDS':
+        case 'INVALID_RETURN_LINES':
+          return t.history.errReturnQty
         default:
           return t.history.errGeneric
       }
@@ -181,60 +276,100 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
     return t.history.errGeneric
   }
 
-  async function confirmRefund(): Promise<void> {
-    if (!refundSale) return
-    const sale = refundSale
+  const returnStates = useMemo(() => {
+    if (!returnSale) return []
+    return lineStatesForSale(returnSale, returnSaleHistory)
+  }, [returnSale, returnSaleHistory])
+
+  const returnPreview = useMemo(() => {
+    let totalMinor = 0
+    let valid = false
+    let hasInvalid = false
+    for (const state of returnStates) {
+      if (state.remainingQty <= 0) continue
+      const draft = returnDrafts[state.line.id]
+      if (!draft) continue
+      const text = draft.qty.trim()
+      if (text === '') continue
+      if (!/^\d+$/.test(text)) {
+        hasInvalid = true
+        continue
+      }
+      const qty = Number(text)
+      const preview = returnLinePreview(state, qty)
+      if (preview === null) {
+        hasInvalid = true
+        continue
+      }
+      if (qty > 0) valid = true
+      totalMinor += preview.minor
+    }
+    return { totalMinor, valid, hasInvalid }
+  }, [returnStates, returnDrafts])
+
+  async function confirmReturn(): Promise<void> {
+    if (!returnSale || returnSubmitting) return
+    const sale = returnSale
+    const lines: Array<{ saleItemId: number; qty: number; restock: boolean }> = []
+    for (const state of returnStates) {
+      if (state.remainingQty <= 0) continue
+      const draft = returnDrafts[state.line.id]
+      if (!draft) continue
+      const text = draft.qty.trim()
+      if (text === '' || text === '0') continue
+      const qty = Number(text)
+      if (!/^\d+$/.test(text) || qty > state.remainingQty) {
+        setReturnError(t.history.errReturnQty)
+        return
+      }
+      if (qty > 0) lines.push({ saleItemId: state.line.id, qty, restock: draft.restock })
+    }
+    if (lines.length === 0) {
+      setReturnError(t.history.errNothingToReturn)
+      return
+    }
     const isShamcash = sale.paymentMethod === 'shamcash'
     if (isShamcash && !shamcashConfirmed) {
-      setRefundError(t.history.errShamcashNotConfirmed)
+      setReturnError(t.history.errShamcashNotConfirmed)
       return
     }
 
-    setRefundSubmitting(true)
-    setRefundError(null)
+    setReturnSubmitting(true)
+    setReturnError(null)
     try {
-      const refund = await refundsApi.create(sale.id, {
-        clientRequestId: refundRequestId,
+      await refundsApi.create(sale.id, {
+        clientRequestId: returnRequestId,
+        lines,
+        reason: returnReason,
+        note: returnNote.trim() || null,
         shamcashSentConfirmed: isShamcash ? true : undefined,
         externalRef: externalRef.trim() || null,
       })
-      setRefunds((previous) => ({ ...previous, [sale.id]: refund }))
-      setRefundSale(null)
-      setRefundRequestId(newClientRequestId())
-      setSuccessMessage(t.history.refundSuccess)
+      setReturnSale(null)
+      setReturnRequestId(newClientRequestId())
+      setSuccessMessage(t.history.returnSuccess)
       await load(applied)
       onRefunded?.()
     } catch (error) {
-      if (
-        error instanceof ApiRequestError &&
-        error.code === 'ALREADY_REFUNDED'
-      ) {
+      if (error instanceof ApiRequestError && error.code === 'ALREADY_REFUNDED') {
         void load(applied)
       }
-      setRefundError(refundErrorMessage(error))
+      setReturnError(returnErrorMessage(error))
     } finally {
-      setRefundSubmitting(false)
+      setReturnSubmitting(false)
     }
   }
 
-  // Esc closes the topmost surface only: the refund dialog when it is open,
-  // otherwise the history drawer itself (Task 16 a11y).
-  useEscapeKey(open && refundSale !== null, closeRefund)
-  useEscapeKey(open && refundSale === null, onClose)
+  useEscapeKey(open && returnSale !== null, closeReturn)
+  useEscapeKey(open && returnSale === null, onClose)
 
   if (!open) return null
 
-  const refundTotal =
-    refundSale !== null
-      ? formatMoneyMinor(refundSale.totalDueMinor, refundSale.paymentCurrency, lang)
-      : ''
-  const refundMethod =
-    refundSale?.paymentMethod === 'shamcash'
-      ? t.history.methodShamcash
-      : t.history.methodCash
   const confirmDisabled =
-    refundSubmitting ||
-    (refundSale?.paymentMethod === 'shamcash' && !shamcashConfirmed)
+    returnSubmitting ||
+    !returnPreview.valid ||
+    returnPreview.hasInvalid ||
+    (returnSale?.paymentMethod === 'shamcash' && !shamcashConfirmed)
 
   return (
     <div
@@ -243,7 +378,7 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
       aria-modal="true"
       aria-label={t.history.title}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !refundSale) onClose()
+        if (event.target === event.currentTarget && !returnSale) onClose()
       }}
     >
       <div className="absolute inset-y-0 end-0 flex w-full max-w-2xl flex-col border-s border-border bg-card shadow-xl">
@@ -331,7 +466,14 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
           ) : (
             <ul className="divide-y divide-border">
               {sales.map((sale) => {
-                const refunded = isRefunded(sale)
+                const saleReturns = returnsForSale(sale.id)
+                const states = lineStatesForSale(sale, saleReturns)
+                const hasReturns = saleReturns.length > 0
+                const fullyReturned =
+                  sale.status === 'refunded' ||
+                  (hasReturns && states.every((state) => state.remainingQty === 0))
+                const partiallyReturned = hasReturns && !fullyReturned
+                const latestReturn = saleReturns[0]
                 const methodLabel =
                   sale.paymentMethod === 'shamcash'
                     ? t.history.methodShamcash
@@ -351,8 +493,11 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                             {sale.receiptNo}
                           </span>
                           <Badge tone="neutral">{methodLabel}</Badge>
-                          {refunded ? (
+                          {fullyReturned ? (
                             <Badge tone="warning">{t.history.statusRefunded}</Badge>
+                          ) : null}
+                          {partiallyReturned ? (
+                            <Badge tone="warning">{t.history.statusPartiallyRefunded}</Badge>
                           ) : null}
                           {shamcashNo ? (
                             <span
@@ -394,13 +539,22 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                       >
                         {t.history.downloadPdf}
                       </Button>
-                      {!refunded ? (
+                      {!fullyReturned ? (
                         <Button
                           variant="dangerGhost"
                           className="min-h-9 px-2.5 py-2 text-xs"
-                          onClick={() => openRefund(sale)}
+                          onClick={() => openReturn(sale)}
                         >
-                          {t.history.refund}
+                          {t.history.returnItems}
+                        </Button>
+                      ) : null}
+                      {latestReturn ? (
+                        <Button
+                          variant="secondary"
+                          className="min-h-9 px-2.5 py-2 text-xs"
+                          onClick={() => handlePrintReturn(sale, latestReturn)}
+                        >
+                          {t.history.printReturn}
                         </Button>
                       ) : null}
                     </div>
@@ -412,32 +566,134 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
         </div>
       </div>
 
-      {refundSale ? (
+      {returnSale ? (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4"
           role="alertdialog"
           aria-modal="true"
-          aria-label={t.history.refundTitle}
+          aria-label={t.history.returnTitle}
           onMouseDown={(event) => {
             event.stopPropagation()
-            if (event.target === event.currentTarget) closeRefund()
+            if (event.target === event.currentTarget) closeReturn()
           }}
         >
-          <div className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in">
+          <div className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in">
             <div>
-              <h3 className="text-base font-semibold text-ink">
-                {t.history.refundTitle}
-              </h3>
-              <p className="mt-1 text-sm text-slate-500">{t.history.refundBody}</p>
+              <h3 className="text-base font-semibold text-ink">{t.history.returnTitle}</h3>
+              <p className="mt-1 text-sm text-slate-500">{t.history.returnBody}</p>
             </div>
 
             <dl className="space-y-1.5 rounded-lg bg-slate-50 px-4 py-3 text-sm">
-              <SummaryRow label={t.history.receiptNo} value={refundSale.receiptNo} />
-              <SummaryRow label={t.history.total} value={refundTotal} />
-              <SummaryRow label={t.history.method} value={refundMethod} />
+              <SummaryRow label={t.history.receiptNo} value={returnSale.receiptNo} />
+              <SummaryRow
+                label={t.history.returnTotal}
+                value={formatMoneyMinor(
+                  returnPreview.totalMinor,
+                  returnSale.paymentCurrency,
+                  lang,
+                )}
+              />
             </dl>
 
-            {refundSale.paymentMethod === 'shamcash' ? (
+            <div className="space-y-2">
+              {returnStates
+                .filter((state) => state.remainingQty > 0)
+                .map((state) => {
+                  const draft = returnDrafts[state.line.id] ?? { qty: '0', restock: true }
+                  const qty = /^\d+$/.test(draft.qty.trim()) ? Number(draft.qty) : 0
+                  const preview = returnLinePreview(state, qty)
+                  const invalid =
+                    draft.qty.trim() !== '' &&
+                    (!/^\d+$/.test(draft.qty.trim()) || preview === null)
+                  const name =
+                    (lang === 'ar' ? state.line.nameAr : state.line.nameEn) ||
+                    state.line.nameAr ||
+                    state.line.nameEn ||
+                    state.line.sku
+                  return (
+                    <div
+                      key={state.line.id}
+                      className="space-y-2 rounded-lg border border-border p-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-ink">{name}</p>
+                          <p className="text-xs text-slate-500">
+                            {t.history.returnAvailable}: {state.remainingQty}
+                          </p>
+                        </div>
+                        <span className="text-sm font-semibold tabular-nums text-ink">
+                          {preview ? formatMoneyMinor(preview.minor, returnSale.paymentCurrency, lang) : '—'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label className="flex items-center gap-2 text-xs text-slate-600">
+                          {t.history.returnQty}
+                          <input
+                            inputMode="numeric"
+                            value={draft.qty}
+                            onChange={(event) =>
+                              setReturnDrafts((previous) => ({
+                                ...previous,
+                                [state.line.id]: { ...draft, qty: event.target.value },
+                              }))
+                            }
+                            className="h-8 w-20 rounded-md border border-border bg-card px-2 text-end text-sm tabular-nums text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          />
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-slate-600">
+                          <input
+                            type="checkbox"
+                            checked={draft.restock}
+                            onChange={(event) =>
+                              setReturnDrafts((previous) => ({
+                                ...previous,
+                                [state.line.id]: {
+                                  ...draft,
+                                  restock: event.target.checked,
+                                },
+                              }))
+                            }
+                            className="h-4 w-4 rounded border-border text-primary focus:ring-primary/30"
+                          />
+                          {t.history.restock}
+                        </label>
+                      </div>
+                      {invalid ? (
+                        <p className="text-xs text-rose-600">{t.history.errReturnQty}</p>
+                      ) : null}
+                    </div>
+                  )
+                })}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+                {t.history.returnReason}
+                <select
+                  value={returnReason}
+                  onChange={(event) => setReturnReason(event.target.value as ReturnReason)}
+                  className={INPUT_CLASS}
+                >
+                  {REASON_KEYS.map(([value, key]) => (
+                    <option key={value} value={value}>
+                      {t.history[key]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+                {t.history.returnNote}
+                <input
+                  value={returnNote}
+                  maxLength={500}
+                  onChange={(event) => setReturnNote(event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </label>
+            </div>
+
+            {returnSale.paymentMethod === 'shamcash' ? (
               <div className="space-y-3">
                 <label className="flex items-start gap-2 text-sm text-slate-700">
                   <input
@@ -461,26 +717,22 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
               </div>
             ) : null}
 
-            {refundError ? (
+            {returnError ? (
               <p role="alert" className="text-sm text-rose-600">
-                {refundError}
+                {returnError}
               </p>
             ) : null}
 
             <div className="flex items-center justify-end gap-2">
-              <Button
-                variant="secondary"
-                onClick={closeRefund}
-                disabled={refundSubmitting}
-              >
+              <Button variant="secondary" onClick={closeReturn} disabled={returnSubmitting}>
                 {t.history.cancel}
               </Button>
               <Button
                 variant="danger"
-                onClick={() => void confirmRefund()}
+                onClick={() => void confirmReturn()}
                 disabled={confirmDisabled}
               >
-                {t.history.confirmRefund}
+                {t.history.confirmReturn}
               </Button>
             </div>
           </div>

@@ -1,0 +1,236 @@
+/**
+ * Supplier payment vouchers (1.4).
+ *
+ * Each voucher settles part or all of one purchase invoice. Active
+ * (non-voided) payments reduce the invoice balance; deleting a voucher is
+ * a soft void that keeps the audit trail. Vouchers are independent of the
+ * daily sales shift: purchases are a payables ledger, not drawer cash.
+ */
+import { parseBody, supplierPaymentCreate } from '../../shared/validation';
+import type { Actor } from './_lib/auth';
+import { dbFromEnv } from './_lib/db';
+import { fail, json } from './_lib/errors';
+
+export interface SupplierPaymentsEnv {
+  DB: DatabaseHandle;
+  [key: string]: unknown;
+}
+
+export interface SupplierPaymentsContext {
+  request: Request;
+  env: SupplierPaymentsEnv;
+  params?: Record<string, string>;
+  data?: { actor?: Actor } & Record<string, unknown>;
+}
+
+interface PaymentRow {
+  id: number;
+  supplier_id: number;
+  supplier_name: string;
+  purchase_id: number;
+  amount_usd_cents: number;
+  method: string;
+  reference: string | null;
+  note: string | null;
+  paid_at: string;
+  actor: string | null;
+  client_request_id: string;
+  voided_at: string | null;
+  created_at: string;
+}
+
+export interface SupplierPaymentDto {
+  id: number;
+  supplierId: number;
+  supplierName: string;
+  purchaseId: number;
+  amountUsdCents: number;
+  method: 'cash' | 'shamcash';
+  reference: string | null;
+  note: string | null;
+  paidAt: string;
+  actor: string | null;
+  clientRequestId: string;
+  voidedAt: string | null;
+  createdAt: string;
+}
+
+const PAYMENT_SELECT = `
+  SELECT sp.id, sp.supplier_id, s.name AS supplier_name, sp.purchase_id,
+         sp.amount_usd_cents, sp.method, sp.reference, sp.note, sp.paid_at,
+         sp.actor, sp.client_request_id, sp.voided_at, sp.created_at
+    FROM supplier_payments sp
+    JOIN suppliers s ON s.id = sp.supplier_id`;
+
+function toDto(row: PaymentRow): SupplierPaymentDto {
+  return {
+    id: row.id,
+    supplierId: row.supplier_id,
+    supplierName: row.supplier_name,
+    purchaseId: row.purchase_id,
+    amountUsdCents: row.amount_usd_cents,
+    method: row.method === 'shamcash' ? 'shamcash' : 'cash',
+    reference: row.reference?.trim() ? row.reference : null,
+    note: row.note?.trim() ? row.note : null,
+    paidAt: row.paid_at,
+    actor: row.actor,
+    clientRequestId: row.client_request_id,
+    voidedAt: row.voided_at,
+    createdAt: row.created_at,
+  };
+}
+
+function normalizeText(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? '';
+  return trimmed ? trimmed : null;
+}
+
+async function fetchById(db: DatabaseHandle, id: number): Promise<SupplierPaymentDto | null> {
+  const row = await db
+    .prepare(`${PAYMENT_SELECT} WHERE sp.id = ?`)
+    .bind(id)
+    .first<PaymentRow>();
+  return row ? toDto(row) : null;
+}
+
+/** `GET /api/supplier-payments?purchaseId=&supplierId=` */
+export async function onRequestGet(context: SupplierPaymentsContext): Promise<Response> {
+  const db = dbFromEnv(context.env);
+  const url = new URL(context.request.url);
+  const conditions: string[] = ['sp.voided_at IS NULL'];
+  const binds: unknown[] = [];
+
+  for (const [key, column] of [
+    ['purchaseId', 'sp.purchase_id'],
+    ['supplierId', 'sp.supplier_id'],
+  ] as const) {
+    const raw = url.searchParams.get(key);
+    if (raw === null || raw.trim() === '') continue;
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      return fail('VALIDATION_ERROR', 400, `${key} must be a positive integer`);
+    }
+    conditions.push(`${column} = ?`);
+    binds.push(value);
+  }
+
+  const { results } = await db
+    .prepare(`${PAYMENT_SELECT} WHERE ${conditions.join(' AND ')} ORDER BY sp.paid_at DESC, sp.id DESC`)
+    .bind(...binds)
+    .all<PaymentRow>();
+  return json(results.map(toDto));
+}
+
+/** `POST /api/supplier-payments` — record a (possibly partial) payment. */
+export async function onRequestPost(context: SupplierPaymentsContext): Promise<Response> {
+  const parsed = await parseBody(supplierPaymentCreate, context.request);
+  if (!parsed.ok) return parsed.response;
+  const data = parsed.data;
+  const db = dbFromEnv(context.env);
+
+  const replay = await db
+    .prepare(`${PAYMENT_SELECT} WHERE sp.client_request_id = ?`)
+    .bind(data.clientRequestId)
+    .first<PaymentRow>();
+  if (replay) {
+    if (replay.purchase_id !== data.purchaseId) {
+      return fail('IDEMPOTENCY_CONFLICT', 409, 'clientRequestId was already used', {
+        purchaseId: replay.purchase_id,
+      });
+    }
+    return json(toDto(replay), 200);
+  }
+
+  const purchase = await db
+    .prepare('SELECT id, supplier_id, total_cost_usd_cents FROM purchases WHERE id = ?')
+    .bind(data.purchaseId)
+    .first<{ id: number; supplier_id: number; total_cost_usd_cents: number }>();
+  if (!purchase) {
+    return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found', { purchaseId: data.purchaseId });
+  }
+
+  const paidRow = await db
+    .prepare(
+      `SELECT COALESCE(SUM(amount_usd_cents), 0) AS paid
+         FROM supplier_payments
+        WHERE purchase_id = ? AND voided_at IS NULL`,
+    )
+    .bind(purchase.id)
+    .first<{ paid: number }>();
+  const paid = paidRow?.paid ?? 0;
+  const remaining = Math.max(purchase.total_cost_usd_cents - paid, 0);
+  if (data.amountUsdCents > remaining) {
+    return fail('PAYMENT_EXCEEDS_BALANCE', 422, 'Payment exceeds the remaining balance', {
+      remainingUsdCents: remaining,
+      requestedUsdCents: data.amountUsdCents,
+    });
+  }
+
+  const actorEmail = context.data?.actor?.email ?? null;
+  const paidAt = new Date().toISOString();
+  try {
+    await db
+      .prepare(
+        `INSERT INTO supplier_payments
+           (supplier_id, purchase_id, amount_usd_cents, method, reference, note,
+            paid_at, actor, client_request_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        purchase.supplier_id,
+        purchase.id,
+        data.amountUsdCents,
+        data.method,
+        normalizeText(data.reference),
+        normalizeText(data.note),
+        paidAt,
+        actorEmail,
+        data.clientRequestId,
+      )
+      .run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/unique/i.test(message)) {
+      const original = await db
+        .prepare(`${PAYMENT_SELECT} WHERE sp.client_request_id = ?`)
+        .bind(data.clientRequestId)
+        .first<PaymentRow>();
+      if (original) return json(toDto(original), 200);
+    }
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to record payment');
+  }
+
+  const created = await db
+    .prepare(`${PAYMENT_SELECT} WHERE sp.client_request_id = ?`)
+    .bind(data.clientRequestId)
+    .first<PaymentRow>();
+  if (!created) return fail('INTERNAL_ERROR', 500, 'Failed to record payment');
+  return json(toDto(created), 201);
+}
+
+/** `DELETE /api/supplier-payments/:id` — soft void (idempotent). */
+export async function onRequestDelete(context: SupplierPaymentsContext): Promise<Response> {
+  const segments = new URL(context.request.url).pathname.split('/').filter(Boolean);
+  const candidate = context.params?.id ?? segments[segments.length - 1];
+  const id = Number(candidate);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return fail('PAYMENT_NOT_FOUND', 404, 'Payment not found');
+  }
+
+  const db = dbFromEnv(context.env);
+  const existing = await fetchById(db, id);
+  if (!existing) return fail('PAYMENT_NOT_FOUND', 404, 'Payment not found', { paymentId: id });
+  if (existing.voidedAt !== null) return json({ id, voided: true }, 200);
+
+  const actorEmail = context.data?.actor?.email ?? null;
+  await db
+    .prepare(
+      `UPDATE supplier_payments
+          SET voided_at = ?, voided_by = ?
+        WHERE id = ? AND voided_at IS NULL`,
+    )
+    .bind(new Date().toISOString(), actorEmail, id)
+    .run();
+  return json({ id, voided: true }, 200);
+}

@@ -108,6 +108,7 @@ interface SaleRow {
 }
 
 interface SaleItemRow {
+  id: number;
   sale_id: number;
   product_id: number;
   sku: string;
@@ -176,7 +177,7 @@ const SALE_SELECT = `
     FROM sales`;
 
 const SALE_ITEM_SELECT = `
-  SELECT sale_id, product_id, sku, name_en, name_ar, qty,
+  SELECT id, sale_id, product_id, sku, name_en, name_ar, qty,
          unit_price_usd_cents, unit_cost_usd_cents, gross_line_total_usd_cents,
          allocated_discount_usd_cents, net_line_total_usd_cents, profit_usd_cents
     FROM sale_items`;
@@ -254,6 +255,7 @@ function toLineDto(
   payment: { allocatedDiscountPaymentMinor: number; netLineTotalMinor: number },
 ): SaleLineDto {
   return {
+    id: row.id,
     productId: row.product_id,
     sku: row.sku,
     nameEn: normalizeText(row.name_en),

@@ -33,10 +33,16 @@
  *    lines: [{ productId, sku, nameEn, nameAr, qty,
  *              unitCostUsdCents, lineTotalUsdCents }] }`
  */
-import { parseBody, purchaseCreate } from '../../shared/validation';
+import { parseBody, purchaseCreate, purchaseDelete, purchaseUpdate } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import {
+  computePurchaseStockDeltas,
+  resolvePaymentStatus,
+  resolveReceivedAt,
+} from './_lib/purchases';
+import { storeTimezone } from './_lib/shiftMath';
 
 export interface PurchasesEnv {
   DB: DatabaseHandle;
@@ -60,6 +66,9 @@ interface PurchaseRow {
   actor: string | null;
   client_request_id: string;
   created_at: string;
+  updated_at: string | null;
+  updated_by: string | null;
+  paid_usd_cents: number;
 }
 
 interface PurchaseItemRow {
@@ -94,13 +103,22 @@ export interface PurchaseDto {
   actor: string | null;
   clientRequestId: string;
   createdAt: string;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  paidUsdCents: number;
+  balanceUsdCents: number;
+  paymentStatus: 'unpaid' | 'partial' | 'paid';
   lines: PurchaseLineDto[];
 }
 
 const PURCHASE_SELECT = `
   SELECT p.id, p.supplier_id, s.name AS supplier_name, p.invoice_ref,
          p.received_at, p.total_cost_usd_cents, p.note, p.actor,
-         p.client_request_id, p.created_at
+         p.client_request_id, p.created_at, p.updated_at, p.updated_by,
+         COALESCE((
+           SELECT SUM(sp.amount_usd_cents) FROM supplier_payments sp
+            WHERE sp.purchase_id = p.id AND sp.voided_at IS NULL
+         ), 0) AS paid_usd_cents
     FROM purchases p
     JOIN suppliers s ON s.id = p.supplier_id`;
 
@@ -123,6 +141,8 @@ function toLineDto(row: PurchaseItemRow): PurchaseLineDto {
 }
 
 function toDto(row: PurchaseRow, items: PurchaseItemRow[]): PurchaseDto {
+  const paidUsdCents = row.paid_usd_cents ?? 0;
+  const balanceUsdCents = Math.max(row.total_cost_usd_cents - paidUsdCents, 0);
   return {
     id: row.id,
     supplierId: row.supplier_id,
@@ -134,6 +154,11 @@ function toDto(row: PurchaseRow, items: PurchaseItemRow[]): PurchaseDto {
     actor: row.actor,
     clientRequestId: row.client_request_id,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    updatedBy: row.updated_by,
+    paidUsdCents,
+    balanceUsdCents,
+    paymentStatus: resolvePaymentStatus(row.total_cost_usd_cents, paidUsdCents),
     lines: items.map(toLineDto),
   };
 }
@@ -210,6 +235,452 @@ function parseDateParam(
     return { ok: false };
   }
   return { ok: true, value };
+}
+
+/** Parse the `:id` route segment (params.id or the last URL segment). */
+function resourceId(context: PurchasesContext): number | null {
+  const segments = new URL(context.request.url).pathname.split('/').filter(Boolean);
+  const candidate = context.params?.id ?? segments[segments.length - 1];
+  if (candidate === undefined) return null;
+  const id = Number(candidate);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** Fetch one purchase with lines by id, or null when absent. */
+async function fetchPurchaseById(
+  db: DatabaseHandle,
+  id: number,
+): Promise<PurchaseDto | null> {
+  const row = await db
+    .prepare(`${PURCHASE_SELECT} WHERE p.id = ?`)
+    .bind(id)
+    .first<PurchaseRow>();
+  if (!row) return null;
+  const items = await loadItems(db, [id]);
+  return toDto(row, items.get(id) ?? []);
+}
+
+/** Snapshot of a purchase for the edit audit log. */
+function purchaseSnapshot(
+  purchase: PurchaseDto,
+): Record<string, unknown> {
+  return {
+    id: purchase.id,
+    supplierId: purchase.supplierId,
+    supplierName: purchase.supplierName,
+    invoiceRef: purchase.invoiceRef,
+    note: purchase.note,
+    receivedAt: purchase.receivedAt,
+    totalCostUsdCents: purchase.totalCostUsdCents,
+    lines: purchase.lines.map((line) => ({
+      productId: line.productId,
+      sku: line.sku,
+      qty: line.qty,
+      unitCostUsdCents: line.unitCostUsdCents,
+      lineTotalUsdCents: line.lineTotalUsdCents,
+    })),
+  };
+}
+
+/**
+ * `PATCH /api/purchases/:id` — full target-state edit (1.4). Stock moves
+ * by the per-product difference, ledger rows are appended, product cost
+ * is re-derived from each product's latest remaining purchase, and the
+ * before/after snapshots are kept in `purchase_edits`.
+ */
+export async function onRequestPatch(context: PurchasesContext): Promise<Response> {
+  const parsed = await parseBody(purchaseUpdate, context.request);
+  if (!parsed.ok) return parsed.response;
+  const data = parsed.data;
+
+  const id = resourceId(context);
+  if (id === null) return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found');
+
+  const db = dbFromEnv(context.env);
+
+  // Idempotency: a replay of this edit key returns the current DTO.
+  const replay = await db
+    .prepare('SELECT purchase_id, kind FROM purchase_edits WHERE client_request_id = ?')
+    .bind(data.clientRequestId)
+    .first<{ purchase_id: number; kind: string }>();
+  if (replay) {
+    if (replay.purchase_id !== id || replay.kind !== 'edit') {
+      return fail('IDEMPOTENCY_CONFLICT', 409, 'clientRequestId was already used', {
+        purchaseId: replay.purchase_id,
+      });
+    }
+    const current = await fetchPurchaseById(db, id);
+    if (!current) return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found');
+    return json(current, 200);
+  }
+
+  const existing = await fetchPurchaseById(db, id);
+  if (!existing) return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found', { purchaseId: id });
+
+  const voucherCountRow = await db
+    .prepare('SELECT COUNT(*) AS n FROM supplier_payments WHERE purchase_id = ?')
+    .bind(id)
+    .first<{ n: number }>();
+  const voucherCount = voucherCountRow?.n ?? 0;
+  if (data.supplierId !== existing.supplierId && voucherCount > 0) {
+    return fail(
+      'SUPPLIER_CHANGE_BLOCKED',
+      409,
+      'Cannot change the supplier of an invoice with payment vouchers',
+      { supplierId: existing.supplierId },
+    );
+  }
+
+  const supplier = await db
+    .prepare('SELECT id FROM suppliers WHERE id = ?')
+    .bind(data.supplierId)
+    .first<{ id: number }>();
+  if (!supplier) {
+    return fail('SUPPLIER_NOT_FOUND', 404, 'Supplier not found', { supplierId: data.supplierId });
+  }
+
+  const productIds = [...new Set(data.lines.map((line) => line.productId))];
+  const placeholders = productIds.map(() => '?').join(', ');
+  const { results: productRows } = await db
+    .prepare(`SELECT id FROM products WHERE id IN (${placeholders})`)
+    .bind(...productIds)
+    .all<{ id: number }>();
+  const existingIds = new Set(productRows.map((row) => row.id));
+  const missingProductId = productIds.find((productId) => !existingIds.has(productId));
+  if (missingProductId !== undefined) {
+    return fail('PRODUCT_NOT_FOUND', 422, 'One or more products were not found', {
+      productId: missingProductId,
+    });
+  }
+
+  const lineTotals: number[] = [];
+  let totalCostUsdCents = 0;
+  for (const line of data.lines) {
+    const lineTotal = line.qty * line.unitCostUsdCents;
+    if (!Number.isSafeInteger(lineTotal)) {
+      return fail('VALIDATION_ERROR', 422, 'Line total is too large');
+    }
+    lineTotals.push(lineTotal);
+    totalCostUsdCents += lineTotal;
+  }
+  if (!Number.isSafeInteger(totalCostUsdCents)) {
+    return fail('VALIDATION_ERROR', 422, 'Purchase total is too large');
+  }
+
+  if (totalCostUsdCents < existing.paidUsdCents) {
+    return fail('PAID_EXCEEDS_TOTAL', 422, 'Paid amount exceeds the new invoice total', {
+      paidUsdCents: existing.paidUsdCents,
+      totalUsdCents: totalCostUsdCents,
+    });
+  }
+
+  const oldLines = existing.lines.map((line) => ({ productId: line.productId, qty: line.qty }));
+  const newLines = data.lines.map((line) => ({ productId: line.productId, qty: line.qty }));
+  const deltas = computePurchaseStockDeltas(oldLines, newLines);
+
+  const affectedIds = [
+    ...new Set([...oldLines.map((line) => line.productId), ...newLines.map((line) => line.productId)]),
+  ];
+  const affectedPlaceholders = affectedIds.map(() => '?').join(', ');
+  const { results: stockRows } = await db
+    .prepare(`SELECT id, on_hand FROM products WHERE id IN (${affectedPlaceholders})`)
+    .bind(...affectedIds)
+    .all<{ id: number; on_hand: number }>();
+  const stockById = new Map(stockRows.map((row) => [row.id, row.on_hand]));
+  for (const change of deltas) {
+    const available = stockById.get(change.productId) ?? 0;
+    if (change.delta < 0 && available + change.delta < 0) {
+      return fail('INSUFFICIENT_STOCK', 422, 'Not enough stock to reduce this line', {
+        productId: change.productId,
+        available,
+        needed: -change.delta,
+      });
+    }
+  }
+
+  const now = new Date();
+  const timeZone = await storeTimezone(db);
+  const receivedAt = resolveReceivedAt(timeZone, now, data.receivedDate, existing.receivedAt);
+  const actorEmail = context.data?.actor?.email ?? null;
+  const updatedAt = now.toISOString();
+  const invoiceRef = normalizeText(data.invoiceRef);
+  const note = normalizeText(data.note);
+
+  const statements: PreparedStatement[] = [
+    db
+      .prepare(
+        `UPDATE purchases
+            SET supplier_id = ?, invoice_ref = ?, note = ?, received_at = ?,
+                total_cost_usd_cents = ?, updated_at = ?, updated_by = ?
+          WHERE id = ?`,
+      )
+      .bind(
+        data.supplierId,
+        invoiceRef,
+        note,
+        receivedAt,
+        totalCostUsdCents,
+        updatedAt,
+        actorEmail,
+        id,
+      ),
+    db.prepare('DELETE FROM purchase_items WHERE purchase_id = ?').bind(id),
+  ];
+
+  data.lines.forEach((line, index) => {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO purchase_items
+             (purchase_id, product_id, qty, unit_cost_usd_cents, line_total_usd_cents)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .bind(id, line.productId, line.qty, line.unitCostUsdCents, lineTotals[index]),
+    );
+  });
+
+  for (const change of deltas) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE products
+              SET on_hand = on_hand + ?,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(change.delta, change.productId),
+    );
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO inventory_movements
+             (product_id, qty_delta, type, reference_type, reference_id, actor)
+           VALUES (?, ?, 'purchase', 'purchase_edit', ?, ?)`,
+        )
+        .bind(change.productId, change.delta, id, actorEmail),
+    );
+  }
+
+  for (const productId of affectedIds) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE products
+              SET cost_usd_cents = COALESCE((
+                    SELECT pi.unit_cost_usd_cents
+                      FROM purchase_items pi
+                      JOIN purchases p ON p.id = pi.purchase_id
+                     WHERE pi.product_id = products.id
+                     ORDER BY p.received_at DESC, p.id DESC, pi.id DESC
+                     LIMIT 1
+                  ), cost_usd_cents),
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(productId),
+    );
+  }
+
+  const beforeSnapshot = purchaseSnapshot(existing);
+  const afterSnapshot = {
+    id,
+    supplierId: data.supplierId,
+    invoiceRef,
+    note,
+    receivedAt,
+    totalCostUsdCents,
+    lines: data.lines.map((line, index) => ({
+      productId: line.productId,
+      qty: line.qty,
+      unitCostUsdCents: line.unitCostUsdCents,
+      lineTotalUsdCents: lineTotals[index],
+    })),
+  };
+  statements.push(
+    db
+      .prepare(
+        `INSERT INTO purchase_edits
+           (purchase_id, supplier_id, kind, before_json, after_json, actor, client_request_id)
+         VALUES (?, ?, 'edit', ?, ?, ?, ?)`,
+      )
+      .bind(
+        id,
+        data.supplierId,
+        JSON.stringify(beforeSnapshot),
+        JSON.stringify(afterSnapshot),
+        actorEmail,
+        data.clientRequestId,
+      ),
+  );
+
+  try {
+    await db.batch(statements);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/unique/i.test(message)) {
+      const stored = await db
+        .prepare('SELECT purchase_id FROM purchase_edits WHERE client_request_id = ?')
+        .bind(data.clientRequestId)
+        .first<{ purchase_id: number }>();
+      if (stored?.purchase_id === id) {
+        const current = await fetchPurchaseById(db, id);
+        if (current) return json(current, 200);
+      }
+      return fail('IDEMPOTENCY_CONFLICT', 409, 'clientRequestId was already used');
+    }
+    if (/on_hand/i.test(message) || /CHECK constraint/i.test(message)) {
+      return fail('INSUFFICIENT_STOCK', 422, 'Stock cannot go below zero');
+    }
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to update purchase');
+  }
+
+  const updated = await fetchPurchaseById(db, id);
+  if (!updated) return fail('INTERNAL_ERROR', 500, 'Failed to update purchase');
+  return json(updated, 200);
+}
+
+/**
+ * `DELETE /api/purchases/:id` — void a mistaken invoice (1.4). Blocked
+ * while stock would go negative or active supplier payments exist.
+ */
+export async function onRequestDelete(context: PurchasesContext): Promise<Response> {
+  const parsed = await parseBody(purchaseDelete, context.request);
+  if (!parsed.ok) return parsed.response;
+  const data = parsed.data;
+
+  const id = resourceId(context);
+  if (id === null) return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found');
+
+  const db = dbFromEnv(context.env);
+
+  const replay = await db
+    .prepare('SELECT purchase_id, kind FROM purchase_edits WHERE client_request_id = ?')
+    .bind(data.clientRequestId)
+    .first<{ purchase_id: number; kind: string }>();
+  if (replay) {
+    if (replay.purchase_id !== id || replay.kind !== 'delete') {
+      return fail('IDEMPOTENCY_CONFLICT', 409, 'clientRequestId was already used', {
+        purchaseId: replay.purchase_id,
+      });
+    }
+    return json({ id, deleted: true }, 200);
+  }
+
+  const existing = await fetchPurchaseById(db, id);
+  if (!existing) return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found', { purchaseId: id });
+
+  const voucherCountRow = await db
+    .prepare('SELECT COUNT(*) AS n FROM supplier_payments WHERE purchase_id = ?')
+    .bind(id)
+    .first<{ n: number }>();
+  if ((voucherCountRow?.n ?? 0) > 0) {
+    return fail('PURCHASE_HAS_PAYMENTS', 409, 'This invoice has payment vouchers and cannot be deleted', {
+      paymentCount: voucherCountRow?.n ?? 0,
+    });
+  }
+
+  const oldLines = existing.lines.map((line) => ({ productId: line.productId, qty: line.qty }));
+  const deltas = computePurchaseStockDeltas(oldLines, []);
+  const productIds = deltas.map((change) => change.productId);
+  const placeholders = productIds.map(() => '?').join(', ');
+  const { results: stockRows } = await db
+    .prepare(`SELECT id, on_hand FROM products WHERE id IN (${placeholders})`)
+    .bind(...productIds)
+    .all<{ id: number; on_hand: number }>();
+  const stockById = new Map(stockRows.map((row) => [row.id, row.on_hand]));
+  for (const change of deltas) {
+    const available = stockById.get(change.productId) ?? 0;
+    if (available + change.delta < 0) {
+      return fail('INSUFFICIENT_STOCK', 422, 'Not enough stock to void this invoice', {
+        productId: change.productId,
+        available,
+        needed: -change.delta,
+      });
+    }
+  }
+
+  const actorEmail = context.data?.actor?.email ?? null;
+  const statements: PreparedStatement[] = [
+    db
+      .prepare(
+        `INSERT INTO purchase_edits
+           (purchase_id, supplier_id, kind, before_json, after_json, actor, client_request_id)
+         VALUES (?, ?, 'delete', ?, NULL, ?, ?)`,
+      )
+      .bind(
+        id,
+        existing.supplierId,
+        JSON.stringify(purchaseSnapshot(existing)),
+        actorEmail,
+        data.clientRequestId,
+      ),
+    db.prepare('DELETE FROM purchase_items WHERE purchase_id = ?').bind(id),
+    db.prepare('DELETE FROM purchases WHERE id = ?').bind(id),
+  ];
+
+  for (const change of deltas) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE products
+              SET on_hand = on_hand + ?,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(change.delta, change.productId),
+    );
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO inventory_movements
+             (product_id, qty_delta, type, reference_type, reference_id, actor)
+           VALUES (?, ?, 'purchase', 'purchase_delete', ?, ?)`,
+        )
+        .bind(change.productId, change.delta, id, actorEmail),
+    );
+  }
+
+  for (const productId of productIds) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE products
+              SET cost_usd_cents = COALESCE((
+                    SELECT pi.unit_cost_usd_cents
+                      FROM purchase_items pi
+                      JOIN purchases p ON p.id = pi.purchase_id
+                     WHERE pi.product_id = products.id
+                     ORDER BY p.received_at DESC, p.id DESC, pi.id DESC
+                     LIMIT 1
+                  ), cost_usd_cents),
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(productId),
+    );
+  }
+
+  try {
+    await db.batch(statements);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/unique/i.test(message)) {
+      const stored = await db
+        .prepare('SELECT purchase_id FROM purchase_edits WHERE client_request_id = ?')
+        .bind(data.clientRequestId)
+        .first<{ purchase_id: number }>();
+      if (stored?.purchase_id === id) return json({ id, deleted: true }, 200);
+      return fail('IDEMPOTENCY_CONFLICT', 409, 'clientRequestId was already used');
+    }
+    if (/on_hand/i.test(message) || /CHECK constraint/i.test(message)) {
+      return fail('INSUFFICIENT_STOCK', 422, 'Stock cannot go below zero');
+    }
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to delete purchase');
+  }
+
+  return json({ id, deleted: true }, 200);
 }
 
 export async function onRequestGet(context: PurchasesContext): Promise<Response> {
@@ -315,7 +786,8 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
     return fail('VALIDATION_ERROR', 422, 'Purchase total is too large');
   }
 
-  const receivedAt = new Date().toISOString();
+  const now = new Date();
+  const receivedAt = resolveReceivedAt(await storeTimezone(db), now, data.receivedDate);
   const invoiceRef = normalizeText(data.invoiceRef);
   const note = normalizeText(data.note);
   const actorEmail = context.data.actor?.email ?? null;

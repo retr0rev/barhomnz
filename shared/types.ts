@@ -26,6 +26,13 @@ export const MINOR_DIGITS: Record<CurrencyCode, number> = {
 /** Payment methods accepted at checkout (C6: no split tenders in v1). */
 export type PaymentMethod = 'cash' | 'shamcash';
 
+/** Customer return reasons stored on a sales return (1.4). */
+export const RETURN_REASONS = ['defective', 'wrong_item', 'changed_mind', 'other'] as const;
+export type ReturnReason = (typeof RETURN_REASONS)[number];
+
+/** Supplier payment status of a purchase invoice, derived from payments. */
+export type PurchasePaymentStatus = 'unpaid' | 'partial' | 'paid';
+
 /** Sale lifecycle. A refund flips `completed` → `refunded` (amounts stay). */
 export type SaleStatus = 'completed' | 'refunded';
 
@@ -102,6 +109,8 @@ export interface SaleRequest {
  * ticket `totalDueMinor` (receipts render from these).
  */
 export interface SaleLineDto {
+  /** `sale_items.id` — stable per-line identifier for returns. */
+  id: number;
   productId: number;
   sku: string;
   nameEn: string | null;
@@ -315,6 +324,22 @@ export interface RefundReceiptSnapshot {
  * `businessDate` is the refund's own business date in the store timezone —
  * frozen in the snapshot (no dedicated SQL column).
  */
+export interface RefundItemDto {
+  saleItemId: number;
+  productId: number;
+  sku: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  qty: number;
+  unitPriceUsdCents: number;
+  unitCostUsdCents: number;
+  refundUsdCents: number;
+  refundPaymentMinor: number;
+  costUsdCents: number;
+  restock: boolean;
+  reason: string | null;
+}
+
 export interface RefundDto {
   id: number;
   saleId: number;
@@ -332,10 +357,13 @@ export interface RefundDto {
   discountPaymentMinor: number;
   totalDueMinor: number;
   externalRef: string | null;
+  reason: ReturnReason | null;
+  note: string | null;
   shamcashSentConfirmed: boolean;
   actor: string | null;
   clientRequestId: string;
   receiptSnapshot: RefundReceiptSnapshot | null;
+  items: RefundItemDto[];
 }
 
 /** Error envelope returned by every API failure (Task 3 helpers). */

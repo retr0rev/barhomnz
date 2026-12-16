@@ -79,12 +79,21 @@ import type {
   CurrencyCode,
   PaymentMethod,
   ReceiptItemDto,
+  ReturnReason,
   SaleStatus,
 } from '../../shared/types';
 import { parseBody, refundCreate } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import {
+  computeReturnLines,
+  ReturnError,
+  returnWindowAllowed,
+  returnWindowDays,
+  type PriorReturnItem,
+  type ReturnSaleItem,
+} from './_lib/returns';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
 
 export interface RefundsEnv {
@@ -119,18 +128,24 @@ interface SaleRow {
 }
 
 interface SaleItemRow {
+  id: number;
   product_id: number;
   sku: string;
   name_en: string | null;
   name_ar: string | null;
   qty: number;
+  unit_price_usd_cents: number;
+  unit_cost_usd_cents: number;
   gross_line_total_usd_cents: number;
+  allocated_discount_usd_cents: number;
+  net_line_total_usd_cents: number;
 }
 
 interface RefundRow {
   id: number;
   sale_id: number;
   shift_id: number;
+  business_date: string;
   subtotal_usd_cents: number;
   discount_usd_cents: number;
   net_usd_cents: number;
@@ -143,10 +158,46 @@ interface RefundRow {
   total_due_minor: number;
   external_ref: string | null;
   shamcash_sent_confirmed: number;
+  reason: ReturnReason | null;
+  note: string | null;
   receipt_snapshot: string;
   client_request_id: string;
   actor: string | null;
   created_at: string;
+}
+
+interface RefundItemRow {
+  refund_id: number;
+  sale_item_id: number;
+  product_id: number;
+  sku: string;
+  name_en: string | null;
+  name_ar: string | null;
+  qty: number;
+  unit_price_usd_cents: number;
+  unit_cost_usd_cents: number;
+  refund_usd_cents: number;
+  refund_payment_minor: number;
+  cost_usd_cents: number;
+  restock: number;
+  reason: string | null;
+}
+
+/** One returned line as exposed to the client. */
+export interface RefundItemDto {
+  saleItemId: number;
+  productId: number;
+  sku: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  qty: number;
+  unitPriceUsdCents: number;
+  unitCostUsdCents: number;
+  refundUsdCents: number;
+  refundPaymentMinor: number;
+  costUsdCents: number;
+  restock: boolean;
+  reason: string | null;
 }
 
 /** Shop header frozen into the refund receipt snapshot (settings keys). */
@@ -223,10 +274,13 @@ export interface RefundDto {
   discountPaymentMinor: number;
   totalDueMinor: number;
   externalRef: string | null;
+  reason: ReturnReason | null;
+  note: string | null;
   shamcashSentConfirmed: boolean;
   actor: string | null;
   clientRequestId: string;
   receiptSnapshot: RefundReceiptSnapshot | null;
+  items: RefundItemDto[];
 }
 
 const SALE_SELECT = `
@@ -238,18 +292,25 @@ const SALE_SELECT = `
     FROM sales`;
 
 const SALE_ITEM_SELECT = `
-  SELECT product_id, sku, name_en, name_ar, qty,
-         gross_line_total_usd_cents
+  SELECT id, product_id, sku, name_en, name_ar, qty, unit_price_usd_cents,
+         unit_cost_usd_cents, gross_line_total_usd_cents,
+         allocated_discount_usd_cents, net_line_total_usd_cents
     FROM sale_items`;
 
 const REFUND_SELECT = `
-  SELECT id, sale_id, shift_id, subtotal_usd_cents, discount_usd_cents,
-         net_usd_cents, payment_method, payment_currency, rate_id,
-         rate_units_per_usd, converted_subtotal_minor,
+  SELECT id, sale_id, shift_id, business_date, subtotal_usd_cents,
+         discount_usd_cents, net_usd_cents, payment_method, payment_currency,
+         rate_id, rate_units_per_usd, converted_subtotal_minor,
          discount_payment_minor, total_due_minor, external_ref,
-         shamcash_sent_confirmed, receipt_snapshot, client_request_id,
-         actor, created_at
+         shamcash_sent_confirmed, reason, note, receipt_snapshot,
+         client_request_id, actor, created_at
     FROM refunds`;
+
+const REFUND_ITEM_SELECT = `
+  SELECT refund_id, sale_item_id, product_id, sku, name_en, name_ar, qty,
+         unit_price_usd_cents, unit_cost_usd_cents, refund_usd_cents,
+         refund_payment_minor, cost_usd_cents, restock, reason
+    FROM refund_items`;
 
 /** UTC ISO timestamp with second precision (`YYYY-MM-DDTHH:MM:SSZ`). */
 function utcTimestamp(instant: Date): string {
@@ -419,13 +480,54 @@ async function fetchRefundRowBySaleId(
   return db.prepare(`${REFUND_SELECT} WHERE sale_id = ?`).bind(saleId).first<RefundRow>();
 }
 
-async function loadRefundDto(db: DatabaseHandle, row: RefundRow): Promise<RefundDto> {
+async function loadRefundItems(
+  db: DatabaseHandle,
+  refundIds: number[],
+): Promise<Map<number, RefundItemRow[]>> {
+  const byRefund = new Map<number, RefundItemRow[]>();
+  for (let index = 0; index < refundIds.length; index += 90) {
+    const chunk = refundIds.slice(index, index + 90);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const { results } = await db
+      .prepare(`${REFUND_ITEM_SELECT} WHERE refund_id IN (${placeholders}) ORDER BY id ASC`)
+      .bind(...chunk)
+      .all<RefundItemRow>();
+    for (const row of results) {
+      const list = byRefund.get(row.refund_id);
+      if (list) list.push(row);
+      else byRefund.set(row.refund_id, [row]);
+    }
+  }
+  return byRefund;
+}
+
+function toRefundItemDto(row: RefundItemRow): RefundItemDto {
+  return {
+    saleItemId: row.sale_item_id,
+    productId: row.product_id,
+    sku: row.sku,
+    nameEn: normalizeText(row.name_en),
+    nameAr: normalizeText(row.name_ar),
+    qty: row.qty,
+    unitPriceUsdCents: row.unit_price_usd_cents,
+    unitCostUsdCents: row.unit_cost_usd_cents,
+    refundUsdCents: row.refund_usd_cents,
+    refundPaymentMinor: row.refund_payment_minor,
+    costUsdCents: row.cost_usd_cents,
+    restock: row.restock === 1,
+    reason: normalizeText(row.reason),
+  };
+}
+
+function refundDtoFrom(
+  row: RefundRow,
+  items: RefundItemRow[],
+  fallbackBusinessDate: string,
+): RefundDto {
   const snapshot = parseRefundSnapshot(row.receipt_snapshot);
-  let businessDate = snapshot?.businessDate ?? '';
+  let businessDate = row.business_date;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
-    // Older/corrupt snapshots: derive the business date from the row's
-    // timestamp in the store timezone (never UTC).
-    businessDate = businessDateInTz(new Date(row.created_at), await storeTimezone(db));
+    businessDate = snapshot?.businessDate ?? fallbackBusinessDate;
   }
   return {
     id: row.id,
@@ -444,16 +546,70 @@ async function loadRefundDto(db: DatabaseHandle, row: RefundRow): Promise<Refund
     discountPaymentMinor: row.discount_payment_minor,
     totalDueMinor: row.total_due_minor,
     externalRef: row.external_ref,
+    reason: row.reason,
+    note: row.note,
     shamcashSentConfirmed: row.shamcash_sent_confirmed === 1,
     actor: row.actor,
     clientRequestId: row.client_request_id,
     receiptSnapshot: snapshot,
+    items: items.map(toRefundItemDto),
   };
 }
 
+async function loadRefundDto(db: DatabaseHandle, row: RefundRow): Promise<RefundDto> {
+  const items = await loadRefundItems(db, [row.id]);
+  const fallback = businessDateInTz(new Date(row.created_at), await storeTimezone(db));
+  return refundDtoFrom(row, items.get(row.id) ?? [], fallback);
+}
+
+async function readReturnWindowDays(db: DatabaseHandle): Promise<number> {
+  const row = await db
+    .prepare("SELECT value FROM settings WHERE key = 'return_window_days'")
+    .bind()
+    .first<{ value: string }>();
+  return returnWindowDays(row?.value);
+}
+
+async function loadPriorReturns(
+  db: DatabaseHandle,
+  saleItemIds: number[],
+): Promise<PriorReturnItem[]> {
+  const result: PriorReturnItem[] = [];
+  for (let index = 0; index < saleItemIds.length; index += 90) {
+    const chunk = saleItemIds.slice(index, index + 90);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const { results } = await db
+      .prepare(
+        `SELECT sale_item_id,
+                COALESCE(SUM(qty), 0) AS qty,
+                COALESCE(SUM(refund_usd_cents), 0) AS refund_usd_cents,
+                COALESCE(SUM(refund_payment_minor), 0) AS refund_payment_minor
+           FROM refund_items
+          WHERE sale_item_id IN (${placeholders})
+          GROUP BY sale_item_id`,
+      )
+      .bind(...chunk)
+      .all<{
+        sale_item_id: number;
+        qty: number;
+        refund_usd_cents: number;
+        refund_payment_minor: number;
+      }>();
+    for (const row of results) {
+      result.push({
+        saleItemId: row.sale_item_id,
+        qty: row.qty,
+        refundUsdCents: row.refund_usd_cents,
+        refundPaymentMinor: row.refund_payment_minor,
+      });
+    }
+  }
+  return result;
+}
+
 /**
- * `POST /api/sales/:id/refunds` — full-sale reversal. See the module doc
- * for the step order and error codes.
+ * `POST /api/sales/:id/refunds` — partial or full customer return (1.4).
+ * Lines default to every remaining returnable unit for legacy callers.
  */
 export async function onRequestPost(context: RefundsContext): Promise<Response> {
   const parsed = await parseBody(refundCreate, context.request);
@@ -469,8 +625,7 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
 
   // 1. Idempotency first: a replayed request returns the original refund
   //    DTO and never restocks again — but only for the sale it was
-  //    issued against. The same key presented for a different sale is a
-  //    conflict, never a silent replay of another sale's refund (M7).
+  //    issued against.
   const replay = await fetchRefundRowByKey(db, data.clientRequestId);
   if (replay) {
     if (replay.sale_id !== saleId) {
@@ -484,7 +639,7 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     return json(await loadRefundDto(db, replay), 200);
   }
 
-  // 2. The sale being reversed must exist.
+  // 2. The sale being returned must exist and not be fully refunded.
   const sale = await db
     .prepare(`${SALE_SELECT} WHERE id = ?`)
     .bind(saleId)
@@ -492,21 +647,26 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
   if (!sale) {
     return fail('SALE_NOT_FOUND', 404, 'Sale not found', { saleId });
   }
-
-  // 3. One reversal per sale (refunds.sale_id UNIQUE).
-  const existing = await fetchRefundRowBySaleId(db, saleId);
-  if (existing) {
-    return fail('ALREADY_REFUNDED', 409, 'This sale has already been refunded', {
-      refundId: existing.id,
-      saleId,
-    });
-  }
   if (sale.status !== 'completed') {
     return fail('ALREADY_REFUNDED', 409, 'This sale has already been refunded', { saleId });
   }
 
-  // 4. Refunds are issued against the CURRENTLY open shift (§8.2/§8.4),
-  //    even when the sale was rung up in an earlier shift.
+  const now = new Date();
+  const timeZone = await storeTimezone(db);
+  const businessDate = businessDateInTz(now, timeZone);
+
+  // 3. Return window policy (0 = unlimited).
+  const windowDays = await readReturnWindowDays(db);
+  if (!returnWindowAllowed(sale.business_date, businessDate, windowDays)) {
+    return fail('RETURN_WINDOW_EXPIRED', 422, 'The return window for this sale has expired', {
+      saleDate: sale.business_date,
+      today: businessDate,
+      windowDays,
+    });
+  }
+
+  // 4. Returns are booked to the CURRENTLY open shift even when the sale
+  //    happened days ago.
   const openShift = await db
     .prepare("SELECT id FROM shifts WHERE status = 'open' LIMIT 1")
     .bind()
@@ -515,12 +675,8 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     return fail('NO_OPEN_SHIFT', 422, 'No shift is open');
   }
 
-  // 5. ShamCash reversals are external transfers: the owner must confirm
-  //    the money was sent (spec §11 — recorded, never verifiable).
-  if (
-    sale.payment_method === 'shamcash' &&
-    data.shamcashSentConfirmed !== true
-  ) {
+  // 5. ShamCash refunds need the owner's transfer confirmation.
+  if (sale.payment_method === 'shamcash' && data.shamcashSentConfirmed !== true) {
     return fail(
       'SHAMCASH_REFUND_NOT_CONFIRMED',
       422,
@@ -528,60 +684,153 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     );
   }
 
-  // 6. Reload the frozen sale lines (restock qty + receipt snapshot).
+  // 6. Load frozen sale lines + prior returns and compute the lines.
   const { results: saleItems } = await db
     .prepare(`${SALE_ITEM_SELECT} WHERE sale_id = ? ORDER BY id ASC`)
     .bind(saleId)
     .all<SaleItemRow>();
+  const itemAllocations = paymentAllocations(
+    saleItems.map((item) => item.gross_line_total_usd_cents),
+    sale.converted_subtotal_minor,
+    sale.discount_payment_minor,
+  );
+  const returnSaleItems: ReturnSaleItem[] = saleItems.map((item, index) => ({
+    id: item.id,
+    productId: item.product_id,
+    sku: item.sku,
+    nameEn: item.name_en,
+    nameAr: item.name_ar,
+    qty: item.qty,
+    unitPriceUsdCents: item.unit_price_usd_cents,
+    unitCostUsdCents: item.unit_cost_usd_cents,
+    netLineTotalUsdCents: item.net_line_total_usd_cents,
+    netLineTotalMinor: itemAllocations[index]?.netLineTotalMinor ?? 0,
+  }));
+  const prior = await loadPriorReturns(
+    db,
+    returnSaleItems.map((item) => item.id),
+  );
+  let requestedLines: Array<{ saleItemId: number; qty: number; restock: boolean }> | undefined;
+  if (data.lines) {
+    requestedLines = [];
+    for (const line of data.lines) {
+      let saleItemId = line.saleItemId;
+      if (saleItemId === undefined && line.productId !== undefined) {
+        const matches = returnSaleItems.filter((item) => item.productId === line.productId);
+        if (matches.length !== 1) {
+          return fail(
+            'INVALID_RETURN_LINES',
+            422,
+            'productId matches zero or several sale lines; use saleItemId',
+            { productId: line.productId },
+          );
+        }
+        saleItemId = matches[0].id;
+      }
+      if (saleItemId === undefined) {
+        return fail('INVALID_RETURN_LINES', 422, 'saleItemId is required');
+      }
+      requestedLines.push({
+        saleItemId,
+        qty: line.qty,
+        restock: line.restock ?? true,
+      });
+    }
+  }
 
-  const now = new Date();
+  let computed: ReturnType<typeof computeReturnLines>;
+  try {
+    computed = computeReturnLines(returnSaleItems, prior, requestedLines);
+  } catch (error) {
+    if (error instanceof ReturnError) {
+      const status = error.code === 'ALREADY_REFUNDED' ? 409 : 422;
+      return fail(error.code, status, error.message, error.details);
+    }
+    throw error;
+  }
+  if (computed.lines.length === 0) {
+    return fail('ALREADY_REFUNDED', 409, 'There is nothing left to return', { saleId });
+  }
+
   const createdAt = utcTimestamp(now);
   const shop = await loadShopSettings(db);
-  const businessDate = businessDateInTz(now, await storeTimezone(db));
   const externalRef = normalizeText(data.externalRef);
-  // Only a ShamCash original can carry a "sent" confirmation.
+  const reason = data.reason ?? null;
+  const note = normalizeText(data.note);
   const shamcashSentConfirmed =
     sale.payment_method === 'shamcash' && data.shamcashSentConfirmed === true;
   const actorEmail = context.data?.actor?.email ?? null;
   const requestId = data.clientRequestId;
 
-  const receiptSnapshot = buildReceiptSnapshot({
-    sale,
-    shop,
-    items: refundReceiptItems(saleItems, sale),
+  const receiptSnapshot: RefundReceiptSnapshot = {
+    kind: 'refund',
+    isRefund: true,
+    originalReceiptNo: sale.receipt_no,
+    receiptNo: sale.receipt_no,
     businessDate,
     createdAt,
+    currency: sale.payment_currency,
+    paymentMethod: sale.payment_method,
+    shopNameEn: shop.shopNameEn,
+    shopNameAr: shop.shopNameAr,
+    shopPhone: shop.shopPhone,
+    shopAddress: shop.shopAddress,
+    shop: {
+      shop_name_en: shop.shopNameEn,
+      shop_name_ar: shop.shopNameAr,
+      shop_phone: shop.shopPhone,
+      shop_address_en: shop.shopAddressEn,
+      shop_address_ar: shop.shopAddressAr,
+    },
+    items: computed.lines.map((line) => ({
+      nameEn: normalizeText(line.nameEn),
+      nameAr: normalizeText(line.nameAr),
+      sku: line.sku,
+      qty: line.qty,
+      lineTotalMinor: line.refundPaymentMinor,
+    })),
+    subtotalUsdCents: computed.refundUsdCents,
+    convertedSubtotalMinor: computed.refundPaymentMinor,
+    discountPaymentMinor: 0,
+    totalDueMinor: computed.refundPaymentMinor,
+    rateUnitsPerUsd: sale.rate_units_per_usd,
+    tenderedMinor: null,
+    changeMinor: null,
+    shamcashReceiptNo:
+      sale.payment_method === 'shamcash' ? sale.shamcash_receipt_no : null,
     externalRef,
-  });
+  };
 
-  // 7. One transaction: refund row + restock + ledger + sale status.
+  // 7. One transaction: refund header + line details + optional restock
+  //    ledger + sale status (only when every unit has been returned).
   const statements: PreparedStatement[] = [
     db
       .prepare(
         `INSERT INTO refunds
-           (sale_id, shift_id, subtotal_usd_cents, discount_usd_cents,
-            net_usd_cents, payment_method, payment_currency, rate_id,
-            rate_units_per_usd, converted_subtotal_minor,
+           (sale_id, shift_id, business_date, subtotal_usd_cents,
+            discount_usd_cents, net_usd_cents, payment_method, payment_currency,
+            rate_id, rate_units_per_usd, converted_subtotal_minor,
             discount_payment_minor, total_due_minor, external_ref,
-            shamcash_sent_confirmed, receipt_snapshot, client_request_id,
-            actor, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            shamcash_sent_confirmed, reason, note, receipt_snapshot,
+            client_request_id, actor, created_at)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         sale.id,
         openShift.id,
-        sale.subtotal_usd_cents,
-        sale.discount_usd_cents,
-        sale.net_usd_cents,
+        businessDate,
+        computed.refundUsdCents,
+        computed.refundUsdCents,
         sale.payment_method,
         sale.payment_currency,
         sale.rate_id,
         sale.rate_units_per_usd,
-        sale.converted_subtotal_minor,
-        sale.discount_payment_minor,
-        sale.total_due_minor,
+        computed.refundPaymentMinor,
+        computed.refundPaymentMinor,
         externalRef,
         shamcashSentConfirmed ? 1 : 0,
+        reason,
+        note,
         JSON.stringify(receiptSnapshot),
         requestId,
         actorEmail,
@@ -589,7 +838,38 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
       ),
   ];
 
-  for (const item of saleItems) {
+  for (const line of computed.lines) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO refund_items
+             (refund_id, sale_item_id, product_id, sku, name_en, name_ar, qty,
+              unit_price_usd_cents, unit_cost_usd_cents, refund_usd_cents,
+              refund_payment_minor, cost_usd_cents, restock, reason)
+           VALUES ((SELECT id FROM refunds WHERE client_request_id = ?),
+                   ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          requestId,
+          line.saleItemId,
+          line.productId,
+          line.sku,
+          line.nameEn,
+          line.nameAr,
+          line.qty,
+          line.unitPriceUsdCents,
+          line.unitCostUsdCents,
+          line.refundUsdCents,
+          line.refundPaymentMinor,
+          line.costUsdCents,
+          line.restock ? 1 : 0,
+          reason,
+        ),
+    );
+  }
+
+  for (const line of computed.lines) {
+    if (!line.restock) continue;
     statements.push(
       db
         .prepare(
@@ -598,11 +878,8 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ?`,
         )
-        .bind(item.qty, item.product_id),
+        .bind(line.qty, line.productId),
     );
-  }
-
-  for (const item of saleItems) {
     statements.push(
       db
         .prepare(
@@ -611,27 +888,25 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
            VALUES (?, ?, 'refund', 'refund',
                    (SELECT id FROM refunds WHERE client_request_id = ?), ?)`,
         )
-        .bind(item.product_id, item.qty, requestId, actorEmail),
+        .bind(line.productId, line.qty, requestId, actorEmail),
     );
   }
 
-  statements.push(
-    db
-      .prepare(
-        `UPDATE sales
-            SET status = 'refunded'
-          WHERE id = ? AND status = 'completed'`,
-      )
-      .bind(sale.id),
-  );
+  if (computed.fullyReturned) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE sales
+              SET status = 'refunded'
+            WHERE id = ? AND status = 'completed'`,
+        )
+        .bind(sale.id),
+    );
+  }
 
   try {
     await db.batch(statements);
   } catch (err) {
-    // Race backstop: the UNIQUE constraints on (sale_id) and
-    // (client_request_id) reject a concurrent duplicate — the stored
-    // refund is the original result, so return it with 200 (stock and
-    // the sale status moved exactly once).
     if (isUniqueConstraintError(err)) {
       const original = await fetchRefundRowByKey(db, requestId);
       if (original && original.sale_id === saleId) {
@@ -645,10 +920,6 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
           { saleId: original.sale_id },
         );
       }
-      const forSale = await fetchRefundRowBySaleId(db, saleId);
-      if (forSale) {
-        return json(await loadRefundDto(db, forSale), 200);
-      }
     }
     console.error(err);
     return fail('INTERNAL_ERROR', 500, 'Failed to post refund');
@@ -659,4 +930,51 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     return fail('INTERNAL_ERROR', 500, 'Failed to post refund');
   }
   return json(await loadRefundDto(db, created), 201);
+}
+
+/** `GET /api/returns?from=&to=&saleId=` — return documents with items. */
+export async function onRequestGetList(context: RefundsContext): Promise<Response> {
+  const db = dbFromEnv(context.env);
+  const url = new URL(context.request.url);
+  const conditions: string[] = [];
+  const binds: unknown[] = [];
+
+  for (const key of ['from', 'to'] as const) {
+    const raw = url.searchParams.get(key);
+    if (raw === null || raw.trim() === '') continue;
+    const value = raw.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return fail('VALIDATION_ERROR', 400, `${key} must be a YYYY-MM-DD date`);
+    }
+    conditions.push(key === 'from' ? 'business_date >= ?' : 'business_date <= ?');
+    binds.push(value);
+  }
+  const saleIdRaw = url.searchParams.get('saleId');
+  if (saleIdRaw !== null && saleIdRaw.trim() !== '') {
+    const saleId = Number(saleIdRaw);
+    if (!Number.isSafeInteger(saleId) || saleId <= 0) {
+      return fail('VALIDATION_ERROR', 400, 'saleId must be a positive integer');
+    }
+    conditions.push('sale_id = ?');
+    binds.push(saleId);
+  }
+
+  const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+  const { results } = await db
+    .prepare(`${REFUND_SELECT}${where} ORDER BY created_at DESC, id DESC`)
+    .bind(...binds)
+    .all<RefundRow>();
+  const itemsByRefund = await loadRefundItems(
+    db,
+    results.map((row) => row.id),
+  );
+  const timeZone = await storeTimezone(db);
+  const dto = results.map((row) =>
+    refundDtoFrom(
+      row,
+      itemsByRefund.get(row.id) ?? [],
+      businessDateInTz(new Date(row.created_at), timeZone),
+    ),
+  );
+  return json(dto);
 }

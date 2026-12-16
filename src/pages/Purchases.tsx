@@ -25,9 +25,11 @@ import {
   type ProductSummary,
   type PurchaseDto,
   type PurchaseInput,
+  type PurchaseUpdateInput,
   type SupplierDto,
 } from '../lib/api'
 import { isAmbiguousSaleError } from '../lib/checkout'
+import { centsToUsdInput } from '../lib/inventory'
 import { formatUsdCents } from '../lib/format'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
@@ -98,6 +100,18 @@ function parseQty(raw: string): number | null {
   return Number.isSafeInteger(qty) && qty > 0 ? qty : null
 }
 
+function isoLocalDate(instant?: string): string {
+  const date = instant ? new Date(instant) : new Date()
+  if (Number.isNaN(date.getTime())) return isoLocalDate()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+type PendingPurchaseRequest =
+  | { kind: 'create'; payload: PurchaseInput }
+  | { kind: 'edit'; id: number; payload: PurchaseUpdateInput }
+
 export function Purchases() {
   const { t, lang } = useI18n()
 
@@ -109,6 +123,8 @@ export function Purchases() {
   const [supplierId, setSupplierId] = useState('')
   const [invoiceRef, setInvoiceRef] = useState('')
   const [note, setNote] = useState('')
+  const [receivedDate, setReceivedDate] = useState(() => isoLocalDate())
+  const [editingPurchase, setEditingPurchase] = useState<PurchaseDto | null>(null)
   const [lines, setLines] = useState<LineDraft[]>(() => [blankLine()])
   const [clientRequestId, setClientRequestId] = useState(() => newClientRequestId())
   const [submitting, setSubmitting] = useState(false)
@@ -118,7 +134,7 @@ export function Purchases() {
   // posted, so the form locks until the frozen payload is retried/discarded.
   const [pendingUnknown, setPendingUnknown] = useState(false)
   const [discardConfirm, setDiscardConfirm] = useState(false)
-  const pendingRequestRef = useRef<PurchaseInput | null>(null)
+  const pendingRequestRef = useRef<PendingPurchaseRequest | null>(null)
   const definitiveFailureRef = useRef(false)
   // Set by `addLine`: the product picker of the freshly added line takes
   // focus once React has painted it, so receiving never needs the mouse.
@@ -188,9 +204,11 @@ export function Purchases() {
   // old idempotency key so the corrected retry cannot replay the rejected
   // receipt. Ambiguous failures never set the flag (the form is locked).
   const formSignature = [
+    editingPurchase ? `edit:${editingPurchase.id}` : 'new',
     supplierId,
     invoiceRef,
     note,
+    receivedDate,
     ...lines.map((line) => `${line.key}:${line.productId}:${line.qty}:${line.unitCost}`),
   ].join('|')
   useEffect(() => {
@@ -256,10 +274,39 @@ export function Purchases() {
   }
 
   function resetForm() {
+    setEditingPurchase(null)
     setSupplierId('')
     setInvoiceRef('')
     setNote('')
+    setReceivedDate(isoLocalDate())
     setLines([blankLine()])
+    setClientRequestId(newClientRequestId())
+    setFormError(null)
+    setSuccessMessage(null)
+    pendingRequestRef.current = null
+    definitiveFailureRef.current = false
+    setPendingUnknown(false)
+    setDiscardConfirm(false)
+  }
+
+  function openEditPurchase(purchase: PurchaseDto) {
+    setEditingPurchase(purchase)
+    setDetailId(null)
+    setSupplierId(String(purchase.supplierId))
+    setInvoiceRef(purchase.invoiceRef ?? '')
+    setNote(purchase.note ?? '')
+    setReceivedDate(isoLocalDate(purchase.receivedAt))
+    setLines(
+      purchase.lines.map((line) => {
+        lineKeySeed += 1
+        return {
+          key: lineKeySeed,
+          productId: String(line.productId),
+          qty: String(line.qty),
+          unitCost: centsToUsdInput(line.unitCostUsdCents),
+        }
+      }),
+    )
     setClientRequestId(newClientRequestId())
     setFormError(null)
     setSuccessMessage(null)
@@ -284,8 +331,22 @@ export function Purchases() {
     if (err instanceof ApiRequestError) {
       if (err.code === 'PRODUCT_NOT_FOUND') return t.purchases.errProductMissing
       if (err.code === 'SUPPLIER_NOT_FOUND') return t.purchases.errSupplierMissing
+      if (err.code === 'PURCHASE_NOT_FOUND') return t.purchases.errPurchaseMissing
+      if (err.code === 'INSUFFICIENT_STOCK') return t.purchases.errInsufficientStock
+      if (err.code === 'PAID_EXCEEDS_TOTAL') return t.purchases.errPaidExceeds
+      if (err.code === 'PURCHASE_HAS_PAYMENTS') return t.purchases.errHasPayments
+      if (err.code === 'SUPPLIER_CHANGE_BLOCKED') return t.purchases.errSupplierChangePaid
     }
     return t.purchases.errSubmit
+  }
+
+  async function refreshAfterMutation(): Promise<void> {
+    await loadHistory()
+    try {
+      setProducts(await productsApi.list())
+    } catch {
+      // Keep the current catalog; the mutation itself already succeeded.
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -298,20 +359,24 @@ export function Purchases() {
       return
     }
 
-    const payload: PurchaseInput = {
+    const sharedFields = {
       clientRequestId,
       supplierId: Number(supplierId),
       invoiceRef: invoiceRef.trim() || null,
       note: note.trim() || null,
+      ...(receivedDate ? { receivedDate } : {}),
       lines: parsedLines.map((entry) => ({
         productId: Number(entry.line.productId),
         qty: entry.qty as number,
         unitCostUsdCents: entry.cost as number,
       })),
     }
+    const request: PendingPurchaseRequest = editingPurchase
+      ? { kind: 'edit', id: editingPurchase.id, payload: sharedFields }
+      : { kind: 'create', payload: sharedFields }
     // Freeze the exact payload for this intent; retries resend it verbatim.
-    pendingRequestRef.current = payload
-    await runPurchaseRequest(payload)
+    pendingRequestRef.current = request
+    await runPurchaseRequest(request)
   }
 
   /**
@@ -319,27 +384,26 @@ export function Purchases() {
    * the payload frozen and lock the form; definitive 4xx failures unlock it
    * and arm key regeneration for the next edit.
    */
-  async function runPurchaseRequest(payload: PurchaseInput): Promise<void> {
+  async function runPurchaseRequest(request: PendingPurchaseRequest): Promise<void> {
     if (submitting) return
     setSubmitting(true)
     setFormError(null)
     setSuccessMessage(null)
     try {
-      await purchasesApi.create(payload)
+      if (request.kind === 'edit') {
+        await purchasesApi.update(request.id, request.payload)
+      } else {
+        await purchasesApi.create(request.payload)
+      }
       setPendingUnknown(false)
       setDiscardConfirm(false)
+      const wasEdit = request.kind === 'edit'
       resetForm()
-      setSuccessMessage(t.purchases.posted)
-      await loadHistory()
-      // Receiving changes the product's cost — refresh the catalog so the
-      // next line autofills the new cost instead of a stale one.
-      void productsApi
-        .list()
-        .then(setProducts)
-        .catch(() => {})
+      setSuccessMessage(wasEdit ? t.purchases.updated : t.purchases.posted)
+      await refreshAfterMutation()
     } catch (err) {
       if (isAmbiguousSaleError(err)) {
-        pendingRequestRef.current = payload
+        pendingRequestRef.current = request
         setPendingUnknown(true)
       } else {
         definitiveFailureRef.current = true
@@ -389,7 +453,19 @@ export function Purchases() {
   // A receipt replaces the whole page: the list is the index, this is the
   // document — so the back button reads as navigation, not as closing a popup.
   if (selectedPurchase) {
-    return <PurchaseDetail purchase={selectedPurchase} onBack={() => setDetailId(null)} />
+    return (
+      <PurchaseDetail
+        purchase={selectedPurchase}
+        onBack={() => setDetailId(null)}
+        onEdit={() => openEditPurchase(selectedPurchase)}
+        onDeleted={() => {
+          setDetailId(null)
+          setSuccessMessage(t.purchases.deleted)
+          void refreshAfterMutation()
+        }}
+        onChanged={refreshAfterMutation}
+      />
+    )
   }
 
   return (
@@ -417,7 +493,9 @@ export function Purchases() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
         <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-ink">{t.purchases.formTitle}</h2>
+            <h2 className="text-sm font-semibold text-ink">
+              {editingPurchase ? t.purchases.editTitle : t.purchases.formTitle}
+            </h2>
           </div>
 
           {noProducts ? (
@@ -438,7 +516,7 @@ export function Purchases() {
               }}
               className="space-y-4"
             >
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <label htmlFor="purchase-supplier" className="text-xs font-medium text-slate-600">
                     {t.purchases.supplier}
@@ -473,6 +551,20 @@ export function Purchases() {
                     disabled={locked}
                     onChange={(event) => setInvoiceRef(event.target.value)}
                     placeholder={t.purchases.invoiceRefPlaceholder}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="purchase-received-date" className="text-xs font-medium text-slate-600">
+                    {t.purchases.receivedDate}
+                  </label>
+                  <input
+                    id="purchase-received-date"
+                    type="date"
+                    value={receivedDate}
+                    disabled={locked}
+                    onChange={(event) => setReceivedDate(event.target.value)}
                     className={INPUT_CLASS}
                   />
                 </div>
@@ -656,10 +748,14 @@ export function Purchases() {
                 <p className="text-xs text-slate-400">{t.purchases.submitHint}</p>
                 <div className="flex items-center gap-2">
                   <Button variant="secondary" onClick={resetForm} disabled={locked}>
-                    {t.purchases.reset}
+                    {editingPurchase ? t.purchases.cancelEdit : t.purchases.reset}
                   </Button>
                   <Button type="submit" disabled={locked || noProducts}>
-                    {submitting ? t.purchases.submitting : t.purchases.submit}
+                    {submitting
+                      ? t.purchases.submitting
+                      : editingPurchase
+                        ? t.purchases.saveEdit
+                        : t.purchases.submit}
                   </Button>
                 </div>
               </div>
@@ -715,6 +811,26 @@ export function Purchases() {
                           <Badge tone="neutral">
                             {t.purchases.invoice} {purchase.invoiceRef}
                           </Badge>
+                        ) : null}
+                        <Badge
+                          tone={
+                            purchase.paymentStatus === 'paid'
+                              ? 'success'
+                              : purchase.paymentStatus === 'partial'
+                                ? 'warning'
+                                : 'neutral'
+                          }
+                        >
+                          {purchase.paymentStatus === 'paid'
+                            ? t.purchases.paymentStatusPaid
+                            : purchase.paymentStatus === 'partial'
+                              ? t.purchases.paymentStatusPartial
+                              : t.purchases.paymentStatusUnpaid}
+                        </Badge>
+                        {purchase.balanceUsdCents > 0 ? (
+                          <span className="tabular-nums">
+                            {t.purchases.remaining}: {formatUsdCents(purchase.balanceUsdCents, lang)}
+                          </span>
                         ) : null}
                       </span>
                     </span>

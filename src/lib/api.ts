@@ -16,7 +16,9 @@ import type {
   KpiDto,
   PaymentMethod,
   ProductUnit,
+  PurchasePaymentStatus,
   RefundDto as CanonicalRefundDto,
+  ReturnReason,
   SaleDto,
   SaleLineDto,
   SaleRequest,
@@ -205,6 +207,7 @@ function mapShop(value: unknown): ShopSnapshot | undefined {
 function mapSaleLine(raw: unknown): SaleLineDto {
   const row = objectOrNull(raw) ?? {}
   return {
+    id: finiteNumber(row.id),
     productId: finiteNumber(row.productId),
     sku: textOr(row.sku),
     nameEn: nullableTextOr(row.nameEn),
@@ -299,10 +302,35 @@ export function mapRefundDto(raw: unknown): CanonicalRefundDto {
     discountPaymentMinor: finiteNumber(row.discountPaymentMinor),
     totalDueMinor: finiteNumber(row.totalDueMinor),
     externalRef: nullableTextOr(row.externalRef),
+    reason:
+      typeof row.reason === 'string' && row.reason.trim() !== ''
+        ? (row.reason as ReturnReason)
+        : null,
+    note: nullableText(row.note),
     shamcashSentConfirmed: row.shamcashSentConfirmed === true,
     actor: nullableTextOr(row.actor),
     clientRequestId: textOr(row.clientRequestId),
     receiptSnapshot: receiptSnapshot as CanonicalRefundDto['receiptSnapshot'],
+    items: Array.isArray(row.items)
+      ? row.items.map((rawItem) => {
+          const item = objectOrNull(rawItem) ?? {}
+          return {
+            saleItemId: finiteNumber(item.saleItemId),
+            productId: finiteNumber(item.productId),
+            sku: textOr(item.sku),
+            nameEn: nullableText(item.nameEn),
+            nameAr: nullableText(item.nameAr),
+            qty: finiteNumber(item.qty),
+            unitPriceUsdCents: finiteNumber(item.unitPriceUsdCents),
+            unitCostUsdCents: finiteNumber(item.unitCostUsdCents),
+            refundUsdCents: finiteNumber(item.refundUsdCents),
+            refundPaymentMinor: finiteNumber(item.refundPaymentMinor),
+            costUsdCents: finiteNumber(item.costUsdCents),
+            restock: item.restock !== false,
+            reason: nullableText(item.reason),
+          }
+        })
+      : [],
   }
 }
 
@@ -500,7 +528,18 @@ export interface PurchaseDto {
   actor: string | null
   clientRequestId: string
   createdAt: string
+  updatedAt: string | null
+  updatedBy: string | null
+  paidUsdCents: number
+  balanceUsdCents: number
+  paymentStatus: PurchasePaymentStatus
   lines: PurchaseLineDto[]
+}
+
+export interface PurchaseLineInput {
+  productId: number
+  qty: number
+  unitCostUsdCents: number
 }
 
 /** `POST /api/purchases` payload (server computes all totals). */
@@ -509,7 +548,44 @@ export interface PurchaseInput {
   supplierId: number
   invoiceRef?: string | null
   note?: string | null
-  lines: Array<{ productId: number; qty: number; unitCostUsdCents: number }>
+  receivedDate?: string
+  lines: PurchaseLineInput[]
+}
+
+/** `PATCH /api/purchases/:id` payload — full target state. */
+export interface PurchaseUpdateInput {
+  clientRequestId: string
+  supplierId: number
+  invoiceRef?: string | null
+  note?: string | null
+  receivedDate?: string
+  lines: PurchaseLineInput[]
+}
+
+/** One supplier payment voucher (`GET /api/supplier-payments`). */
+export interface SupplierPaymentDto {
+  id: number
+  supplierId: number
+  supplierName: string
+  purchaseId: number
+  amountUsdCents: number
+  method: PaymentMethod
+  reference: string | null
+  note: string | null
+  paidAt: string
+  actor: string | null
+  clientRequestId: string
+  voidedAt: string | null
+  createdAt: string
+}
+
+export interface SupplierPaymentInput {
+  clientRequestId: string
+  purchaseId: number
+  amountUsdCents: number
+  method: PaymentMethod
+  reference?: string | null
+  note?: string | null
 }
 
 /** Typed API failure carrying the server error envelope's `code`. */
@@ -610,6 +686,45 @@ export const purchasesApi = {
       body: JSON.stringify(input),
     })
   },
+
+  async update(id: number, input: PurchaseUpdateInput): Promise<PurchaseDto> {
+    return requestJson<PurchaseDto>(`/purchases/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    })
+  },
+
+  async remove(id: number, clientRequestId: string): Promise<{ id: number; deleted: boolean }> {
+    return requestJson<{ id: number; deleted: boolean }>(`/purchases/${id}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ clientRequestId }),
+    })
+  },
+}
+
+export const supplierPaymentsApi = {
+  async list(
+    params: { purchaseId?: number; supplierId?: number } = {},
+  ): Promise<SupplierPaymentDto[]> {
+    const search = new URLSearchParams()
+    if (params.purchaseId !== undefined) search.set('purchaseId', String(params.purchaseId))
+    if (params.supplierId !== undefined) search.set('supplierId', String(params.supplierId))
+    const query = search.toString()
+    return requestJson<SupplierPaymentDto[]>(`/supplier-payments${query ? `?${query}` : ''}`)
+  },
+
+  async create(input: SupplierPaymentInput): Promise<SupplierPaymentDto> {
+    return requestJson<SupplierPaymentDto>('/supplier-payments', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  },
+
+  async void(id: number): Promise<{ id: number; voided: boolean }> {
+    return requestJson<{ id: number; voided: boolean }>(`/supplier-payments/${id}`, {
+      method: 'DELETE',
+    })
+  },
 }
 
 /** `POST /api/import/opening` — bulk opening stock pasted from a sheet. */
@@ -706,16 +821,22 @@ export type RefundDto = CanonicalRefundDto
 /** `POST /api/sales/:id/refunds` payload (Task 14). */
 export interface RefundCreateInput {
   clientRequestId: string
+  lines?: Array<{
+    saleItemId?: number
+    productId?: number
+    qty: number
+    restock?: boolean
+  }>
+  reason?: ReturnReason
+  note?: string | null
   shamcashSentConfirmed?: boolean
   externalRef?: string | null
 }
 
 export const refundsApi = {
   /**
-   * Refund a full sale. Errors surface as {@link ApiRequestError} so the UI
-   * can branch on `code`: `NO_OPEN_SHIFT` / `SHAMCASH_REFUND_NOT_CONFIRMED` /
-   * `ALREADY_REFUNDED` (422/409). A replay with the same `clientRequestId`
-   * returns the original refund.
+   * Create a partial or full customer return. Omit `lines` to return all
+   * remaining quantities. Errors surface as {@link ApiRequestError}.
    */
   async create(saleId: number, input: RefundCreateInput): Promise<RefundDto> {
     return mapRefundDto(
@@ -724,6 +845,18 @@ export const refundsApi = {
         body: JSON.stringify(input),
       }),
     )
+  },
+
+  async list(
+    params: { from?: string; to?: string; saleId?: number } = {},
+  ): Promise<RefundDto[]> {
+    const search = new URLSearchParams()
+    if (params.from) search.set('from', params.from)
+    if (params.to) search.set('to', params.to)
+    if (params.saleId !== undefined) search.set('saleId', String(params.saleId))
+    const query = search.toString()
+    const rows = await requestJson<unknown[]>(`/returns${query ? `?${query}` : ''}`)
+    return (Array.isArray(rows) ? rows : []).map(mapRefundDto)
   },
 }
 
