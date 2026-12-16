@@ -37,6 +37,7 @@
  * active }`.
  */
 import { z } from 'zod';
+import type { ProductUnit, SecondaryUnit } from '../../shared/types';
 import {
   PRODUCT_UNITS,
   adjustmentCreate,
@@ -47,6 +48,13 @@ import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { nextAutoSku } from './_lib/sku';
+import {
+  DEFAULT_UNIT_FACTORS,
+  SECONDARY_UNIT_KEYS,
+  baseUnitFor,
+  factorsFromSettings,
+  isUnitAllowed,
+} from './_lib/units';
 
 export interface ProductsEnv {
   DB: DatabaseHandle;
@@ -70,6 +78,7 @@ interface ProductRow {
   bin_label: string | null;
   reorder_point: number;
   unit: string;
+  base_unit: string;
   weight_grams: number | null;
   active: number;
 }
@@ -85,13 +94,15 @@ interface ProductDto {
   binLabel: string | null;
   reorderPoint: number;
   unit: string;
+  baseUnit: 'piece' | 'kg';
+  unitFactors: Partial<Record<SecondaryUnit, number>>;
   weightGrams: number | null;
   active: boolean;
 }
 
 const PRODUCT_SELECT = `
   SELECT id, sku, name_en, name_ar, category_id, cost_usd_cents,
-         on_hand, bin_label, reorder_point, unit, weight_grams, active
+         on_hand, bin_label, reorder_point, unit, base_unit, weight_grams, active
     FROM products`;
 
 /* Local patch primitives (mirroring shared/validation.ts internals,
@@ -122,6 +133,15 @@ const productPatch = z.object({
   binLabel: optionalText(64),
   reorderPoint: nonNegativeInt.optional(),
   unit: z.enum(PRODUCT_UNITS).optional(),
+  unitFactors: z
+    .object({
+      dozen: positiveInt.optional(),
+      set: positiveInt.optional(),
+      pack: positiveInt.optional(),
+      carton: positiveInt.optional(),
+    })
+    .strict()
+    .optional(),
   active: z.boolean().optional(),
 });
 
@@ -143,7 +163,21 @@ export function resolveWeightGrams(
   return existing;
 }
 
-function toDto(row: ProductRow): ProductDto {  return {
+function toDto(
+  row: ProductRow,
+  factors: Partial<Record<SecondaryUnit, number>> = {},
+): ProductDto {
+  const baseUnit = row.base_unit === 'kg' ? 'kg' : 'piece';
+  const mergedFactors: Partial<Record<SecondaryUnit, number>> =
+    baseUnit === 'kg'
+      ? {}
+      : Object.fromEntries(
+          SECONDARY_UNIT_KEYS.map((unit) => [
+            unit,
+            factors[unit] ?? DEFAULT_UNIT_FACTORS[unit],
+          ]),
+        );
+  return {
     id: row.id,
     sku: row.sku,
     nameEn: row.name_en?.trim() ? row.name_en : null,
@@ -154,9 +188,59 @@ function toDto(row: ProductRow): ProductDto {  return {
     binLabel: row.bin_label?.trim() ? row.bin_label : null,
     reorderPoint: row.reorder_point,
     unit: row.unit,
+    baseUnit,
+    unitFactors: mergedFactors,
     weightGrams: row.weight_grams,
     active: row.active === 1,
   };
+}
+
+/** Load product_units overrides for a set of product ids. */
+async function loadFactorsFor(
+  db: DatabaseHandle,
+  productIds: number[],
+): Promise<Map<number, Partial<Record<SecondaryUnit, number>>>> {
+  const result = new Map<number, Partial<Record<SecondaryUnit, number>>>();
+  for (let index = 0; index < productIds.length; index += 90) {
+    const chunk = productIds.slice(index, index + 90);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const { results } = await db
+      .prepare(
+        `SELECT product_id, unit, factor FROM product_units
+          WHERE product_id IN (${placeholders})`,
+      )
+      .bind(...chunk)
+      .all<{ product_id: number; unit: SecondaryUnit; factor: number }>();
+    for (const row of results) {
+      const current = result.get(row.product_id) ?? {};
+      if ((SECONDARY_UNIT_KEYS as readonly string[]).includes(row.unit)) {
+        current[row.unit] = row.factor;
+      }
+      result.set(row.product_id, current);
+    }
+  }
+  return result;
+}
+
+async function loadGlobalFactors(
+  db: DatabaseHandle,
+): Promise<Record<SecondaryUnit, number>> {
+  const { results } = await db
+    .prepare(
+      `SELECT key, value FROM settings
+        WHERE key IN ('unit_factor_dozen', 'unit_factor_set',
+                      'unit_factor_pack', 'unit_factor_carton')`,
+    )
+    .bind()
+    .all<{ key: string; value: string }>();
+  const values: Record<string, string> = {};
+  for (const row of results) values[row.key] = row.value;
+  return factorsFromSettings(values);
+}
+
+async function productDto(db: DatabaseHandle, row: ProductRow): Promise<ProductDto> {
+  const factors = await loadFactorsFor(db, [row.id]);
+  return toDto(row, factors.get(row.id) ?? {});
 }
 
 /** Trim free text; empty/missing becomes `null` (DTO + DB form). */
@@ -315,7 +399,11 @@ export async function onRequestGet(context: ProductsContext): Promise<Response> 
     .bind(...binds)
     .all<ProductRow>();
 
-  return json(results.map(toDto));
+  const factorsByProduct = await loadFactorsFor(
+    db,
+    results.map((row) => row.id),
+  );
+  return json(results.map((row) => toDto(row, factorsByProduct.get(row.id) ?? {})));
 }
 
 export async function onRequestPost(context: ProductsContext): Promise<Response> {
@@ -338,6 +426,19 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
 
   const onHand = data.onHand ?? 0;
   const actorEmail = context.data.actor?.email ?? null;
+  const creationUnit: ProductUnit = data.unit ?? 'piece';
+  const baseUnit = baseUnitFor(creationUnit);
+  if (baseUnit === 'kg' && data.unitFactors && Object.keys(data.unitFactors).length > 0) {
+    return fail('INVALID_UNIT_FACTORS', 422, 'Kilogram products use kg as their base unit');
+  }
+  const globalFactors = await loadGlobalFactors(db);
+  const productFactors: Partial<Record<SecondaryUnit, number>> =
+    baseUnit === 'kg'
+      ? {}
+      : {
+          ...globalFactors,
+          ...(data.unitFactors ?? {}),
+        };
 
   /*
    * Codes are optional. A blank one is generated (`A-0001`) so a shop that
@@ -355,8 +456,8 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
         .prepare(
           `INSERT INTO products
              (sku, name_en, name_ar, category_id, cost_usd_cents,
-              on_hand, bin_label, reorder_point, unit, weight_grams, active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              on_hand, bin_label, reorder_point, unit, base_unit, weight_grams, active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           sku,
@@ -367,24 +468,38 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
           onHand,
           normalizeText(data.binLabel),
           data.reorderPoint ?? 0,
-          data.unit ?? 'piece',
-          resolveWeightGrams(data.unit ?? 'piece', false, data.weightGrams, null),
+          creationUnit,
+          baseUnit,
+          resolveWeightGrams(creationUnit, false, data.weightGrams, null),
           data.active === false ? 0 : 1,
         ),
     ];
 
+    if (baseUnit === 'piece') {
+      for (const unit of SECONDARY_UNIT_KEYS) {
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO product_units (product_id, unit, factor)
+               VALUES ((SELECT id FROM products WHERE sku = ?), ?, ?)`,
+            )
+            .bind(sku, unit, productFactors[unit] ?? DEFAULT_UNIT_FACTORS[unit]),
+        );
+      }
+    }
+
     // Opening stock (spec §11): same batch, so a failure cannot leave a
-    // product without its ledger row (or vice versa). `last_insert_rowid()`
-    // refers to the product inserted by the preceding statement.
+    // product without its ledger row (or vice versa).
     if (onHand > 0) {
       statements.push(
         db
           .prepare(
             `INSERT INTO inventory_movements
                (product_id, qty_delta, type, reason, note, actor)
-             VALUES (last_insert_rowid(), ?, 'adjustment', 'count_correction', 'opening stock', ?)`,
+             VALUES ((SELECT id FROM products WHERE sku = ?),
+                     ?, 'adjustment', 'count_correction', 'opening stock', ?)`,
           )
-          .bind(onHand, actorEmail),
+          .bind(sku, onHand, actorEmail),
       );
     }
     return statements;
@@ -423,7 +538,7 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
   if (!row) {
     return fail('INTERNAL_ERROR', 500, 'Failed to create product');
   }
-  return json(toDto(row), 201);
+  return json(await productDto(db, row), 201);
 }
 
 export async function onRequestPatch(context: ProductsContext): Promise<Response> {
@@ -459,7 +574,26 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
   }
 
   let row: ProductRow | null;
+  const baseUnit = existing.base_unit === 'kg' ? 'kg' : 'piece';
   const finalUnit = data.unit ?? existing.unit;
+  if (!isUnitAllowed(baseUnit, finalUnit as ProductUnit)) {
+    return fail('INVALID_UNIT', 422, 'Unit is not allowed for this product base unit', {
+      baseUnit,
+      unit: finalUnit,
+    });
+  }
+  if (baseUnit === 'kg' && data.unitFactors && Object.keys(data.unitFactors).length > 0) {
+    return fail('INVALID_UNIT_FACTORS', 422, 'Kilogram products use kg as their base unit');
+  }
+  let replacementFactors: Record<SecondaryUnit, number> | null = null;
+  if (baseUnit === 'piece' && data.unitFactors) {
+    const currentFactors = await loadFactorsFor(db, [id]);
+    replacementFactors = {
+      ...DEFAULT_UNIT_FACTORS,
+      ...(currentFactors.get(id) ?? {}),
+      ...data.unitFactors,
+    };
+  }
   const unitChanged = data.unit !== undefined && data.unit !== existing.unit;
   const weightGrams = resolveWeightGrams(
     finalUnit,
@@ -468,29 +602,41 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
     existing.weight_grams,
   );
   try {
-    await db
-      .prepare(
-        `UPDATE products
-            SET sku = ?, name_en = ?, name_ar = ?, category_id = ?,
-                cost_usd_cents = ?, weight_grams = ?, bin_label = ?,
-                reorder_point = ?, unit = ?, active = ?,
-                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-          WHERE id = ?`,
-      )
-      .bind(
-        data.sku ?? existing.sku,
-        nameEn,
-        nameAr,
-        categoryId,
-        data.costUsdCents ?? existing.cost_usd_cents,
-        weightGrams,
-        data.binLabel === undefined ? normalizeText(existing.bin_label) : normalizeText(data.binLabel),
-        data.reorderPoint ?? existing.reorder_point,
-        finalUnit,
-        data.active === undefined ? existing.active : data.active ? 1 : 0,
-        id,
-      )
-      .run();
+    const statements: PreparedStatement[] = [
+      db
+        .prepare(
+          `UPDATE products
+              SET sku = ?, name_en = ?, name_ar = ?, category_id = ?,
+                  cost_usd_cents = ?, weight_grams = ?, bin_label = ?,
+                  reorder_point = ?, unit = ?, active = ?,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(
+          data.sku ?? existing.sku,
+          nameEn,
+          nameAr,
+          categoryId,
+          data.costUsdCents ?? existing.cost_usd_cents,
+          weightGrams,
+          data.binLabel === undefined ? normalizeText(existing.bin_label) : normalizeText(data.binLabel),
+          data.reorderPoint ?? existing.reorder_point,
+          finalUnit,
+          data.active === undefined ? existing.active : data.active ? 1 : 0,
+          id,
+        ),
+    ];
+    if (replacementFactors !== null) {
+      statements.push(db.prepare('DELETE FROM product_units WHERE product_id = ?').bind(id));
+      for (const unit of SECONDARY_UNIT_KEYS) {
+        statements.push(
+          db
+            .prepare('INSERT INTO product_units (product_id, unit, factor) VALUES (?, ?, ?)')
+            .bind(id, unit, replacementFactors[unit]),
+        );
+      }
+    }
+    await db.batch(statements);
     row = await fetchProduct(db, id);
   } catch (err) {
     if (isSkuConflict(err)) {
@@ -507,7 +653,7 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
   if (!row) {
     return fail('NOT_FOUND', 404, 'Product not found');
   }
-  return json(toDto(row));
+  return json(await productDto(db, row));
 }
 
 /**
@@ -578,7 +724,7 @@ export async function onRequestAdjust(context: ProductsContext): Promise<Respons
         'clientRequestId was already used for a different product',
       );
     }
-    return json(toDto(existing));
+    return json(await productDto(db, existing));
   }
 
   const newOnHand = existing.on_hand + delta;
@@ -632,7 +778,7 @@ export async function onRequestAdjust(context: ProductsContext): Promise<Respons
           );
         }
         const row = await fetchProduct(db, id);
-        if (row) return json(toDto(row));
+        if (row) return json(await productDto(db, row));
       }
     }
     const message = err instanceof Error ? err.message : String(err);
@@ -647,5 +793,5 @@ export async function onRequestAdjust(context: ProductsContext): Promise<Respons
   if (!row) {
     return fail('NOT_FOUND', 404, 'Product not found');
   }
-  return json(toDto(row));
+  return json(await productDto(db, row));
 }

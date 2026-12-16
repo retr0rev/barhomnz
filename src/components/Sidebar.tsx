@@ -10,10 +10,17 @@ import { useState } from 'react'
 import { useI18n } from '../i18n'
 import { Badge, Icon, type IconName } from './ui'
 
-export type View = 'pos' | 'inventory' | 'purchases' | 'suppliers' | 'reports' | 'settings'
+export type View =
+  | 'pos'
+  | 'inventory'
+  | 'purchases'
+  | 'expenses'
+  | 'suppliers'
+  | 'reports'
+  | 'settings'
 
 /**
- * Ctrl+1…6 target order, shared with the App-level shortcut handler so the
+ * Ctrl+1…7 target order, shared with the App-level shortcut handler so the
  * tooltip and the keybinding can never drift apart.
  */
 export const SHORTCUT_ORDER: readonly View[] = [
@@ -21,6 +28,7 @@ export const SHORTCUT_ORDER: readonly View[] = [
   'inventory',
   'purchases',
   'suppliers',
+  'expenses',
   'reports',
   'settings',
 ]
@@ -79,6 +87,7 @@ export function Sidebar({ view, onNavigate, lowStockCount = 0 }: SidebarProps) {
     { view: 'inventory', label: t.nav.inventory, icon: 'inventory', badge: lowStockCount },
     { view: 'purchases', label: t.nav.purchases, icon: 'purchases' },
     { view: 'suppliers', label: t.nav.suppliers, icon: 'suppliers' },
+    { view: 'expenses', label: t.nav.expenses, icon: 'expenses' },
     { view: 'reports', label: t.nav.reports, icon: 'reports' },
   ]
 
@@ -133,7 +142,7 @@ export function Sidebar({ view, onNavigate, lowStockCount = 0 }: SidebarProps) {
           collapsed={collapsed}
           label={t.nav.settings}
           icon="settings"
-          shortcut="Ctrl+6"
+          shortcut="Ctrl+7"
           onClick={() => onNavigate('settings')}
         />
         <button

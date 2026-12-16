@@ -40,6 +40,7 @@ import type {
   AdjustmentReason,
   CurrencyCode,
   ErrorEnvelope,
+  ExpenseCategory,
   FxRate,
   PaymentMethod,
   ProductUnit,
@@ -58,6 +59,17 @@ export const ADJUSTMENT_REASONS = [
   'return_to_supplier',
 ] as const satisfies readonly AdjustmentReason[];
 export const PRODUCT_UNITS = ['piece', 'dozen', 'set', 'pack', 'kg', 'carton'] as const satisfies readonly ProductUnit[];
+export const SECONDARY_UNITS = ['dozen', 'set', 'pack', 'carton'] as const;
+export const EXPENSE_CATEGORIES = [
+  'rent',
+  'salaries',
+  'utilities',
+  'transport',
+  'maintenance',
+  'supplies',
+  'marketing',
+  'other',
+] as const satisfies readonly ExpenseCategory[];
 export const RATE_CURRENCIES = ['TL', 'SYP'] as const satisfies readonly FxRate['currency'][];
 
 /* ------------------------------------------------------------------ */
@@ -166,6 +178,15 @@ export const productCreate = z
     binLabel: optionalText(64),
     reorderPoint: nonNegativeInt.optional(),
     unit: z.enum(PRODUCT_UNITS).optional(),
+    unitFactors: z
+      .object({
+        dozen: positiveInt.optional(),
+        set: positiveInt.optional(),
+        pack: positiveInt.optional(),
+        carton: positiveInt.optional(),
+      })
+      .strict()
+      .optional(),
     active: z.boolean().optional(),
   })
   .superRefine(requireNamePair);
@@ -184,6 +205,7 @@ export type SupplierCreateInput = z.infer<typeof supplierCreate>;
 const purchaseLine = z.object({
   productId: positiveInt,
   qty: positiveInt,
+  unit: z.enum(PRODUCT_UNITS).optional(),
   unitCostUsdCents: nonNegativeInt,
 });
 
@@ -287,12 +309,21 @@ export const saleCreate = z.object({
   clientRequestId,
   lines: z
     .array(
-      z.object({
-        productId: positiveInt,
-        qty: positiveInt,
-        /** Manual USD price per unit; must be > the product cost. */
-        unitPriceUsdCents: positiveInt,
-      }),
+      z
+        .object({
+          productId: positiveInt,
+          qty: positiveInt,
+          /** Selling unit selected at checkout (1.5); defaults to product.unit. */
+          unit: z.enum(PRODUCT_UNITS).optional(),
+          /** Manual price per unit in payment-currency minor units (1.5). */
+          unitPriceMinor: positiveInt.optional(),
+          /** Legacy alias (USD cents) accepted for older clients. */
+          unitPriceUsdCents: positiveInt.optional(),
+        })
+        .refine(
+          (line) => line.unitPriceMinor !== undefined || line.unitPriceUsdCents !== undefined,
+          'unitPriceMinor is required',
+        ),
     )
     .min(1),
   paymentMethod: z.enum(PAYMENT_METHODS),
@@ -331,6 +362,27 @@ export const refundCreate = z.object({
   externalRef: optionalText(100),
 });
 export type RefundCreateInput = z.infer<typeof refundCreate>;
+
+/**
+ * `POST /api/expenses` — one drawer expense in the entered currency (1.5).
+ * Non-USD amounts are converted at that day's pinned rate server-side.
+ */
+export const expenseCreate = z.object({
+  clientRequestId,
+  category: z.enum(EXPENSE_CATEGORIES),
+  amountMinor: positiveInt,
+  currency: z.enum(CURRENCY_CODES),
+  paymentMethod: z.enum(PAYMENT_METHODS),
+  note: optionalText(500),
+});
+export type ExpenseCreateInput = z.infer<typeof expenseCreate>;
+
+/** `DELETE /api/expenses/:id` — soft void with its own idempotency key. */
+export const expenseVoid = z.object({
+  clientRequestId,
+  reason: optionalText(200),
+});
+export type ExpenseVoidInput = z.infer<typeof expenseVoid>;
 
 /** `POST /api/products/:id/adjust` — Task 7 payload; reason is mandatory (C16). */
 export const adjustmentCreate = z.object({

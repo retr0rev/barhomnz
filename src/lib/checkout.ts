@@ -34,6 +34,20 @@ export function parseMoneyInput(text: string, currency: CurrencyCode): number {
   return parseDecimalToMinor(text, MINOR_DIGITS[currency])
 }
 
+/**
+ * Inverse of {@link parseMoneyInput} for prefilling an input: an integer
+ * minor amount as its plain decimal text (`150` TL → `"1.50"`).
+ */
+export function formatMoneyInput(minor: number, currency: CurrencyCode): string {
+  const safe = Number.isFinite(minor) ? Math.max(0, Math.trunc(minor)) : 0
+  const digits = MINOR_DIGITS[currency]
+  if (digits === 0) return String(safe)
+  const scale = 10 ** digits
+  const whole = Math.floor(safe / scale)
+  const fraction = String(safe % scale).padStart(digits, '0')
+  return `${whole}.${fraction}`
+}
+
 /** Input for {@link validateCheckout} — the ticket's payment intent. */
 export interface ValidateCheckoutInput {
   cartEmpty: boolean
@@ -143,6 +157,10 @@ const SALE_ERROR_KEYS: Readonly<Record<string, CheckoutErrorKey>> = {
   // Client-side / envelope codes (api.ts `requestJson`).
   EMPTY_CART: 'errEmptyCart',
   VALIDATION_ERROR: 'errValidation',
+  INVALID_UNIT: 'errValidation',
+  INVALID_QTY: 'errValidation',
+  INVALID_LINE: 'errValidation',
+  RATE_INVALID: 'errValidation',
   INVALID_TENDERED: 'errValidation',
   NETWORK_ERROR: 'errNetwork',
   HTTP_ERROR: 'errGeneric',

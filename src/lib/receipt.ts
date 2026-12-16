@@ -54,6 +54,16 @@ export type ReceiptPrintOptions = ReceiptHtmlOptions;
 const DEFAULT_SHOP_NAME_EN = 'Barhomnz';
 const DEFAULT_SHOP_NAME_AR = 'برهومنز';
 
+const UNIT_LABELS: Record<'en' | 'ar', Record<string, string>> = {
+  en: { piece: 'pc', dozen: 'dozen', set: 'set', pack: 'pack', kg: 'kg', carton: 'carton' },
+  ar: { piece: 'قطعة', dozen: 'دستة', set: 'طقم', pack: 'سيريه', kg: 'كيلوغرام', carton: 'كرت' },
+};
+
+function unitLabel(unit: string | null | undefined, lang: 'en' | 'ar'): string | null {
+  if (!unit) return null;
+  return UNIT_LABELS[lang][unit] ?? null;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -236,8 +246,10 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     if (secondary !== null) {
       lines.push(`<div class="item-secondary" dir="auto">${escapeHtml(secondary)}</div>`);
     }
+    const unitName = unitLabel(item.unit, lang);
+    const quantityText = `${sku} × ${item.qty}${unitName !== null ? ` ${unitName}` : ''}`;
     lines.push(
-      `<div class="item-row"><span class="sku-qty" dir="auto">${escapeHtml(sku)} × ${escapeHtml(String(item.qty))}</span>` +
+      `<div class="item-row"><span class="sku-qty" dir="auto">${escapeHtml(quantityText)}</span>` +
         `<span class="amount" dir="ltr">${escapeHtml(formatMoneyMinor(item.lineTotalMinor ?? 0, currency, lang))}</span></div>`,
     );
     return `<div class="item">${lines.join('\n')}</div>`;

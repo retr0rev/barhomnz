@@ -14,15 +14,21 @@
  * English name is not already present (after an explicit confirm).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import type { KpiDto, ProductUnit } from '../../shared/types'
+import type { KpiDto, ProductUnit, SecondaryUnit } from '../../shared/types'
 import {
   ApiRequestError,
   categoriesApi,
+  fetchSettings,
   inventoryApi,
   productsApi,
   type CategorySummary,
   type ProductSummary,
 } from '../lib/api'
+import {
+  SECONDARY_UNIT_KEYS,
+  productBaseUnit,
+  productUnitOptions,
+} from '../lib/units'
 import {
   centsToUsdInput,
   countOutOfStock,
@@ -79,6 +85,10 @@ interface ProductForm {
   bin: string
   reorderPoint: string
   unit: ProductUnit
+  factorDozen: string
+  factorSet: string
+  factorPack: string
+  factorCarton: string
 }
 
 const EMPTY_PRODUCT_FORM: ProductForm = {
@@ -92,6 +102,30 @@ const EMPTY_PRODUCT_FORM: ProductForm = {
   bin: '',
   reorderPoint: '0',
   unit: 'piece',
+  factorDozen: '12',
+  factorSet: '1',
+  factorPack: '1',
+  factorCarton: '1',
+}
+
+const FACTOR_FIELD_KEYS: Record<SecondaryUnit, keyof ProductForm> = {
+  dozen: 'factorDozen',
+  set: 'factorSet',
+  pack: 'factorPack',
+  carton: 'factorCarton',
+}
+
+function factorsFormValues(factors: Partial<Record<SecondaryUnit, number>>): Pick<
+  ProductForm,
+  'factorDozen' | 'factorSet' | 'factorPack' | 'factorCarton'
+> {
+  const merged = { dozen: 12, set: 1, pack: 1, carton: 1, ...factors }
+  return {
+    factorDozen: String(merged.dozen),
+    factorSet: String(merged.set),
+    factorPack: String(merged.pack),
+    factorCarton: String(merged.carton),
+  }
 }
 
 interface CategoryForm {
@@ -133,6 +167,9 @@ export function Inventory({ onKpisChange }: InventoryProps) {
   const [products, setProducts] = useState<ProductSummary[]>([])
   const [categories, setCategories] = useState<CategorySummary[]>([])
   const [kpis, setKpis] = useState<KpiDto | null>(null)
+  const [globalFactors, setGlobalFactors] = useState<
+    Pick<ProductForm, 'factorDozen' | 'factorSet' | 'factorPack' | 'factorCarton'>
+  >(factorsFormValues({}))
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -175,14 +212,24 @@ export function Inventory({ onKpisChange }: InventoryProps) {
     if (!silent) setLoading(true)
     setLoadError(null)
     try {
-      const [nextProducts, nextCategories, nextKpis] = await Promise.all([
+      const [nextProducts, nextCategories, nextKpis, settings] = await Promise.all([
         productsApi.list(),
         categoriesApi.list({ includeInactive: true }),
         inventoryApi.kpis(),
+        fetchSettings().catch(() => ({}) as Record<string, string>),
       ])
       setProducts(nextProducts)
       setCategories(nextCategories)
       setKpis(nextKpis)
+      const fromSettings: Partial<Record<SecondaryUnit, number>> = {}
+      for (const unit of SECONDARY_UNIT_KEYS) {
+        const raw = settings[`unit_factor_${unit}`]?.trim()
+        const value = raw ? Number(raw) : NaN
+        if (/^\d+$/.test(raw ?? '') && Number.isSafeInteger(value) && value > 0) {
+          fromSettings[unit] = value
+        }
+      }
+      setGlobalFactors(factorsFormValues(fromSettings))
       onKpisChangeRef.current?.(nextKpis)
     } catch {
       setLoadError(t.inventory.errLoad)
@@ -221,7 +268,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
 
   function openCreate() {
     setEditing(null)
-    setForm(EMPTY_PRODUCT_FORM)
+    setForm({ ...EMPTY_PRODUCT_FORM, ...globalFactors })
     setFormError(null)
     setFormOpen(true)
   }
@@ -242,6 +289,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       bin: product.binLabel ?? '',
       reorderPoint: String(product.reorderPoint),
       unit: product.unit,
+      ...factorsFormValues(product.unitFactors ?? {}),
     })
     setFormError(null)
     setFormOpen(true)
@@ -300,6 +348,20 @@ export function Inventory({ onKpisChange }: InventoryProps) {
     }
 
     const categoryId = form.categoryId === '' ? null : Number(form.categoryId)
+    const baseUnit = editing ? productBaseUnit(editing) : form.unit === 'kg' ? 'kg' : 'piece'
+    let unitFactors: Record<SecondaryUnit, number> | undefined
+    if (baseUnit === 'piece') {
+      const factors = {} as Record<SecondaryUnit, number>
+      for (const unit of SECONDARY_UNIT_KEYS) {
+        const parsed = parseNonNegativeInt(String(form[FACTOR_FIELD_KEYS[unit]]))
+        if (parsed === null || parsed < 1 || parsed > 1_000_000) {
+          setFormError(t.inventory.errUnitFactor)
+          return
+        }
+        factors[unit] = parsed
+      }
+      unitFactors = factors
+    }
     const shared = {
       sku: sku || undefined,
       nameEn,
@@ -309,7 +371,8 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       weightGrams,
       binLabel: form.bin.trim() || null,
       reorderPoint,
-      unit: form.unit,
+      unit: baseUnit === 'kg' ? ('kg' as ProductUnit) : form.unit,
+      ...(unitFactors ? { unitFactors } : {}),
     }
 
     setSaving(true)
@@ -672,13 +735,18 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                       <td className="px-4 py-2.5 tabular-nums text-slate-600">{product.sku}</td>
                       <td className="px-4 py-2.5 font-medium text-ink">
                         {displayName(product, lang, product.sku)}
+                        {product.unit !== productBaseUnit(product) ? (
+                          <p className="text-[11px] font-normal text-slate-400">
+                            {t.inventory.defaultUnit}: {t.units[product.unit]}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-4 py-2.5 text-slate-600">
                         {category ? displayName(category, lang, String(category.id)) : '—'}
                       </td>
                       <td className="px-4 py-2.5 text-slate-600">{product.binLabel ?? '—'}</td>
                       <td className="px-4 py-2.5 tabular-nums text-slate-600">
-                        {product.onHand} {t.units[product.unit]}
+                        {product.onHand} {t.units[productBaseUnit(product)]}
                       </td>
                       <td className="px-4 py-2.5 tabular-nums text-slate-600">
                         {product.unit === 'kg' && product.weightGrams != null
@@ -687,6 +755,10 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                       </td>
                       <td className="px-4 py-2.5 tabular-nums text-slate-600">
                         {formatUsdCents(product.costUsdCents ?? 0, lang)}
+                        <span className="text-[11px] text-slate-400">
+                          {' '}
+                          / {t.units[productBaseUnit(product)]}
+                        </span>
                       </td>
                       <td className="px-4 py-2.5">
                         <Badge tone={STOCK_BADGE_TONES[status]}>
@@ -1022,18 +1094,31 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                 <select
                   id="product-unit"
                   value={form.unit}
+                  disabled={editing !== null && productBaseUnit(editing) === 'kg'}
                   onChange={(event) => {
                     const unit = event.target.value as ProductUnit
                     setForm({ ...form, unit, weight: unit === 'kg' ? form.weight : '' })
                   }}
                   className={INPUT_CLASS}
                 >
-                  {PRODUCT_UNITS.map((unit) => (
-                    <option key={unit} value={unit}>
-                      {t.units[unit]}
+                  {(editing
+                    ? productUnitOptions(editing)
+                    : PRODUCT_UNITS.map((unit) => ({ unit, factor: 1 }))
+                  ).map((option) => (
+                    <option key={option.unit} value={option.unit}>
+                      {t.units[option.unit]}
                     </option>
                   ))}
                 </select>
+                {editing ? (
+                  <p className="text-[11px] text-slate-400">
+                    {t.inventory.defaultUnit}: {t.units[form.unit]}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-400">
+                    {t.inventory.baseUnit}: {t.units[form.unit === 'kg' ? 'kg' : 'piece']}
+                  </p>
+                )}
               </div>
               {form.unit === 'kg' ? (
                 <div className="space-y-1.5">
@@ -1048,6 +1133,44 @@ export function Inventory({ onKpisChange }: InventoryProps) {
                     placeholder={t.inventory.weightPlaceholder}
                     className={INPUT_CLASS}
                   />
+                </div>
+              ) : null}
+              {form.unit !== 'kg' || (editing !== null && productBaseUnit(editing) === 'piece') ? (
+                <div className="space-y-2 rounded-lg border border-border bg-canvas/50 p-3 sm:col-span-2">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-700">
+                      {t.inventory.unitFactorsTitle}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {t.inventory.unitFactorsHint}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {SECONDARY_UNIT_KEYS.map((unit) => (
+                      <label key={unit} className="space-y-1">
+                        <span className="block text-[11px] font-medium text-slate-600">
+                          1 {t.units[unit]} =
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            inputMode="numeric"
+                            aria-label={`1 ${t.units[unit]} =`}
+                            value={String(form[FACTOR_FIELD_KEYS[unit]])}
+                            onChange={(event) =>
+                              setForm({
+                                ...form,
+                                [FACTOR_FIELD_KEYS[unit]]: event.target.value,
+                              })
+                            }
+                            className={`${INPUT_CLASS} min-w-0 flex-1`}
+                          />
+                          <span className="text-[11px] text-slate-500">
+                            {t.units.piece}
+                          </span>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
                 </div>
               ) : null}
             </div>

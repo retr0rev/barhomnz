@@ -33,6 +33,17 @@ export type ReturnReason = (typeof RETURN_REASONS)[number];
 /** Supplier payment status of a purchase invoice, derived from payments. */
 export type PurchasePaymentStatus = 'unpaid' | 'partial' | 'paid';
 
+/** Operating-expense buckets recorded from the drawer (1.5). */
+export type ExpenseCategory =
+  | 'rent'
+  | 'salaries'
+  | 'utilities'
+  | 'transport'
+  | 'maintenance'
+  | 'supplies'
+  | 'marketing'
+  | 'other';
+
 /** Sale lifecycle. A refund flips `completed` → `refunded` (amounts stay). */
 export type SaleStatus = 'completed' | 'refunded';
 
@@ -41,6 +52,12 @@ export type ShiftStatus = 'open' | 'closed';
 
 /** Product stock unit (C13). */
 export type ProductUnit = 'piece' | 'dozen' | 'set' | 'pack' | 'kg' | 'carton';
+
+/** Base unit inventory is tracked in: piece for count goods, kg for weight. */
+export type BaseUnit = 'piece' | 'kg';
+
+/** Secondary units whose factor is stored relative to the base unit. */
+export type SecondaryUnit = 'dozen' | 'set' | 'pack' | 'carton';
 
 /** Stock-ledger movement kinds (spec §6 `inventory_movements.type`). */
 export type MovementType = 'sale' | 'refund' | 'purchase' | 'adjustment';
@@ -70,11 +87,14 @@ export interface FxRate {
 export interface SaleRequestLine {
   productId: number;
   qty: number;
+  /** Selling unit selected at checkout (1.5); defaults to the product unit. */
+  unit?: ProductUnit;
   /**
-   * Manually entered sale price for one unit, in USD cents (1.3).
-   * The server rejects a line priced at or below the product cost.
+   * Manually entered sale price for one selected unit, in minor units of
+   * the payment currency (USD cents for USD). The server rejects a line
+   * priced at or below the converted unit cost.
    */
-  unitPriceUsdCents: number;
+  unitPriceMinor: number;
 }
 
 /**
@@ -115,7 +135,19 @@ export interface SaleLineDto {
   sku: string;
   nameEn: string | null;
   nameAr: string | null;
+  /** Unit selected when selling (1.5); `qty` is in this unit. */
+  unit: ProductUnit;
+  /** How many base units one `unit` equals at sale time. */
+  unitFactor: number;
+  /** Stock/return quantity in base units (`qty × unitFactor`). */
+  baseQty: number;
+  /** Entered quantity in `unit`. */
   qty: number;
+  /** Manual price per selected unit in payment-currency minor units. */
+  unitPriceMinor: number;
+  /** Gross line total in payment-currency minor units (`qty × unitPriceMinor`). */
+  lineTotalMinor: number;
+  /** USD reference price per selected unit (derived at the sale rate). */
   unitPriceUsdCents: number;
   unitCostUsdCents: number;
   grossLineTotalUsdCents: number;
@@ -188,6 +220,8 @@ export interface ReceiptItemDto {
   nameAr: string | null;
   sku: string;
   qty: number;
+  /** Optional selling unit label code (e.g. dozen); omitted on legacy receipts. */
+  unit?: ProductUnit | null;
   /**
    * Net line total in payment-currency minor units (after the allocated
    * share of the ticket discount); sums to `ReceiptDto.totalDueMinor`.
@@ -364,6 +398,32 @@ export interface RefundDto {
   clientRequestId: string;
   receiptSnapshot: RefundReceiptSnapshot | null;
   items: RefundItemDto[];
+}
+
+/**
+ * One operating expense paid from a shift drawer (1.5). `amountMinor` is in
+ * the entered currency (it moves that currency's cash/ShamCash bucket);
+ * `amountUsdCents` is derived at the pinned rate for profit reporting.
+ * Expenses never change stock or product cost. Voided rows stay in history.
+ */
+export interface ExpenseDto {
+  id: number;
+  shiftId: number;
+  businessDate: string;
+  category: ExpenseCategory;
+  note: string | null;
+  amountMinor: number;
+  currency: CurrencyCode;
+  rateId: number | null;
+  rateUnitsPerUsd: string | null;
+  amountUsdCents: number;
+  paymentMethod: PaymentMethod;
+  actor: string | null;
+  clientRequestId: string;
+  voidedAt: string | null;
+  voidedBy: string | null;
+  voidReason: string | null;
+  createdAt: string;
 }
 
 /** Error envelope returned by every API failure (Task 3 helpers). */

@@ -133,8 +133,13 @@ interface SaleItemRow {
   sku: string;
   name_en: string | null;
   name_ar: string | null;
+  unit: string;
   qty: number;
+  base_qty: number;
   unit_price_usd_cents: number;
+  unit_price_minor: number | null;
+  line_total_minor: number | null;
+  net_line_total_minor: number | null;
   unit_cost_usd_cents: number;
   gross_line_total_usd_cents: number;
   allocated_discount_usd_cents: number;
@@ -292,8 +297,9 @@ const SALE_SELECT = `
     FROM sales`;
 
 const SALE_ITEM_SELECT = `
-  SELECT id, product_id, sku, name_en, name_ar, qty, unit_price_usd_cents,
-         unit_cost_usd_cents, gross_line_total_usd_cents,
+  SELECT id, product_id, sku, name_en, name_ar, unit, qty, base_qty,
+         unit_price_usd_cents, unit_price_minor, line_total_minor,
+         net_line_total_minor, unit_cost_usd_cents, gross_line_total_usd_cents,
          allocated_discount_usd_cents, net_line_total_usd_cents
     FROM sale_items`;
 
@@ -700,11 +706,12 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     sku: item.sku,
     nameEn: item.name_en,
     nameAr: item.name_ar,
-    qty: item.qty,
+    qty: item.base_qty,
     unitPriceUsdCents: item.unit_price_usd_cents,
     unitCostUsdCents: item.unit_cost_usd_cents,
     netLineTotalUsdCents: item.net_line_total_usd_cents,
-    netLineTotalMinor: itemAllocations[index]?.netLineTotalMinor ?? 0,
+    netLineTotalMinor:
+      item.net_line_total_minor ?? itemAllocations[index]?.netLineTotalMinor ?? 0,
   }));
   const prior = await loadPriorReturns(
     db,
@@ -787,6 +794,10 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
       nameAr: normalizeText(line.nameAr),
       sku: line.sku,
       qty: line.qty,
+      unit:
+        saleItems.find((item) => item.id === line.saleItemId)?.unit === 'kg'
+          ? ('kg' as const)
+          : ('piece' as const),
       lineTotalMinor: line.refundPaymentMinor,
     })),
     subtotalUsdCents: computed.refundUsdCents,

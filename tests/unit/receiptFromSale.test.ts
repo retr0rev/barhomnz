@@ -8,14 +8,23 @@ import {
 import type { ReceiptDto, SaleDto, SaleLineDto } from '../../shared/types';
 
 function line(overrides: Partial<SaleLineDto> = {}): SaleLineDto {
+  const qty = overrides.qty ?? 2
+  const unitFactor = overrides.unitFactor ?? 1
+  const unitPriceUsdCents = overrides.unitPriceUsdCents ?? 1500
+  const unitPriceMinor = overrides.unitPriceMinor ?? unitPriceUsdCents
   return {
     id: 1,
     productId: 1,
     sku: 'AB-12',
     nameEn: 'Cotton Towel',
     nameAr: 'منشفة قطنية',
-    qty: 2,
-    unitPriceUsdCents: 1500,
+    unit: 'piece',
+    unitFactor,
+    baseQty: qty * unitFactor,
+    qty,
+    unitPriceMinor,
+    lineTotalMinor: unitPriceMinor * qty,
+    unitPriceUsdCents,
     unitCostUsdCents: 900,
     grossLineTotalUsdCents: 3000,
     allocatedDiscountUsdCents: 0,
@@ -130,6 +139,7 @@ describe('saleToReceiptDto', () => {
         nameAr: 'منشفة قطنية',
         sku: 'AB-12',
         qty: 2,
+        unit: 'piece',
         lineTotalMinor: 3000,
       },
     ]);

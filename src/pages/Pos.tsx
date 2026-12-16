@@ -31,7 +31,14 @@
  * `RATE_NOT_SET` rejection.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CurrencyCode, FxRate, PaymentMethod, SaleDto, SaleRequest } from '../../shared/types'
+import type {
+  CurrencyCode,
+  FxRate,
+  PaymentMethod,
+  ProductUnit,
+  SaleDto,
+  SaleRequest,
+} from '../../shared/types'
 import {
   ApiRequestError,
   categoriesApi,
@@ -53,19 +60,31 @@ import {
   decrement,
   emptyCart,
   increment,
+  maxQtyInUnit,
   priceIssue,
-  previewTotals,
   removeLine,
   setLinePrice,
+  setLineUnit,
+  subtotalMinor,
   subtotalUsdCents,
+  unitPriceFloorMinor,
   type CartState,
-  type PreviewTotals,
 } from '../lib/cart'
-import { isAmbiguousSaleError, parseMoneyInput, saleErrorKey, validateCheckout } from '../lib/checkout'
+import {
+  formatMoneyInput,
+  isAmbiguousSaleError,
+  parseMoneyInput,
+  saleErrorKey,
+  validateCheckout,
+} from '../lib/checkout'
+import {
+  productBaseUnit,
+  productUnitFactor,
+  productUnitOptions,
+} from '../lib/units'
 import { DecimalParseError, type DecimalParseReason } from '../components/ShiftBar'
 import { useShiftOpen, setShiftOpen as publishShiftOpen } from '../lib/shiftStatus'
 import { formatBusinessDate, formatItemCount, formatMoneyMinor, formatProductCount, formatUsdCents, formatWeightGrams } from '../lib/format'
-import { centsToUsdInput, usdInputToCents } from '../lib/inventory'
 import { generateReceiptPdf } from '../lib/pdf'
 import { printReceipt } from '../lib/receipt'
 import { saleToReceiptDto } from '../lib/receiptFromSale'
@@ -89,8 +108,14 @@ interface PosProps {
 
 type StockState = 'inStock' | 'lowStock' | 'outOfStock'
 
-const CART_STORAGE_KEY = 'barhomnz-cart-v1'
+const CART_STORAGE_KEY = 'barhomnz-cart-v2'
+const CURRENCY_STORAGE_KEY = 'barhomnz-pos-currency-v1'
 const CURRENCIES: readonly CurrencyCode[] = ['USD', 'TL', 'SYP']
+const UNIT_VALUES: readonly ProductUnit[] = ['piece', 'dozen', 'set', 'pack', 'kg', 'carton']
+
+function isProductUnit(value: unknown): value is ProductUnit {
+  return typeof value === 'string' && (UNIT_VALUES as readonly string[]).includes(value)
+}
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm tabular-nums text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50'
@@ -121,29 +146,37 @@ function stockState(product: ProductSummary): StockState {
   return 'inStock'
 }
 
-/** Drop lines for missing products and clamp quantities to `onHand`. */
+/** Drop lines for missing/blocked products and clamp quantities to `onHand`. */
 function pruneCart(cart: CartState, products: ProductSummary[]): CartState {
   const byId = new Map(products.map((product) => [product.id, product]))
   const lines = cart.lines.flatMap((line) => {
     const product = byId.get(line.productId)
     if (!product) return []
-    const qty = Number.isFinite(line.qty) ? Math.min(Math.trunc(line.qty), product.onHand) : 0
+    const factor = productUnitFactor(product, line.unit)
+    if (factor === null) return []
+    const maxQty = Math.floor(Math.max(product.onHand, 0) / factor)
+    const qty = Number.isFinite(line.qty)
+      ? Math.min(Math.max(Math.trunc(line.qty), 0), maxQty)
+      : 0
     if (qty < 1) return []
     const price =
-      typeof line.unitPriceUsdCents === 'number' &&
-      Number.isSafeInteger(line.unitPriceUsdCents) &&
-      line.unitPriceUsdCents > 0
-        ? line.unitPriceUsdCents
+      typeof line.unitPriceMinor === 'number' &&
+      Number.isSafeInteger(line.unitPriceMinor) &&
+      line.unitPriceMinor > 0
+        ? line.unitPriceMinor
         : null
-    return [{ productId: line.productId, qty, unitPriceUsdCents: price }]
+    return [{ productId: line.productId, qty, unit: line.unit, unitPriceMinor: price }]
   })
   const unchanged =
     lines.length === cart.lines.length &&
-    lines.every(
-      (line, index) =>
-        line.qty === cart.lines[index].qty &&
-        line.unitPriceUsdCents === cart.lines[index].unitPriceUsdCents,
-    )
+    lines.every((line, index) => {
+      const current = cart.lines[index]
+      return (
+        line.qty === current.qty &&
+        line.unit === current.unit &&
+        line.unitPriceMinor === current.unitPriceMinor
+      )
+    })
   return unchanged ? cart : { lines }
 }
 
@@ -161,21 +194,28 @@ function loadStoredCart(): CartState {
       const row = entry as {
         productId?: unknown
         qty?: unknown
-        unitPriceUsdCents?: unknown
+        unit?: unknown
+        unitPriceMinor?: unknown
       } | null
       if (!row || typeof row !== 'object') continue
-      const { productId, qty, unitPriceUsdCents } = row
+      const { productId, qty, unit, unitPriceMinor } = row
       if (!Number.isSafeInteger(productId) || (productId as number) <= 0) continue
       if (!Number.isSafeInteger(qty) || (qty as number) <= 0) continue
+      if (!isProductUnit(unit)) continue
       if (seen.has(productId as number)) continue
       seen.add(productId as number)
       const price =
-        typeof unitPriceUsdCents === 'number' &&
-        Number.isSafeInteger(unitPriceUsdCents) &&
-        unitPriceUsdCents > 0
-          ? unitPriceUsdCents
+        typeof unitPriceMinor === 'number' &&
+        Number.isSafeInteger(unitPriceMinor) &&
+        unitPriceMinor > 0
+          ? unitPriceMinor
           : null
-      lines.push({ productId: productId as number, qty: qty as number, unitPriceUsdCents: price })
+      lines.push({
+        productId: productId as number,
+        qty: qty as number,
+        unit,
+        unitPriceMinor: price,
+      })
     }
     return { lines }
   } catch {
@@ -183,12 +223,26 @@ function loadStoredCart(): CartState {
   }
 }
 
-/** Raw text of the manual USD price inputs, keyed by product id. */
-function priceTextsFromCart(cart: CartState): Record<number, string> {
+/** Remember the currency the saved ticket's prices are entered in. */
+function loadStoredCurrency(): CurrencyCode {
+  if (typeof window === 'undefined') return 'USD'
+  try {
+    const raw = window.localStorage.getItem(CURRENCY_STORAGE_KEY)
+    return raw === 'TL' || raw === 'SYP' || raw === 'USD' ? raw : 'USD'
+  } catch {
+    return 'USD'
+  }
+}
+
+/** Raw text of the manual price inputs, keyed by product id. */
+function priceTextsFromCart(
+  cart: CartState,
+  currency: CurrencyCode,
+): Record<number, string> {
   const texts: Record<number, string> = {}
   for (const line of cart.lines) {
-    if (line.unitPriceUsdCents !== null && line.unitPriceUsdCents > 0) {
-      texts[line.productId] = centsToUsdInput(line.unitPriceUsdCents)
+    if (line.unitPriceMinor !== null && line.unitPriceMinor > 0) {
+      texts[line.productId] = formatMoneyInput(line.unitPriceMinor, currency)
     }
   }
   return texts
@@ -296,9 +350,9 @@ export function Pos({ query }: PosProps) {
 
   // Payment intent.
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
-  const [currency, setCurrency] = useState<CurrencyCode>('USD')
+  const [currency, setCurrency] = useState<CurrencyCode>(loadStoredCurrency)
   const [priceTexts, setPriceTexts] = useState<Record<number, string>>(() =>
-    priceTextsFromCart(loadStoredCart()),
+    priceTextsFromCart(loadStoredCart(), loadStoredCurrency()),
   )
   const [tenderedText, setTenderedText] = useState('')
   const [shamcashNo, setShamcashNo] = useState('')
@@ -417,11 +471,19 @@ export function Pos({ query }: PosProps) {
     }
   }, [cart])
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CURRENCY_STORAGE_KEY, currency)
+    } catch {
+      // Storage unavailable; currency still works for this session.
+    }
+  }, [currency])
+
   // A cart change after a failed attempt is a new intent: drop the pending
   // idempotency key so the next submit generates a fresh one. Retries with
   // an unchanged cart keep the same key (server replays / no-ops safely).
   const cartSignature = cart.lines
-    .map((line) => `${line.productId}:${line.qty}:${line.unitPriceUsdCents ?? ''}`)
+    .map((line) => `${line.productId}:${line.qty}:${line.unit}:${line.unitPriceMinor ?? ''}`)
     .join(',')
   useEffect(() => {
     if (failedAttemptRef.current) {
@@ -441,45 +503,47 @@ export function Pos({ query }: PosProps) {
 
   const ticketLines = cart.lines.flatMap((line) => {
     const product = productsById.get(line.productId)
-    return product ? [{ product, qty: line.qty, unitPriceUsdCents: line.unitPriceUsdCents }] : []
+    return product
+      ? [
+          {
+            product,
+            qty: line.qty,
+            unit: line.unit,
+            unitPriceMinor: line.unitPriceMinor,
+          },
+        ]
+      : []
   })
 
-  const subtotalCents = subtotalUsdCents(cart)
-  const ticketCount = ticketLines.reduce((sum, line) => sum + line.qty, 0)
+  const ticketCount = ticketLines.length
 
-  // Per-line price issues against the product cost (رأس المال). The first
-  // one blocks Pay; the ticket shows the message under the offending line.
+  const selectedRate: FxRate | null =
+    currency === 'USD' ? null : (ratesResponse?.rates[currency] ?? null)
+  const ratePresent = currency === 'USD' || selectedRate !== null
+  const showNoRateWarning = currency !== 'USD' && ratesResponse !== null && selectedRate === null
+  const effectiveRate = currency === 'USD' ? null : selectedRate
+
+  // Per-line price issues against the converted cost of one selected unit.
+  // The first one blocks Pay; the ticket shows the message under the line.
   const priceIssues = new Map<number, 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST'>()
   let firstPriceError: 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST' | null = null
   for (const line of cart.lines) {
     const product = productsById.get(line.productId)
     if (!product) continue
-    const issue = priceIssue(line.unitPriceUsdCents, product.costUsdCents ?? 0)
+    const floorMinor = unitPriceFloorMinor(product, line.unit, currency, effectiveRate)
+    const issue = priceIssue(line.unitPriceMinor, floorMinor)
     if (issue !== null) {
       priceIssues.set(line.productId, issue)
       if (firstPriceError === null) firstPriceError = issue
     }
   }
 
-  const selectedRate: FxRate | null =
-    currency === 'USD' ? null : (ratesResponse?.rates[currency] ?? null)
-  const ratePresent = currency === 'USD' || selectedRate !== null
-  const showNoRateWarning = currency !== 'USD' && ratesResponse !== null && selectedRate === null
-
+  const subtotal = subtotalMinor(cart)
+  const subtotalUsd = subtotalUsdCents(cart, currency, effectiveRate)
   const tenderedParsed = tryParseMoney(tenderedText, currency, true)
 
-  let preview: PreviewTotals | null = null
-  if (!cart.lines.length || !ratePresent) {
-    preview = null
-  } else {
-    preview = previewTotals({
-      subtotalUsdCents: subtotalCents,
-      rate: selectedRate,
-      currency,
-    })
-  }
-  const convertedSubtotalMinor = preview?.convertedSubtotalMinor ?? null
-  const totalDueMinor = preview?.totalDueMinor ?? null
+  const totalDueMinor =
+    cart.lines.length > 0 && ratePresent ? subtotal : null
   const changeMinor =
     paymentMethod === 'cash' && tenderedParsed.minor !== null && totalDueMinor !== null
       ? tenderedParsed.minor - totalDueMinor
@@ -508,25 +572,48 @@ export function Pos({ query }: PosProps) {
   function handleCurrencyChange(next: CurrencyCode) {
     if (locked || next === currency) return
     setCurrency(next)
+    // Line prices are entered in the payment currency; reinterpreting old
+    // digits in a new currency would silently misprice the ticket.
+    setPriceTexts({})
+    setCart((previous) => {
+      let changed = false
+      const lines = previous.lines.map((line) => {
+        if (line.unitPriceMinor === null) return line
+        changed = true
+        return { ...line, unitPriceMinor: null }
+      })
+      return changed ? { lines } : previous
+    })
     // Tendered is entered in the payment currency (C4); carrying the same
-    // digits into another currency would silently reinterpret them, so
-    // reset it on a currency switch.
+    // digits into another currency would silently reinterpret them.
     setTenderedText('')
     setServerError(null)
   }
 
-  /** Type a manual USD unit price on one ticket line. */
+  /** Type a manual unit price (in the payment currency) on a ticket line. */
   function handleLinePriceChange(productId: number, text: string) {
     setPriceTexts((previous) => ({ ...previous, [productId]: text }))
-    let cents: number | null = null
+    let minor: number | null = null
     if (text.trim() !== '') {
       try {
-        cents = usdInputToCents(text)
+        const parsed = parseMoneyInput(text, currency)
+        minor = parsed > 0 ? parsed : null
       } catch {
-        cents = null
+        minor = null
       }
     }
-    setCart((previous) => setLinePrice(previous, productId, cents))
+    setCart((previous) => setLinePrice(previous, productId, minor))
+  }
+
+  /** Change a line's selling unit; its old-unit price is cleared. */
+  function handleLineUnitChange(product: ProductSummary, unit: ProductUnit) {
+    setCart((previous) => setLineUnit(previous, product, unit))
+    setPriceTexts((previous) => {
+      if (!(product.id in previous)) return previous
+      const next = { ...previous }
+      delete next[product.id]
+      return next
+    })
   }
 
   /** Add a product from the grid; a brand-new line starts with a blank price. */
@@ -665,6 +752,7 @@ export function Pos({ query }: PosProps) {
         clientRequestId: clientRequestIdRef.current,
         paymentMethod,
         paymentCurrency: currency,
+        rate: effectiveRate,
         tenderedMinor: tenderedMinor ?? undefined,
         shamcashReceiptNo: paymentMethod === 'shamcash' ? shamcashNo : undefined,
         acknowledgeDuplicateShamcash: options?.acknowledgeDuplicateShamcash,
@@ -834,7 +922,12 @@ export function Pos({ query }: PosProps) {
               const state = stockState(product)
               const name = displayName(product, lang, product.sku)
               const qty = cartQty(cart, product.id)
-              const addDisabled = locked || state === 'outOfStock' || qty >= product.onHand
+              const cartLine = cart.lines.find((line) => line.productId === product.id)
+              const baseUnit = productBaseUnit(product)
+              const addDisabled =
+                locked ||
+                state === 'outOfStock' ||
+                (cartLine !== undefined && qty >= maxQtyInUnit(product, cartLine.unit))
               const dotClass =
                 state === 'outOfStock'
                   ? 'bg-rose-500'
@@ -859,7 +952,14 @@ export function Pos({ query }: PosProps) {
                       {name}
                     </h2>
                     {qty > 0 ? (
-                      <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-xs font-semibold tabular-nums text-white">
+                      <span
+                        title={
+                          cartLine
+                            ? `${qty} ${t.units[cartLine.unit]}`
+                            : String(qty)
+                        }
+                        className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-xs font-semibold tabular-nums text-white"
+                      >
                         {qty}
                       </span>
                     ) : null}
@@ -876,6 +976,7 @@ export function Pos({ query }: PosProps) {
                         <span className="font-medium tabular-nums text-slate-600">
                           {formatUsdCents(product.costUsdCents ?? 0, lang)}
                         </span>
+                        <span className="text-slate-400"> / {t.units[baseUnit]}</span>
                       </p>
                       {product.unit === 'kg' && product.weightGrams != null ? (
                         <p className="text-[11px] text-slate-500">
@@ -887,7 +988,8 @@ export function Pos({ query }: PosProps) {
                       ) : null}
                       <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
                         <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
-                        {t.stock[state]} · <span className="tabular-nums">{product.onHand}</span>
+                        {t.stock[state]} · <span className="tabular-nums">{product.onHand}</span>{' '}
+                        {t.units[baseUnit]}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
@@ -982,47 +1084,108 @@ export function Pos({ query }: PosProps) {
               {ticketLines.map((line) => {
                 const name = displayName(line.product, lang, line.product.sku)
                 const issue = priceIssues.get(line.product.id) ?? null
-                const unitPrice = line.unitPriceUsdCents
+                const unitPrice = line.unitPriceMinor
+                const baseUnit = productBaseUnit(line.product)
+                const factor = productUnitFactor(line.product, line.unit) ?? 1
+                const floorMinor = unitPriceFloorMinor(
+                  line.product,
+                  line.unit,
+                  currency,
+                  effectiveRate,
+                )
+                const lineTotal =
+                  unitPrice === null ? null : unitPrice * line.qty
+                const maxQty = maxQtyInUnit(line.product, line.unit)
+                const unitOptions = productUnitOptions(line.product).filter(
+                  (option) =>
+                    option.unit === line.unit ||
+                    maxQtyInUnit(line.product, option.unit) >= 1,
+                )
                 return (
-                  <li key={line.product.id} className="space-y-1.5 py-3">
+                  <li key={line.product.id} className="space-y-2 py-3">
                     <div className="flex items-start justify-between gap-2">
                       <p className="min-w-0 truncate text-sm font-medium text-ink">{name}</p>
                       <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">
-                        {unitPrice === null ? '—' : formatUsdCents(unitPrice * line.qty, lang)}
+                        {lineTotal === null
+                          ? '—'
+                          : formatMoneyMinor(lineTotal, currency, lang)}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        dir="ltr"
-                        autoComplete="off"
-                        aria-label={`${t.ticket.unitPrice}: ${name}`}
-                        aria-invalid={issue !== null}
-                        value={priceTexts[line.product.id] ?? ''}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        aria-label={`${t.checkout.unit}: ${name}`}
+                        value={line.unit}
                         disabled={locked}
                         onChange={(event) =>
-                          handleLinePriceChange(line.product.id, event.target.value)
+                          handleLineUnitChange(
+                            line.product,
+                            event.target.value as ProductUnit,
+                          )
                         }
-                        placeholder={centsToUsdInput(0)}
-                        className={`h-8 w-20 rounded-md border bg-card px-2 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:opacity-50 ${
-                          issue !== null
-                            ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-500/30'
-                            : 'border-border focus:border-primary focus:ring-primary/30'
-                        }`}
-                      />
+                        className="h-8 rounded-md border border-border bg-card px-2 text-xs font-medium text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+                      >
+                        {unitOptions.map((option) => (
+                          <option key={option.unit} value={option.unit}>
+                            {t.units[option.unit]}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          dir="ltr"
+                          autoComplete="off"
+                          aria-label={`${t.ticket.unitPrice}: ${name}`}
+                          aria-invalid={issue !== null}
+                          value={priceTexts[line.product.id] ?? ''}
+                          disabled={locked}
+                          onChange={(event) =>
+                            handleLinePriceChange(line.product.id, event.target.value)
+                          }
+                          placeholder={formatMoneyInput(0, currency)}
+                          className={`h-8 w-28 rounded-md border bg-card ps-2 pe-9 text-end text-sm tabular-nums text-ink placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:opacity-50 ${
+                            issue !== null
+                              ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-500/30'
+                              : 'border-border focus:border-primary focus:ring-primary/30'
+                          }`}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-[10px] font-semibold text-slate-400"
+                        >
+                          {currency}
+                        </span>
+                      </div>
                       <span className="text-[11px] text-slate-500">
                         {t.checkout.costRef}{' '}
                         <span className="tabular-nums">
-                          {formatUsdCents(line.product.costUsdCents ?? 0, lang)}
+                          {floorMinor !== null
+                            ? formatMoneyMinor(floorMinor, currency, lang)
+                            : formatUsdCents((line.product.costUsdCents ?? 0) * factor, lang)}
                         </span>
+                        <span className="text-slate-400"> / {t.units[line.unit]}</span>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-400">
+                        {t.pos.onHand}:{' '}
+                        <span className="tabular-nums text-slate-500">
+                          {line.product.onHand} {t.units[baseUnit]}
+                        </span>
+                        {factor > 1 ? (
+                          <span className="text-slate-400">
+                            {' '}
+                            · 1 {t.units[line.unit]} = {factor} {t.units[baseUnit]}
+                          </span>
+                        ) : null}
                       </span>
                       <div className="ms-auto flex shrink-0 items-center gap-0.5">
                         <IconButton
                           aria-label={`${t.ticket.decrement}: ${name}`}
                           onClick={() => setCart((previous) => decrement(previous, line.product.id))}
                           disabled={locked}
-                          className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-slate-50"
+                          className="h-8 w-8 rounded-lg border border-border bg-card hover:bg-slate-50"
                         >
                           <Icon name="minus" className="h-4 w-4" />
                         </IconButton>
@@ -1032,8 +1195,8 @@ export function Pos({ query }: PosProps) {
                         <IconButton
                           aria-label={`${t.ticket.increment}: ${name}`}
                           onClick={() => setCart((previous) => increment(previous, line.product))}
-                          disabled={locked || line.qty >= line.product.onHand}
-                          className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-slate-50"
+                          disabled={locked || line.qty >= maxQty}
+                          className="h-8 w-8 rounded-lg border border-border bg-card hover:bg-slate-50"
                         >
                           <Icon name="plus" className="h-4 w-4" />
                         </IconButton>
@@ -1048,7 +1211,7 @@ export function Pos({ query }: PosProps) {
                             })
                           }}
                           disabled={locked}
-                          className="h-9 w-9 rounded-lg hover:bg-rose-50 hover:text-rose-600"
+                          className="h-8 w-8 rounded-lg hover:bg-rose-50 hover:text-rose-600"
                         >
                           <Icon name="trash" className="h-4 w-4" />
                         </IconButton>
@@ -1107,18 +1270,19 @@ export function Pos({ query }: PosProps) {
 
           <div className="space-y-2 rounded-lg bg-canvas px-3 py-3">
             <div className="flex items-center justify-between gap-2 text-sm">
-              <span className="text-slate-600">{t.checkout.subtotalUsd}</span>
+              <span className="text-slate-600">
+                {t.checkout.subtotal}{' '}
+                <span className="text-xs font-medium text-slate-400">({currency})</span>
+              </span>
               <span className="font-medium tabular-nums text-ink">
-                {formatUsdCents(subtotalCents, lang)}
+                {formatMoneyMinor(subtotal, currency, lang)}
               </span>
             </div>
             {currency !== 'USD' ? (
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="text-slate-600">{t.checkout.convertedSubtotal}</span>
-                <span className="tabular-nums text-slate-600">
-                  {convertedSubtotalMinor !== null
-                    ? formatMoneyMinor(convertedSubtotalMinor, currency, lang)
-                    : '—'}
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-slate-500">{t.checkout.usdEquivalent}</span>
+                <span className="tabular-nums text-slate-500">
+                  {subtotalUsd !== null ? formatUsdCents(subtotalUsd, lang) : '—'}
                 </span>
               </div>
             ) : null}

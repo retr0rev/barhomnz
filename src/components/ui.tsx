@@ -12,6 +12,7 @@ export type IconName =
   | 'pos'
   | 'inventory'
   | 'purchases'
+  | 'expenses'
   | 'suppliers'
   | 'reports'
   | 'settings'
@@ -45,6 +46,14 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
       <path d="M14 9h4l3 3v4h-7" />
       <circle cx="7" cy="18" r="1.6" />
       <circle cx="17.5" cy="18" r="1.6" />
+    </>
+  ),
+  expenses: (
+    <>
+      <path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
+      <path d="M4 10h16" />
+      <path d="M15 15h3" />
+      <path d="M8 7h.01" />
     </>
   ),
   suppliers: (

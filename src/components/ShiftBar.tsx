@@ -461,6 +461,7 @@ export function ShiftBar({ onShiftChange }: ShiftBarProps) {
                 />
               </div>
               <p className="text-xs text-slate-500">{strings.closeShiftNote}</p>
+              <p className="text-xs text-slate-500">{strings.expensesNote}</p>
               {formError ? (
                 <p role="alert" className="text-sm text-rose-600">
                   {formError}

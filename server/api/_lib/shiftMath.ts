@@ -11,7 +11,9 @@
  *
  *   ```
  *   expected_cash     = opening_float + cash_sales_due − cash_refunds_paid
+ *                       − cash_expenses_paid
  *   expected_shamcash = shamcash_sales − shamcash_refunds_sent
+ *                       − shamcash_expenses_paid
  *   variance          = counted − expected        (per currency)
  *   ```
  *
@@ -45,6 +47,8 @@ export interface ShiftMathInput {
   floats: Record<CurrencyCode, number>;
   sales: readonly ShiftMathPaymentRow[];
   refunds: readonly ShiftMathPaymentRow[];
+  /** Non-voided drawer expenses paid during the shift (1.5). */
+  expenses?: readonly ShiftMathPaymentRow[];
 }
 
 /** Expected drawer + ShamCash bucket per currency (never summed together). */
@@ -137,6 +141,9 @@ export function computeExpectedFromRows(input: ShiftMathInput): ExpectedBuckets 
   for (const refund of input.refunds) {
     applyPaymentRow(buckets, refund, -1);
   }
+  for (const expense of input.expenses ?? []) {
+    applyPaymentRow(buckets, expense, -1);
+  }
 
   return buckets;
 }
@@ -178,7 +185,7 @@ export async function computeShiftTotals(
 ): Promise<ExpectedBuckets> {
   assertSafeInteger(shiftId, 'shiftId');
 
-  const [floatResult, saleResult, refundResult] = await Promise.all([
+  const [floatResult, saleResult, refundResult, expenseResult] = await Promise.all([
     db
       .prepare('SELECT currency, opening_float_minor FROM shift_currency_totals WHERE shift_id = ?')
       .bind(shiftId)
@@ -195,6 +202,15 @@ export async function computeShiftTotals(
       )
       .bind(shiftId)
       .all(),
+    db
+      .prepare(
+        `SELECT payment_method, currency AS payment_currency,
+                amount_minor AS total_due_minor
+           FROM expenses
+          WHERE shift_id = ? AND voided_at IS NULL`,
+      )
+      .bind(shiftId)
+      .all(),
   ]);
 
   const floats: Record<CurrencyCode, number> = { USD: 0, TL: 0, SYP: 0 };
@@ -206,6 +222,7 @@ export async function computeShiftTotals(
     floats,
     sales: (saleResult.results as ShiftPaymentDbRow[]).map(toInputRow),
     refunds: (refundResult.results as ShiftPaymentDbRow[]).map(toInputRow),
+    expenses: (expenseResult.results as ShiftPaymentDbRow[]).map(toInputRow),
   });
 }
 

@@ -22,6 +22,7 @@ import * as settings from './api/settings.ts';
 import * as reports from './api/reports.ts';
 import * as suppliers from './api/suppliers.ts';
 import * as openingImport from './api/import/opening.ts';
+import * as expenses from './api/expenses.ts';
 import * as auth from './api/auth.ts';
 import * as backup from './api/backup.ts';
 
@@ -71,6 +72,11 @@ export const ROUTES = [
 
   // Bulk opening stock (paste from a spreadsheet)
   { method: 'POST', pattern: '/api/import/opening', handler: openingImport.onRequestPost },
+
+  // Drawer expenses
+  { method: 'GET', pattern: '/api/expenses', handler: expenses.onRequestGet },
+  { method: 'POST', pattern: '/api/expenses', handler: expenses.onRequestPost },
+  { method: 'DELETE', pattern: '/api/expenses/:id', handler: expenses.onRequestDelete },
 
   // Local database backups (desktop app only)
   { method: 'GET', pattern: '/api/backup', handler: backup.onRequestGet },

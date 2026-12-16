@@ -15,6 +15,7 @@ import { Pos } from './pages/Pos'
 import { Purchases } from './pages/Purchases'
 import SettingsPage from './pages/Settings'
 import ReportsPage from './pages/Reports'
+import ExpensesPage from './pages/Expenses'
 import { Suppliers } from './pages/Suppliers'
 
 function PlaceholderPage({ title }: { title: string }) {
@@ -78,7 +79,7 @@ export default function App() {
   }, [])
 
   // Global '/' shortcut: focus the top-bar product search (Task 16 a11y).
-  // Ctrl+1…6 jump straight to a section (1 = POS … 6 = Settings) — the
+  // Ctrl+1…7 jump straight to a section (1 = POS … 7 = Settings) — the
   // cashier never has to aim at the sidebar. Both are skipped while typing
   // (input/textarea/select/contentEditable), with a modifier held where the
   // shortcut does not ask for one, and while a dialog or drawer is open so
@@ -156,6 +157,8 @@ export default function App() {
               <Inventory onKpisChange={handleKpisChange} />
             ) : view === 'purchases' ? (
               <Purchases />
+            ) : view === 'expenses' ? (
+              <ExpensesPage />
             ) : view === 'suppliers' ? (
               <Suppliers />
             ) : view === 'settings' ? (

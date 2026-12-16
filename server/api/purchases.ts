@@ -37,6 +37,7 @@ import { parseBody, purchaseCreate, purchaseDelete, purchaseUpdate } from '../..
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { baseCostCeil, factorForUnit, loadProductFactors } from './_lib/units';
 import {
   computePurchaseStockDeltas,
   resolvePaymentStatus,
@@ -77,7 +78,10 @@ interface PurchaseItemRow {
   sku: string;
   name_en: string | null;
   name_ar: string | null;
+  unit: string;
+  unit_factor: number;
   qty: number;
+  base_qty: number;
   unit_cost_usd_cents: number;
   line_total_usd_cents: number;
 }
@@ -87,7 +91,10 @@ export interface PurchaseLineDto {
   sku: string;
   nameEn: string | null;
   nameAr: string | null;
+  unit: string;
+  unitFactor: number;
   qty: number;
+  baseQty: number;
   unitCostUsdCents: number;
   lineTotalUsdCents: number;
 }
@@ -124,7 +131,8 @@ const PURCHASE_SELECT = `
 
 const PURCHASE_ITEM_SELECT = `
   SELECT pi.purchase_id, pi.product_id, pr.sku, pr.name_en, pr.name_ar,
-         pi.qty, pi.unit_cost_usd_cents, pi.line_total_usd_cents
+         pi.unit, pi.unit_factor, pi.qty, pi.base_qty,
+         pi.unit_cost_usd_cents, pi.line_total_usd_cents
     FROM purchase_items pi
     JOIN products pr ON pr.id = pi.product_id`;
 
@@ -134,7 +142,10 @@ function toLineDto(row: PurchaseItemRow): PurchaseLineDto {
     sku: row.sku,
     nameEn: row.name_en?.trim() ? row.name_en : null,
     nameAr: row.name_ar?.trim() ? row.name_ar : null,
+    unit: row.unit,
+    unitFactor: row.unit_factor,
     qty: row.qty,
+    baseQty: row.base_qty,
     unitCostUsdCents: row.unit_cost_usd_cents,
     lineTotalUsdCents: row.line_total_usd_cents,
   };
@@ -275,16 +286,107 @@ function purchaseSnapshot(
     lines: purchase.lines.map((line) => ({
       productId: line.productId,
       sku: line.sku,
+      unit: line.unit,
+      unitFactor: line.unitFactor,
       qty: line.qty,
+      baseQty: line.baseQty,
       unitCostUsdCents: line.unitCostUsdCents,
       lineTotalUsdCents: line.lineTotalUsdCents,
     })),
   };
 }
 
+interface ResolvedPurchaseLine {
+  productId: number;
+  unit: ProductUnit;
+  unitFactor: number;
+  qty: number;
+  baseQty: number;
+  unitCostUsdCents: number;
+  lineTotalUsdCents: number;
+}
+
+/** Validate products/units and compute base quantities and totals (1.5). */
+async function resolvePurchaseLines(
+  db: DatabaseHandle,
+  lines: Array<{ productId: number; qty: number; unit?: ProductUnit; unitCostUsdCents: number }>,
+): Promise<
+  | { ok: true; lines: ResolvedPurchaseLine[]; totalCostUsdCents: number }
+  | { ok: false; response: Response }
+> {
+  const productIds = [...new Set(lines.map((line) => line.productId))];
+  const placeholders = productIds.map(() => '?').join(', ');
+  const { results } = await db
+    .prepare(`SELECT id, unit, base_unit FROM products WHERE id IN (${placeholders})`)
+    .bind(...productIds)
+    .all<{ id: number; unit: string; base_unit: string }>();
+  const byId = new Map(results.map((row) => [row.id, row]));
+  const missing = productIds.find((productId) => !byId.has(productId));
+  if (missing !== undefined) {
+    return {
+      ok: false,
+      response: fail('PRODUCT_NOT_FOUND', 422, 'One or more products were not found', {
+        productId: missing,
+      }),
+    };
+  }
+
+  const { byProduct } = await loadProductFactors(db, productIds);
+  const resolved: ResolvedPurchaseLine[] = [];
+  let totalCostUsdCents = 0;
+  for (const line of lines) {
+    const product = byId.get(line.productId) as { id: number; unit: string; base_unit: string };
+    const baseUnit = product.base_unit === 'kg' ? 'kg' : 'piece';
+    const unit = (line.unit ?? product.unit) as ProductUnit;
+    const factor = factorForUnit(baseUnit, unit, byProduct.get(product.id) ?? {});
+    if (factor === null) {
+      return {
+        ok: false,
+        response: fail('INVALID_UNIT', 422, 'Unit is not allowed for this product', {
+          productId: product.id,
+          unit,
+        }),
+      };
+    }
+    const baseQty = line.qty * factor;
+    const lineTotal = line.qty * line.unitCostUsdCents;
+    if (!Number.isSafeInteger(baseQty)) {
+      return {
+        ok: false,
+        response: fail('VALIDATION_ERROR', 422, 'Base quantity is too large', {
+          productId: product.id,
+        }),
+      };
+    }
+    if (!Number.isSafeInteger(lineTotal)) {
+      return {
+        ok: false,
+        response: fail('VALIDATION_ERROR', 422, 'Line total is too large'),
+      };
+    }
+    resolved.push({
+      productId: product.id,
+      unit,
+      unitFactor: factor,
+      qty: line.qty,
+      baseQty,
+      unitCostUsdCents: line.unitCostUsdCents,
+      lineTotalUsdCents: lineTotal,
+    });
+    totalCostUsdCents += lineTotal;
+  }
+  if (!Number.isSafeInteger(totalCostUsdCents)) {
+    return {
+      ok: false,
+      response: fail('VALIDATION_ERROR', 422, 'Purchase total is too large'),
+    };
+  }
+  return { ok: true, lines: resolved, totalCostUsdCents };
+}
+
 /**
- * `PATCH /api/purchases/:id` — full target-state edit (1.4). Stock moves
- * by the per-product difference, ledger rows are appended, product cost
+ * `PATCH /api/purchases/:id` — full target-state edit (1.4/1.5). Stock moves
+ * by the per-product difference in base units, ledger rows are appended, product cost
  * is re-derived from each product's latest remaining purchase, and the
  * before/after snapshots are kept in `purchase_edits`.
  */
@@ -339,33 +441,10 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
     return fail('SUPPLIER_NOT_FOUND', 404, 'Supplier not found', { supplierId: data.supplierId });
   }
 
-  const productIds = [...new Set(data.lines.map((line) => line.productId))];
-  const placeholders = productIds.map(() => '?').join(', ');
-  const { results: productRows } = await db
-    .prepare(`SELECT id FROM products WHERE id IN (${placeholders})`)
-    .bind(...productIds)
-    .all<{ id: number }>();
-  const existingIds = new Set(productRows.map((row) => row.id));
-  const missingProductId = productIds.find((productId) => !existingIds.has(productId));
-  if (missingProductId !== undefined) {
-    return fail('PRODUCT_NOT_FOUND', 422, 'One or more products were not found', {
-      productId: missingProductId,
-    });
-  }
-
-  const lineTotals: number[] = [];
-  let totalCostUsdCents = 0;
-  for (const line of data.lines) {
-    const lineTotal = line.qty * line.unitCostUsdCents;
-    if (!Number.isSafeInteger(lineTotal)) {
-      return fail('VALIDATION_ERROR', 422, 'Line total is too large');
-    }
-    lineTotals.push(lineTotal);
-    totalCostUsdCents += lineTotal;
-  }
-  if (!Number.isSafeInteger(totalCostUsdCents)) {
-    return fail('VALIDATION_ERROR', 422, 'Purchase total is too large');
-  }
+  const resolvedInput = await resolvePurchaseLines(db, data.lines);
+  if (!resolvedInput.ok) return resolvedInput.response;
+  const resolvedLines = resolvedInput.lines;
+  const totalCostUsdCents = resolvedInput.totalCostUsdCents;
 
   if (totalCostUsdCents < existing.paidUsdCents) {
     return fail('PAID_EXCEEDS_TOTAL', 422, 'Paid amount exceeds the new invoice total', {
@@ -374,8 +453,11 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
     });
   }
 
-  const oldLines = existing.lines.map((line) => ({ productId: line.productId, qty: line.qty }));
-  const newLines = data.lines.map((line) => ({ productId: line.productId, qty: line.qty }));
+  const oldLines = existing.lines.map((line) => ({
+    productId: line.productId,
+    qty: line.baseQty,
+  }));
+  const newLines = resolvedLines.map((line) => ({ productId: line.productId, qty: line.baseQty }));
   const deltas = computePurchaseStockDeltas(oldLines, newLines);
 
   const affectedIds = [
@@ -427,15 +509,25 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
     db.prepare('DELETE FROM purchase_items WHERE purchase_id = ?').bind(id),
   ];
 
-  data.lines.forEach((line, index) => {
+  resolvedLines.forEach((line) => {
     statements.push(
       db
         .prepare(
           `INSERT INTO purchase_items
-             (purchase_id, product_id, qty, unit_cost_usd_cents, line_total_usd_cents)
-           VALUES (?, ?, ?, ?, ?)`,
+             (purchase_id, product_id, unit, unit_factor, qty, base_qty,
+              unit_cost_usd_cents, line_total_usd_cents)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(id, line.productId, line.qty, line.unitCostUsdCents, lineTotals[index]),
+        .bind(
+          id,
+          line.productId,
+          line.unit,
+          line.unitFactor,
+          line.qty,
+          line.baseQty,
+          line.unitCostUsdCents,
+          line.lineTotalUsdCents,
+        ),
     );
   });
 
@@ -467,7 +559,7 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
         .prepare(
           `UPDATE products
               SET cost_usd_cents = COALESCE((
-                    SELECT pi.unit_cost_usd_cents
+                    SELECT CAST((pi.line_total_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER)
                       FROM purchase_items pi
                       JOIN purchases p ON p.id = pi.purchase_id
                      WHERE pi.product_id = products.id
@@ -580,7 +672,10 @@ export async function onRequestDelete(context: PurchasesContext): Promise<Respon
     });
   }
 
-  const oldLines = existing.lines.map((line) => ({ productId: line.productId, qty: line.qty }));
+  const oldLines = existing.lines.map((line) => ({
+    productId: line.productId,
+    qty: line.baseQty,
+  }));
   const deltas = computePurchaseStockDeltas(oldLines, []);
   const productIds = deltas.map((change) => change.productId);
   const placeholders = productIds.map(() => '?').join(', ');
@@ -647,7 +742,7 @@ export async function onRequestDelete(context: PurchasesContext): Promise<Respon
         .prepare(
           `UPDATE products
               SET cost_usd_cents = COALESCE((
-                    SELECT pi.unit_cost_usd_cents
+                    SELECT CAST((pi.line_total_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER)
                       FROM purchase_items pi
                       JOIN purchases p ON p.id = pi.purchase_id
                      WHERE pi.product_id = products.id
@@ -757,34 +852,10 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
     });
   }
 
-  const productIds = [...new Set(data.lines.map((line) => line.productId))];
-  const placeholders = productIds.map(() => '?').join(', ');
-  const { results: productRows } = await db
-    .prepare(`SELECT id FROM products WHERE id IN (${placeholders})`)
-    .bind(...productIds)
-    .all<{ id: number }>();
-  const existingIds = new Set(productRows.map((row) => row.id));
-  const missingProductId = productIds.find((id) => !existingIds.has(id));
-  if (missingProductId !== undefined) {
-    return fail('PRODUCT_NOT_FOUND', 422, 'One or more products were not found', {
-      productId: missingProductId,
-    });
-  }
-
-  // Server-authoritative integer totals (never trust a client total).
-  const lineTotals: number[] = [];
-  let totalCostUsdCents = 0;
-  for (const line of data.lines) {
-    const lineTotal = line.qty * line.unitCostUsdCents;
-    if (!Number.isSafeInteger(lineTotal)) {
-      return fail('VALIDATION_ERROR', 422, 'Line total is too large');
-    }
-    lineTotals.push(lineTotal);
-    totalCostUsdCents += lineTotal;
-  }
-  if (!Number.isSafeInteger(totalCostUsdCents)) {
-    return fail('VALIDATION_ERROR', 422, 'Purchase total is too large');
-  }
+  const resolvedInput = await resolvePurchaseLines(db, data.lines);
+  if (!resolvedInput.ok) return resolvedInput.response;
+  const resolvedLines = resolvedInput.lines;
+  const totalCostUsdCents = resolvedInput.totalCostUsdCents;
 
   const now = new Date();
   const receivedAt = resolveReceivedAt(await storeTimezone(db), now, data.receivedDate);
@@ -813,20 +884,32 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
       ),
   ];
 
-  data.lines.forEach((line, index) => {
+  resolvedLines.forEach((line) => {
     statements.push(
       db
         .prepare(
           `INSERT INTO purchase_items
-             (purchase_id, product_id, qty, unit_cost_usd_cents, line_total_usd_cents)
-           VALUES ((SELECT id FROM purchases WHERE client_request_id = ?), ?, ?, ?, ?)`,
+             (purchase_id, product_id, unit, unit_factor, qty, base_qty,
+              unit_cost_usd_cents, line_total_usd_cents)
+           VALUES ((SELECT id FROM purchases WHERE client_request_id = ?),
+                   ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(requestId, line.productId, line.qty, line.unitCostUsdCents, lineTotals[index]),
+        .bind(
+          requestId,
+          line.productId,
+          line.unit,
+          line.unitFactor,
+          line.qty,
+          line.baseQty,
+          line.unitCostUsdCents,
+          line.lineTotalUsdCents,
+        ),
     );
   });
 
-  // Latest received cost wins (spec §8.3); quantities add to the cache.
-  for (const line of data.lines) {
+  // Latest received cost per base unit wins (spec §8.3); quantities add to
+  // the cache in base units.
+  for (const line of resolvedLines) {
     statements.push(
       db
         .prepare(
@@ -835,11 +918,15 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ?`,
         )
-        .bind(line.qty, line.unitCostUsdCents, line.productId),
+        .bind(
+          line.baseQty,
+          baseCostCeil(line.lineTotalUsdCents, line.baseQty),
+          line.productId,
+        ),
     );
   }
 
-  for (const line of data.lines) {
+  for (const line of resolvedLines) {
     statements.push(
       db
         .prepare(
@@ -848,7 +935,7 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
            VALUES (?, ?, 'purchase', 'purchase',
                    (SELECT id FROM purchases WHERE client_request_id = ?), ?)`,
         )
-        .bind(line.productId, line.qty, requestId, actorEmail),
+        .bind(line.productId, line.baseQty, requestId, actorEmail),
     );
   }
 

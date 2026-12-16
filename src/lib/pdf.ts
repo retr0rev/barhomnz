@@ -36,6 +36,16 @@ const MAX_TEXT_WIDTH_MM = PAGE_WIDTH_MM - MARGIN_MM * 2;
 const DEFAULT_SHOP_NAME_EN = 'Barhomnz';
 const DEFAULT_SHOP_NAME_AR = 'برهومنز';
 
+const UNIT_LABELS: Record<'en' | 'ar', Record<string, string>> = {
+  en: { piece: 'pc', dozen: 'dozen', set: 'set', pack: 'pack', kg: 'kg', carton: 'carton' },
+  ar: { piece: 'قطعة', dozen: 'دستة', set: 'طقم', pack: 'سيريه', kg: 'كيلوغرام', carton: 'كرت' },
+};
+
+function unitLabel(unit: string | null | undefined, lang: 'en' | 'ar'): string | null {
+  if (!unit) return null;
+  return UNIT_LABELS[lang][unit] ?? null;
+}
+
 /** Additive options for `generateReceiptPdf` (signature stays compatible). */
 export interface GenerateReceiptPdfOptions {
   /**
@@ -739,7 +749,12 @@ export async function generateReceiptPdf(
       });
     }
 
-    const skuText = setFontFor(`${item.sku} ×${item.qty}`, 7.2, false);
+    const unitName = unitLabel(item.unit, lang);
+    const skuText = setFontFor(
+      `${item.sku} ×${item.qty}${unitName !== null ? ` ${unitName}` : ''}`,
+      7.2,
+      false,
+    );
     const amountText = setFontFor(
       `${formatMinorAmount(item.lineTotalMinor, dto.currency)} ${dto.currency}`,
       8.8,

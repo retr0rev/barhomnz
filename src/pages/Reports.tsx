@@ -344,10 +344,11 @@ export default function ReportsPage() {
             rangeLabel: s.pdfRange,
             netRevenueLabel: s.netRevenue,
             costLabel: s.cost,
+            expensesLabel: s.expenses,
             profitLabel: s.profit,
             marginLabel: s.margin,
             byDayHeading: s.pdfByDay,
-            byDayHeader: [s.day, s.netRevenue, s.cost, s.profit],
+            byDayHeader: [s.day, s.netRevenue, s.cost, s.expenses, s.profit],
           },
           extraDays > 0
             ? { note: `+${extraDays} — ${s.pdfMoreDays}`, rtl: lang === 'ar' }
@@ -582,6 +583,7 @@ export default function ReportsPage() {
     const cards: Array<{ label: string; value: string }> = [
       { label: s.netRevenue, value: formatUsdCents(report.netRevenueUsdCents, lang) },
       { label: s.cost, value: formatUsdCents(report.costUsdCents, lang) },
+      { label: s.expenses, value: formatUsdCents(report.expensesUsdCents, lang) },
       { label: s.profit, value: formatUsdCents(report.profitUsdCents, lang) },
       {
         label: s.margin,
@@ -591,7 +593,7 @@ export default function ReportsPage() {
 
     return (
       <div>
-        <div className="grid grid-cols-2 gap-3 border-b border-border p-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 border-b border-border p-4 lg:grid-cols-5">
           {cards.map((card) => (
             <div key={card.label}>
               <p className="text-xs font-medium text-slate-500">
@@ -606,7 +608,7 @@ export default function ReportsPage() {
           emptyState()
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-start text-sm">
+            <table className="w-full min-w-[640px] text-start text-sm">
               <thead className="border-b border-border bg-slate-50 text-xs text-slate-500">
                 <tr>
                   <th scope="col" className="px-4 py-2.5 text-start font-medium">
@@ -617,6 +619,9 @@ export default function ReportsPage() {
                   </th>
                   <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.cost}
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-end font-medium">
+                    {s.expenses}
                   </th>
                   <th scope="col" className="px-4 py-2.5 text-end font-medium">
                     {s.profit}
@@ -632,6 +637,9 @@ export default function ReportsPage() {
                     </td>
                     <td className="px-4 py-2.5 text-end tabular-nums text-slate-600">
                       {formatUsdCents(row.costUsdCents, lang)}
+                    </td>
+                    <td className="px-4 py-2.5 text-end tabular-nums text-slate-600">
+                      {formatUsdCents(row.expensesUsdCents, lang)}
                     </td>
                     <td className="px-4 py-2.5 text-end tabular-nums font-medium text-ink">
                       {formatUsdCents(row.profitUsdCents, lang)}

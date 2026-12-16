@@ -87,10 +87,11 @@ export interface ProfitPdfLabels {
   rangeLabel: string;
   netRevenueLabel: string;
   costLabel: string;
+  expensesLabel: string;
   profitLabel: string;
   marginLabel: string;
   byDayHeading: string;
-  /** `[day, netRevenue, cost, profit]`. */
+  /** `[day, netRevenue, cost, expenses, profit]`. */
   byDayHeader: readonly string[];
 }
 
@@ -448,6 +449,7 @@ export async function generateProfitPdf(
   const headline = [
     { label: labels.netRevenueLabel, value: money(report.netRevenueUsdCents, 'USD') },
     { label: labels.costLabel, value: money(report.costUsdCents, 'USD') },
+    { label: labels.expensesLabel, value: money(report.expensesUsdCents, 'USD') },
     { label: labels.profitLabel, value: money(report.profitUsdCents, 'USD') },
     { label: labels.marginLabel, value: `${(report.marginBps / 100).toFixed(2)}%` },
   ];
@@ -459,6 +461,7 @@ export async function generateProfitPdf(
       day.date,
       money(day.netRevenueUsdCents, 'USD'),
       money(day.costUsdCents, 'USD'),
+      money(day.expensesUsdCents, 'USD'),
       money(day.profitUsdCents, 'USD'),
     ]),
   };

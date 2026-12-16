@@ -10,8 +10,11 @@
  */
 import type {
   AdjustmentReason,
+  BaseUnit,
   CurrencyCode,
   ErrorEnvelope,
+  ExpenseCategory,
+  ExpenseDto as SharedExpenseDto,
   FxRate,
   KpiDto,
   PaymentMethod,
@@ -22,9 +25,12 @@ import type {
   SaleDto,
   SaleLineDto,
   SaleRequest,
+  SecondaryUnit,
   ShiftDto,
   ShopSnapshot,
 } from '../../shared/types'
+
+export type ExpenseDto = SharedExpenseDto
 
 /** Base path for every API endpoint. */
 export const API_BASE = '/api'
@@ -46,7 +52,12 @@ export interface ProductSummary {
   weightGrams?: number | null
   onHand: number
   reorderPoint: number
+  /** Default selling/purchase unit (1.5 multi-unit). */
   unit: ProductUnit
+  /** Base unit inventory is tracked in (1.5): piece or kg. */
+  baseUnit?: BaseUnit
+  /** Factors of secondary units relative to the base unit (1.5). */
+  unitFactors?: Partial<Record<SecondaryUnit, number>>
   categoryId: number | null
   binLabel: string | null
   /** Backend always sends this; optional for the same fixture reason as cost. */
@@ -75,6 +86,7 @@ export interface ProductInput {
   binLabel?: string | null
   reorderPoint?: number
   unit?: ProductUnit
+  unitFactors?: Partial<Record<SecondaryUnit, number>>
   active?: boolean
 }
 
@@ -173,6 +185,19 @@ function mapProduct(raw: unknown): ProductSummary {
     onHand: finiteNumber(row.onHand),
     reorderPoint: finiteNumber(row.reorderPoint),
     unit: productUnit(row.unit),
+    baseUnit: row.baseUnit === 'kg' ? 'kg' : 'piece',
+    unitFactors: (() => {
+      const raw = objectOrNull(row.unitFactors)
+      if (raw === null) return undefined
+      const factors: Partial<Record<SecondaryUnit, number>> = {}
+      for (const key of ['dozen', 'set', 'pack', 'carton'] as const) {
+        const value = raw[key]
+        if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+          factors[key] = value
+        }
+      }
+      return factors
+    })(),
     categoryId: typeof row.categoryId === 'number' ? row.categoryId : null,
     binLabel: nullableText(row.binLabel),
     active: row.active !== false,
@@ -212,7 +237,12 @@ function mapSaleLine(raw: unknown): SaleLineDto {
     sku: textOr(row.sku),
     nameEn: nullableTextOr(row.nameEn),
     nameAr: nullableTextOr(row.nameAr),
+    unit: productUnit(row.unit),
+    unitFactor: Math.max(Math.trunc(finiteNumber(row.unitFactor, 1)), 1),
+    baseQty: Math.max(Math.trunc(finiteNumber(row.baseQty)), 0),
     qty: finiteNumber(row.qty),
+    unitPriceMinor: finiteNumber(row.unitPriceMinor),
+    lineTotalMinor: finiteNumber(row.lineTotalMinor),
     unitPriceUsdCents: finiteNumber(row.unitPriceUsdCents),
     unitCostUsdCents: finiteNumber(row.unitCostUsdCents),
     grossLineTotalUsdCents: finiteNumber(row.grossLineTotalUsdCents),
@@ -506,7 +536,10 @@ export interface PurchaseLineDto {
   sku: string
   nameEn: string | null
   nameAr: string | null
+  unit: ProductUnit
+  unitFactor: number
   qty: number
+  baseQty: number
   unitCostUsdCents: number
   lineTotalUsdCents: number
 }
@@ -539,6 +572,7 @@ export interface PurchaseDto {
 export interface PurchaseLineInput {
   productId: number
   qty: number
+  unit?: ProductUnit
   unitCostUsdCents: number
 }
 
@@ -861,6 +895,91 @@ export const refundsApi = {
 }
 
 /* ------------------------------------------------------------------ */
+/* Drawer expenses (1.5)                                              */
+/* ------------------------------------------------------------------ */
+
+export interface ExpenseInput {
+  clientRequestId: string
+  category: ExpenseCategory
+  amountMinor: number
+  currency: CurrencyCode
+  paymentMethod: PaymentMethod
+  note?: string | null
+}
+
+export interface ExpenseListParams {
+  from?: string
+  to?: string
+  category?: ExpenseCategory
+  currency?: CurrencyCode
+  method?: PaymentMethod
+}
+
+function mapExpense(raw: unknown): ExpenseDto {
+  const row = objectOrNull(raw) ?? {}
+  const category =
+    typeof row.category === 'string' && row.category.trim() !== ''
+      ? (row.category as ExpenseCategory)
+      : 'other'
+  return {
+    id: finiteNumber(row.id),
+    shiftId: finiteNumber(row.shiftId),
+    businessDate: textOr(row.businessDate),
+    category,
+    note: nullableText(row.note),
+    amountMinor: finiteNumber(row.amountMinor),
+    currency: currencyOf(row.currency, 'USD'),
+    rateId: nullableFiniteNumber(row.rateId),
+    rateUnitsPerUsd: nullableTextOr(row.rateUnitsPerUsd),
+    amountUsdCents: finiteNumber(row.amountUsdCents),
+    paymentMethod: paymentMethodOf(row.paymentMethod),
+    actor: nullableText(row.actor),
+    clientRequestId: textOr(row.clientRequestId),
+    voidedAt: nullableTextOr(row.voidedAt),
+    voidedBy: nullableTextOr(row.voidedBy),
+    voidReason: nullableText(row.voidReason),
+    createdAt: textOr(row.createdAt),
+  }
+}
+
+export const expensesApi = {
+  /** `GET /api/expenses?from=&to=&category=&currency=&method=` — newest first. */
+  async list(params: ExpenseListParams = {}): Promise<ExpenseDto[]> {
+    const search = new URLSearchParams()
+    if (params.from) search.set('from', params.from)
+    if (params.to) search.set('to', params.to)
+    if (params.category) search.set('category', params.category)
+    if (params.currency) search.set('currency', params.currency)
+    if (params.method) search.set('method', params.method)
+    const query = search.toString()
+    const rows = await requestJson<unknown[]>(`/expenses${query ? `?${query}` : ''}`)
+    return Array.isArray(rows) ? rows.map(mapExpense) : []
+  },
+
+  async create(input: ExpenseInput): Promise<ExpenseDto> {
+    return mapExpense(
+      await requestJson<unknown>('/expenses', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+
+  /** Soft void of an expense from the currently open shift (idempotent). */
+  async voidExpense(
+    id: number,
+    input: { clientRequestId: string; reason?: string | null },
+  ): Promise<ExpenseDto> {
+    return mapExpense(
+      await requestJson<unknown>(`/expenses/${id}`, {
+        method: 'DELETE',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+}
+
+/* ------------------------------------------------------------------ */
 /* Rates / shifts / settings (folded from the temp shiftSettings      */
 /* module; strings now live in the settings/shift catalog namespaces) */
 /* ------------------------------------------------------------------ */
@@ -991,6 +1110,8 @@ export interface ProfitDay {
   date: string
   netRevenueUsdCents: number
   costUsdCents: number
+  grossProfitUsdCents: number
+  expensesUsdCents: number
   profitUsdCents: number
 }
 
@@ -1000,6 +1121,8 @@ export interface ProfitReport {
   to: string
   netRevenueUsdCents: number
   costUsdCents: number
+  grossProfitUsdCents: number
+  expensesUsdCents: number
   profitUsdCents: number
   /** Integer basis points (`profit × 10000 / netRevenue`), 0 when no revenue. */
   marginBps: number

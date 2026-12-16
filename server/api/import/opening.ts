@@ -22,9 +22,16 @@
  * Response: counts + one entry per posted invoice.
  */
 import { openingImportCreate, parseBody } from '../../../shared/validation';
+import type { ProductUnit } from '../../../shared/types';
 import type { Actor } from '../_lib/auth';
 import { dbFromEnv } from '../_lib/db';
 import { fail, json } from '../_lib/errors';
+import {
+  baseCostCeil,
+  baseUnitFor,
+  factorForUnit,
+  loadProductFactors,
+} from '../_lib/units';
 
 export interface OpeningImportEnv {
   DB: DatabaseHandle;
@@ -55,12 +62,18 @@ interface ProductLookup {
   categoryId: number | null;
   nameEn: string | null;
   nameAr: string | null;
+  unit: string;
+  baseUnit: 'piece' | 'kg';
 }
 
 interface Line {
   productId: number;
+  unit: ProductUnit;
+  unitFactor: number;
   qty: number;
+  baseQty: number;
   unitCostUsdCents: number;
+  lineTotalUsdCents: number;
 }
 
 export async function onRequestPost(context: OpeningImportContext): Promise<Response> {
@@ -140,13 +153,15 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
   /* ------------------------------------------------------------------ */
 
   const productRows = await db
-    .prepare('SELECT id, sku, name_en, name_ar, category_id FROM products')
+    .prepare('SELECT id, sku, name_en, name_ar, category_id, unit, base_unit FROM products')
     .all<{
       id: number;
       sku: string;
       name_en: string | null;
       name_ar: string | null;
       category_id: number | null;
+      unit: string;
+      base_unit: string;
     }>();
 
   const productsBySku = new Map<string, ProductLookup>();
@@ -157,10 +172,17 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
       categoryId: row.category_id,
       nameEn: row.name_en,
       nameAr: row.name_ar,
+      unit: row.unit,
+      baseUnit: row.base_unit === 'kg' ? 'kg' : 'piece',
     });
     const match = /^A-(\d+)$/.exec(row.sku);
     if (match) autoSkuSeed = Math.max(autoSkuSeed, Number(match[1]));
   }
+
+  const { global: globalFactors, byProduct: factorsByProduct } = await loadProductFactors(
+    db,
+    productRows.results.map((row) => row.id),
+  );
 
   function nextAutoSku(): string {
     do {
@@ -177,6 +199,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
     categoryId: number | null;
     costUsdCents: number;
     unit: string;
+    baseUnit: 'piece' | 'kg';
   }
 
   const toCreate: NewProduct[] = [];
@@ -190,19 +213,24 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
 
     if (sku === null) {
       const autoSku = nextAutoSku();
+      const rowUnit = (row.unit ?? 'piece') as ProductUnit;
+      const baseUnit = baseUnitFor(rowUnit);
       toCreate.push({
         sku: autoSku,
         nameEn: normalizeText(row.nameEn),
         nameAr: normalizeText(row.nameAr),
         categoryId,
         costUsdCents: row.unitCostUsdCents,
-        unit: row.unit ?? 'piece',
+        unit: rowUnit,
+        baseUnit,
       });
       productsBySku.set(key(autoSku), {
         id: -1,
         categoryId,
         nameEn: normalizeText(row.nameEn),
         nameAr: normalizeText(row.nameAr),
+        unit: rowUnit,
+        baseUnit,
       });
       rowProduct.push({ newIndex: toCreate.length - 1, productId: null });
       continue;
@@ -214,19 +242,24 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
       continue;
     }
 
+    const rowUnit = (row.unit ?? 'piece') as ProductUnit;
+    const baseUnit = baseUnitFor(rowUnit);
     toCreate.push({
       sku,
       nameEn: normalizeText(row.nameEn),
       nameAr: normalizeText(row.nameAr),
       categoryId,
       costUsdCents: row.unitCostUsdCents,
-      unit: row.unit ?? 'piece',
+      unit: rowUnit,
+      baseUnit,
     });
     productsBySku.set(key(sku), {
       id: -1,
       categoryId,
       nameEn: normalizeText(row.nameEn),
       nameAr: normalizeText(row.nameAr),
+      unit: rowUnit,
+      baseUnit,
     });
     rowProduct.push({ newIndex: toCreate.length - 1, productId: null });
   }
@@ -238,8 +271,8 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
           .prepare(
             `INSERT INTO products
                (sku, name_en, name_ar, category_id, cost_usd_cents,
-                on_hand, bin_label, reorder_point, unit, active)
-             VALUES (?, ?, ?, ?, ?, 0, NULL, 0, ?, 1)`,
+                on_hand, bin_label, reorder_point, unit, base_unit, active)
+             VALUES (?, ?, ?, ?, ?, 0, NULL, 0, ?, ?, 1)`,
           )
           .bind(
             product.sku,
@@ -248,15 +281,30 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
             product.categoryId,
             product.costUsdCents,
             product.unit,
+            product.baseUnit,
           ),
       ),
     );
+    const factorStatements: PreparedStatement[] = [];
     created.forEach((result, index) => {
       const id = Number(result.meta.last_row_id);
       const product = toCreate[index];
       const lookup = productsBySku.get(key(product.sku));
       if (lookup && id > 0) lookup.id = id;
+      factorsByProduct.set(id, { ...globalFactors });
+      if (product.baseUnit === 'piece' && id > 0) {
+        for (const unit of ['dozen', 'set', 'pack', 'carton'] as const) {
+          factorStatements.push(
+            db
+              .prepare('INSERT INTO product_units (product_id, unit, factor) VALUES (?, ?, ?)')
+              .bind(id, unit, globalFactors[unit]),
+          );
+        }
+      }
     });
+    if (factorStatements.length > 0) {
+      await db.batch(factorStatements);
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -265,8 +313,14 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
 
   const groups = new Map<number, Line[]>();
   const supplierNames = new Map<number, string>();
+  const productInfoById = new Map<number, ProductLookup>();
+  for (const lookup of productsBySku.values()) {
+    if (lookup.id > 0) productInfoById.set(lookup.id, lookup);
+  }
+  let invalidUnit: { productId: number; unit: string } | null = null;
 
   rows.forEach((row, index) => {
+    if (invalidUnit) return;
     const supplierId = supplierIds.get(key(row.supplier));
     const resolved = rowProduct[index];
     const productId =
@@ -275,13 +329,42 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
         ? null
         : productsBySku.get(key(toCreate[resolved.newIndex].sku))?.id ?? null);
     if (!supplierId || !productId || productId <= 0) return;
+    const product = productInfoById.get(productId);
+    if (!product) return;
+    const unit = (row.unit ?? product.unit) as ProductUnit;
+    const factor = factorForUnit(
+      product.baseUnit,
+      unit,
+      factorsByProduct.get(productId) ?? {},
+    );
+    if (factor === null) {
+      invalidUnit = { productId, unit };
+      return;
+    }
+    const baseQty = row.qty * factor;
+    const lineTotalUsdCents = row.qty * row.unitCostUsdCents;
+    if (!Number.isSafeInteger(baseQty) || !Number.isSafeInteger(lineTotalUsdCents)) {
+      invalidUnit = { productId, unit };
+      return;
+    }
     supplierNames.set(supplierId, row.supplier.trim());
     const lines = groups.get(supplierId) ?? [];
     // Same product twice on one invoice is legal; the receipt shows both
     // lines, which is what the supplier invoice says.
-    lines.push({ productId, qty: row.qty, unitCostUsdCents: row.unitCostUsdCents });
+    lines.push({
+      productId,
+      unit,
+      unitFactor: factor,
+      qty: row.qty,
+      baseQty,
+      unitCostUsdCents: row.unitCostUsdCents,
+      lineTotalUsdCents,
+    });
     groups.set(supplierId, lines);
   });
+  if (invalidUnit) {
+    return fail('INVALID_UNIT', 422, 'Unit is not allowed for this product', invalidUnit);
+  }
 
   const invoiceRef = normalizeText(data.invoiceRef);
   const note = normalizeText(data.note);
@@ -301,7 +384,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
   for (const [supplierId, lines] of groups) {
     const requestId = `${data.clientRequestId}:${supplierId}`;
     let lineTotalSum = 0;
-    for (const line of lines) lineTotalSum += line.qty * line.unitCostUsdCents;
+    for (const line of lines) lineTotalSum += line.lineTotalUsdCents;
 
     const replay = await db
       .prepare('SELECT id, total_cost_usd_cents FROM purchases WHERE client_request_id = ?')
@@ -342,15 +425,20 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
         db
           .prepare(
             `INSERT INTO purchase_items
-               (purchase_id, product_id, qty, unit_cost_usd_cents, line_total_usd_cents)
-             VALUES ((SELECT id FROM purchases WHERE client_request_id = ?), ?, ?, ?, ?)`,
+               (purchase_id, product_id, unit, unit_factor, qty, base_qty,
+                unit_cost_usd_cents, line_total_usd_cents)
+             VALUES ((SELECT id FROM purchases WHERE client_request_id = ?),
+                     ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(
             requestId,
             line.productId,
+            line.unit,
+            line.unitFactor,
             line.qty,
+            line.baseQty,
             line.unitCostUsdCents,
-            line.qty * line.unitCostUsdCents,
+            line.lineTotalUsdCents,
           ),
       );
     }
@@ -364,7 +452,11 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
                     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
               WHERE id = ?`,
           )
-          .bind(line.qty, line.unitCostUsdCents, line.productId),
+          .bind(
+            line.baseQty,
+            baseCostCeil(line.lineTotalUsdCents, line.baseQty),
+            line.productId,
+          ),
       );
     }
 
@@ -377,7 +469,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
              VALUES (?, ?, 'purchase', 'purchase',
                      (SELECT id FROM purchases WHERE client_request_id = ?), ?)`,
           )
-          .bind(line.productId, line.qty, requestId, actorEmail),
+          .bind(line.productId, line.baseQty, requestId, actorEmail),
       );
     }
 

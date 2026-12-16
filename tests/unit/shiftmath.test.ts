@@ -114,6 +114,30 @@ describe('computeExpectedFromRows', () => {
     });
   });
 
+  it('deducts cash and ShamCash expenses from the matching currency buckets', () => {
+    expect(
+      computeExpectedFromRows({
+        floats: { USD: 10000, TL: 100000, SYP: 50000 },
+        sales: [
+          row('cash', 'USD', 2500),
+          row('shamcash', 'USD', 1200),
+          row('cash', 'TL', 231000),
+        ],
+        refunds: [row('cash', 'USD', 500)],
+        expenses: [
+          row('cash', 'USD', 1500),
+          row('shamcash', 'USD', 200),
+          row('cash', 'TL', 31000),
+          row('shamcash', 'SYP', 3000),
+        ],
+      }),
+    ).toEqual({
+      USD: { expectedCash: 10500, expectedShamCash: 1000 },
+      TL: { expectedCash: 300000, expectedShamCash: 0 },
+      SYP: { expectedCash: 50000, expectedShamCash: -3000 },
+    })
+  })
+
   it('rejects an unknown currency instead of silently dropping the row', () => {
     expect(() =>
       computeExpectedFromRows({

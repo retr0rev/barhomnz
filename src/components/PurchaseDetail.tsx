@@ -108,7 +108,10 @@ export function PurchaseDetail({
     void loadPayments()
   }, [loadPayments, purchase.paidUsdCents])
 
-  const totalQty = purchase.lines.reduce((sum, line) => sum + line.qty, 0)
+  const totalQty = purchase.lines.reduce(
+    (sum, line) => sum + (Number.isFinite(line.baseQty) ? line.baseQty : line.qty),
+    0,
+  )
   const backIcon = lang === 'ar' ? 'chevron-right' : 'chevron-left'
   const statusLabel =
     purchase.paymentStatus === 'paid'
@@ -335,7 +338,14 @@ export function PurchaseDetail({
                     <p className="font-medium text-ink">{displayName(line, lang, line.sku)}</p>
                     <p className="font-mono text-[11px] text-slate-400">{line.sku}</p>
                   </td>
-                  <td className="px-3 py-2.5 text-end tabular-nums text-slate-700">{line.qty}</td>
+                  <td className="px-3 py-2.5 text-end tabular-nums text-slate-700">
+                    {line.qty} {t.units[line.unit] ?? line.unit}
+                    {line.unitFactor > 1 && line.baseQty ? (
+                      <span className="block text-[10px] text-slate-400">
+                        = {line.baseQty}
+                      </span>
+                    ) : null}
+                  </td>
                   <td className="px-3 py-2.5 text-end tabular-nums text-slate-700">
                     {formatUsdCents(line.unitCostUsdCents, lang)}
                   </td>

@@ -52,7 +52,7 @@
  *   filters on `business_date`.
  * - `GET /api/sales/:id` — one `SaleDto`, or `404 SALE_NOT_FOUND`.
  */
-import { allocateByLargestRemainder } from '../../shared/money';
+import { allocateByLargestRemainder, convertUsdCentsToPaymentMinor } from '../../shared/money';
 import type {
   CurrencyCode,
   FxRate,
@@ -66,6 +66,8 @@ import { parseBody, saleCreate } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { loadProductFactors, factorForUnit } from './_lib/units';
+import type { ProductUnit } from '../../shared/types';
 import { PricingError, priceSale, type PricedSale } from './_lib/pricing';
 import { businessDateInTz, businessTimeInTz, storeTimezone } from './_lib/shiftMath';
 
@@ -114,8 +116,14 @@ interface SaleItemRow {
   sku: string;
   name_en: string | null;
   name_ar: string | null;
+  unit: string;
+  unit_factor: number;
   qty: number;
+  base_qty: number;
   unit_price_usd_cents: number;
+  unit_price_minor: number | null;
+  line_total_minor: number | null;
+  net_line_total_minor: number | null;
   unit_cost_usd_cents: number;
   gross_line_total_usd_cents: number;
   allocated_discount_usd_cents: number;
@@ -130,6 +138,8 @@ interface ProductRow {
   name_ar: string | null;
   cost_usd_cents: number;
   on_hand: number;
+  unit: string;
+  base_unit: string;
 }
 
 interface RateRow {
@@ -177,8 +187,10 @@ const SALE_SELECT = `
     FROM sales`;
 
 const SALE_ITEM_SELECT = `
-  SELECT id, sale_id, product_id, sku, name_en, name_ar, qty,
-         unit_price_usd_cents, unit_cost_usd_cents, gross_line_total_usd_cents,
+  SELECT id, sale_id, product_id, sku, name_en, name_ar, unit, unit_factor,
+         qty, base_qty,
+         unit_price_usd_cents, unit_price_minor, line_total_minor,
+         net_line_total_minor, unit_cost_usd_cents, gross_line_total_usd_cents,
          allocated_discount_usd_cents, net_line_total_usd_cents, profit_usd_cents
     FROM sale_items`;
 
@@ -254,21 +266,39 @@ function toLineDto(
   row: SaleItemRow,
   payment: { allocatedDiscountPaymentMinor: number; netLineTotalMinor: number },
 ): SaleLineDto {
+  const lineTotalMinor =
+    row.line_total_minor ??
+    payment.netLineTotalMinor + payment.allocatedDiscountPaymentMinor;
+  const netLineTotalMinor = row.net_line_total_minor ?? payment.netLineTotalMinor;
   return {
     id: row.id,
     productId: row.product_id,
     sku: row.sku,
     nameEn: normalizeText(row.name_en),
     nameAr: normalizeText(row.name_ar),
+    unit: (row.unit === 'piece' ||
+    row.unit === 'dozen' ||
+    row.unit === 'set' ||
+    row.unit === 'pack' ||
+    row.unit === 'kg' ||
+    row.unit === 'carton'
+      ? row.unit
+      : 'piece') as ProductUnit,
+    unitFactor: row.unit_factor,
+    baseQty: row.base_qty,
     qty: row.qty,
+    unitPriceMinor:
+      row.unit_price_minor ??
+      (row.qty > 0 ? Math.floor(lineTotalMinor / row.qty) : 0),
+    lineTotalMinor,
     unitPriceUsdCents: row.unit_price_usd_cents,
     unitCostUsdCents: row.unit_cost_usd_cents,
     grossLineTotalUsdCents: row.gross_line_total_usd_cents,
     allocatedDiscountUsdCents: row.allocated_discount_usd_cents,
     netLineTotalUsdCents: row.net_line_total_usd_cents,
     profitUsdCents: row.profit_usd_cents,
-    allocatedDiscountPaymentMinor: payment.allocatedDiscountPaymentMinor,
-    netLineTotalMinor: payment.netLineTotalMinor,
+    allocatedDiscountPaymentMinor: lineTotalMinor - netLineTotalMinor,
+    netLineTotalMinor,
   };
 }
 
@@ -624,7 +654,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     const placeholders = chunk.map(() => '?').join(', ');
     const { results: productRows } = await db
       .prepare(
-        `SELECT id, sku, name_en, name_ar, cost_usd_cents, on_hand
+        `SELECT id, sku, name_en, name_ar, cost_usd_cents, on_hand, unit, base_unit
            FROM products
           WHERE id IN (${placeholders})`,
       )
@@ -641,6 +671,26 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
         productId: line.productId,
       });
     }
+  }
+
+  const { byProduct: factorMap } = await loadProductFactors(db, uniqueProductIds);
+  const resolvedLines = data.lines.map((line) => {
+    const product = productsById.get(line.productId) as ProductRow;
+    const baseUnit = product.base_unit === 'kg' ? 'kg' : 'piece';
+    const requestedUnit = (line.unit ?? product.unit) as ProductUnit;
+    const factor = factorForUnit(
+      baseUnit,
+      requestedUnit,
+      factorMap.get(product.id) ?? {},
+    );
+    return { line, product, unit: requestedUnit, factor };
+  });
+  const invalidUnit = resolvedLines.find((entry) => entry.factor === null);
+  if (invalidUnit) {
+    return fail('INVALID_UNIT', 422, 'Unit is not allowed for this product', {
+      productId: invalidUnit.product.id,
+      unit: invalidUnit.unit,
+    });
   }
 
   // 4. Business date (per transaction, store tz) + pinned rate. One
@@ -672,19 +722,26 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   let priced: PricedSale;
   try {
     priced = priceSale({
-      lines: data.lines.map((line) => {
-        const product = productsById.get(line.productId) as ProductRow;
-        return {
+      lines: resolvedLines.map(({ line, product, unit, factor }) => ({
           productId: product.id,
           sku: product.sku,
           nameEn: product.name_en,
           nameAr: product.name_ar,
           qty: line.qty,
-          unitPriceUsdCents: line.unitPriceUsdCents,
+          unit,
+          unitFactor: factor as number,
+          unitPriceMinor:
+            line.unitPriceMinor ??
+            (data.paymentCurrency === 'USD'
+              ? (line.unitPriceUsdCents as number)
+              : convertUsdCentsToPaymentMinor(
+                  line.unitPriceUsdCents as number,
+                  rate,
+                  data.paymentCurrency,
+                )),
           unitCostUsdCents: product.cost_usd_cents,
           onHand: product.on_hand,
-        };
-      }),
+        })),
       paymentCurrency: data.paymentCurrency,
       rate,
     });
@@ -765,11 +822,6 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   // column and this JSON (see the module doc).
   const createdAt = utcTimestamp(now);
   const shop = await loadShopSettings(db);
-  const payments = paymentAllocations(
-    priced.lines.map((line) => line.grossUsdCents),
-    priced.convertedSubtotalMinor,
-    priced.discountPaymentMinor,
-  );
   // Flat fields keep the typed ReceiptDto shape; `shop` additionally
   // freezes the raw settings keys (see ShopSnapshot) for renderers
   // reading the stored snapshot JSON directly. `businessTime`/
@@ -798,14 +850,16 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     createdAt,
     currency: data.paymentCurrency,
     paymentMethod: data.paymentMethod,
-    items: priced.lines.map((line, index) => ({
+    items: priced.lines.map((line) => ({
       nameEn: normalizeText(line.nameEn),
       nameAr: normalizeText(line.nameAr),
       sku: line.sku,
       qty: line.qty,
-      lineTotalMinor: payments[index].netLineTotalMinor,
+      unit: line.unit as ProductUnit,
+      lineTotalMinor: line.lineTotalMinor,
     })),
     subtotalUsdCents: priced.subtotalUsdCents,
+    netUsdCents: priced.netUsdCents,
     convertedSubtotalMinor: priced.convertedSubtotalMinor,
     discountPaymentMinor: priced.discountPaymentMinor,
     totalDueMinor: priced.totalDueMinor,
@@ -863,12 +917,13 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
       db
         .prepare(
           `INSERT INTO sale_items
-             (sale_id, product_id, sku, name_en, name_ar, qty,
-              unit_price_usd_cents, unit_cost_usd_cents,
+             (sale_id, product_id, sku, name_en, name_ar, unit, unit_factor,
+              qty, base_qty, unit_price_usd_cents, unit_price_minor,
+              line_total_minor, net_line_total_minor, unit_cost_usd_cents,
               gross_line_total_usd_cents, allocated_discount_usd_cents,
               net_line_total_usd_cents, profit_usd_cents)
            VALUES ((SELECT id FROM sales WHERE client_request_id = ?),
-                   ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                   ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           requestId,
@@ -876,8 +931,14 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           line.sku,
           line.nameEn,
           line.nameAr,
+          line.unit,
+          line.unitFactor,
           line.qty,
+          line.baseQty,
           line.unitPriceUsdCents,
+          line.unitPriceMinor,
+          line.lineTotalMinor,
+          line.lineTotalMinor,
           line.unitCostUsdCents,
           line.grossUsdCents,
           line.discountUsdCents,
@@ -899,7 +960,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ?`,
         )
-        .bind(line.qty, line.productId),
+        .bind(line.baseQty, line.productId),
     );
   }
 
@@ -912,7 +973,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
            VALUES (?, ?, 'sale', 'sale',
                    (SELECT id FROM sales WHERE client_request_id = ?), ?)`,
         )
-        .bind(line.productId, -line.qty, requestId, actorEmail),
+        .bind(line.productId, -line.baseQty, requestId, actorEmail),
     );
   }
 
@@ -949,7 +1010,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     if (isCheckConstraintError(err)) {
       const cumulative = new Map<number, number>();
       for (const line of priced.lines) {
-        cumulative.set(line.productId, (cumulative.get(line.productId) ?? 0) + line.qty);
+        cumulative.set(line.productId, (cumulative.get(line.productId) ?? 0) + line.baseQty);
       }
       // Re-read fresh stock: the pre-batch snapshot passed pricing, so
       // only a concurrent sale can have made a product short by now.

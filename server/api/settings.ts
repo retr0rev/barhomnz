@@ -51,6 +51,10 @@ const SETTINGS_WHITELIST = [
   'shop_address_ar',
   'timezone',
   'return_window_days',
+  'unit_factor_dozen',
+  'unit_factor_set',
+  'unit_factor_pack',
+  'unit_factor_carton',
 ] as const;
 
 const WRITABLE_KEYS: ReadonlySet<string> = new Set(SETTINGS_WHITELIST);
@@ -124,6 +128,24 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
         returnWindowDays: values.return_window_days,
       });
     }
+  }
+
+  for (const key of [
+    'unit_factor_dozen',
+    'unit_factor_set',
+    'unit_factor_pack',
+    'unit_factor_carton',
+  ] as const) {
+    if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
+    const raw = values[key].trim();
+    const value = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 1 || value > 1_000_000) {
+      return fail('INVALID_UNIT_FACTOR', 422, 'Unit factors must be integers between 1 and 1000000', {
+        key,
+        value: values[key],
+      });
+    }
+    values[key] = String(value);
   }
 
   const db = dbFromEnv(context.env);

@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { AdjustmentReason } from '../../shared/types'
 import { ApiRequestError, newClientRequestId, productsApi, type ProductSummary } from '../lib/api'
+import { productBaseUnit } from '../lib/units'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
 import { Button, Icon, IconButton, useEscapeKey } from './ui'
@@ -160,7 +161,7 @@ export function AdjustDrawer({ product, onClose, onAdjusted }: AdjustDrawerProps
           <div className="rounded-lg bg-slate-50 px-4 py-3 text-sm">
             <span className="text-slate-600">{t.adjust.currentQty}:</span>{' '}
             <span className="font-semibold tabular-nums text-ink">{product.onHand}</span>{' '}
-            <span className="text-slate-500">{t.units[product.unit]}</span>
+            <span className="text-slate-500">{t.units[productBaseUnit(product)]}</span>
           </div>
 
           <div className="space-y-1.5">

@@ -16,6 +16,7 @@
  * history first.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import type { ProductUnit } from '../../shared/types'
 import {
   ApiRequestError,
   newClientRequestId,
@@ -31,6 +32,12 @@ import {
 import { isAmbiguousSaleError } from '../lib/checkout'
 import { centsToUsdInput } from '../lib/inventory'
 import { formatUsdCents } from '../lib/format'
+import {
+  defaultProductUnit,
+  productBaseUnit,
+  productUnitFactor,
+  productUnitOptions,
+} from '../lib/units'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
 import { Badge, Button, Icon, IconButton, PageHeader } from '../components/ui'
@@ -50,6 +57,7 @@ interface LineDraft {
   key: number
   productId: string
   qty: string
+  unit: ProductUnit
   unitCost: string
 }
 
@@ -57,7 +65,7 @@ let lineKeySeed = 0
 
 function blankLine(): LineDraft {
   lineKeySeed += 1
-  return { key: lineKeySeed, productId: '', qty: '1', unitCost: '' }
+  return { key: lineKeySeed, productId: '', qty: '1', unit: 'piece', unitCost: '' }
 }
 
 /** Product/purchase-line name with cross-language fallback (spec §5). */
@@ -193,9 +201,13 @@ export function Purchases() {
         const qty = parseQty(line.qty)
         const cost = parseUsdToCents(line.unitCost)
         const lineTotal = qty !== null && cost !== null ? qty * cost : null
-        return { line, qty, cost, lineTotal }
+        const product = products.find((entry) => String(entry.id) === line.productId)
+        const factor = product ? productUnitFactor(product, line.unit) : null
+        const allowed = product ? productUnitFactor(product, line.unit) !== null : true
+        const baseQty = qty !== null && factor !== null ? qty * factor : null
+        return { line, product, qty, cost, lineTotal, allowed, factor, baseQty }
       }),
-    [lines],
+    [lines, products],
   )
 
   const totalUsdCents = parsedLines.reduce((sum, entry) => sum + (entry.lineTotal ?? 0), 0)
@@ -209,7 +221,10 @@ export function Purchases() {
     invoiceRef,
     note,
     receivedDate,
-    ...lines.map((line) => `${line.key}:${line.productId}:${line.qty}:${line.unitCost}`),
+    ...lines.map(
+      (line) =>
+        `${line.key}:${line.productId}:${line.qty}:${line.unit}:${line.unitCost}`,
+    ),
   ].join('|')
   useEffect(() => {
     if (!definitiveFailureRef.current) return
@@ -249,10 +264,25 @@ export function Purchases() {
   function handleProductChange(lineKey: number, productId: string) {
     const product = products.find((entry) => String(entry.id) === productId)
     const line = lines.find((entry) => entry.key === lineKey)
-    const patch: Partial<LineDraft> = { productId }
-    const knownCost = product?.costUsdCents ?? 0
+    const unit = product ? defaultProductUnit(product) : ('piece' as ProductUnit)
+    const patch: Partial<LineDraft> = { productId, unit }
+    const factor = product ? (productUnitFactor(product, unit) ?? 1) : 1
+    const knownCost = (product?.costUsdCents ?? 0) * factor
     if (line && line.unitCost.trim() === '' && knownCost > 0) {
-      patch.unitCost = (knownCost / 100).toFixed(2)
+      patch.unitCost = centsToUsdInput(knownCost)
+    }
+    updateLine(lineKey, patch)
+  }
+
+  /** Change the receiving unit; clear a stale base-unit cost hint only. */
+  function handleUnitChange(lineKey: number, unit: ProductUnit) {
+    const line = lines.find((entry) => entry.key === lineKey)
+    const product = products.find((entry) => String(entry.id) === line?.productId)
+    const patch: Partial<LineDraft> = { unit }
+    if (product && line && line.unitCost.trim() === '') {
+      const factor = productUnitFactor(product, unit) ?? 1
+      const knownCost = (product.costUsdCents ?? 0) * factor
+      if (knownCost > 0) patch.unitCost = centsToUsdInput(knownCost)
     }
     updateLine(lineKey, patch)
   }
@@ -263,10 +293,12 @@ export function Purchases() {
     if (creatingFor !== null) {
       const lineKey = creatingFor
       const line = lines.find((entry) => entry.key === lineKey)
-      const patch: Partial<LineDraft> = { productId: String(product.id) }
-      const knownCost = product.costUsdCents ?? 0
+      const unit = defaultProductUnit(product)
+      const patch: Partial<LineDraft> = { productId: String(product.id), unit }
+      const factor = productUnitFactor(product, unit) ?? 1
+      const knownCost = (product.costUsdCents ?? 0) * factor
       if (line && line.unitCost.trim() === '' && knownCost > 0) {
-        patch.unitCost = (knownCost / 100).toFixed(2)
+        patch.unitCost = centsToUsdInput(knownCost)
       }
       updateLine(lineKey, patch)
     }
@@ -303,6 +335,7 @@ export function Purchases() {
           key: lineKeySeed,
           productId: String(line.productId),
           qty: String(line.qty),
+          unit: line.unit ?? 'piece',
           unitCost: centsToUsdInput(line.unitCostUsdCents),
         }
       }),
@@ -320,7 +353,8 @@ export function Purchases() {
     if (!supplierId) return t.purchases.errSupplier
     if (lines.length === 0) return t.purchases.emptyLines
     for (const entry of parsedLines) {
-      if (!entry.line.productId) return t.purchases.errProduct
+      if (!entry.line.productId || !entry.product) return t.purchases.errProduct
+      if (!entry.allowed) return t.purchases.errUnit
       if (entry.qty === null) return t.purchases.errQty
       if (entry.cost === null) return t.purchases.errCost
     }
@@ -330,6 +364,7 @@ export function Purchases() {
   function submitError(err: unknown): string {
     if (err instanceof ApiRequestError) {
       if (err.code === 'PRODUCT_NOT_FOUND') return t.purchases.errProductMissing
+      if (err.code === 'INVALID_UNIT') return t.purchases.errUnit
       if (err.code === 'SUPPLIER_NOT_FOUND') return t.purchases.errSupplierMissing
       if (err.code === 'PURCHASE_NOT_FOUND') return t.purchases.errPurchaseMissing
       if (err.code === 'INSUFFICIENT_STOCK') return t.purchases.errInsufficientStock
@@ -368,6 +403,7 @@ export function Purchases() {
       lines: parsedLines.map((entry) => ({
         productId: Number(entry.line.productId),
         qty: entry.qty as number,
+        unit: entry.line.unit,
         unitCostUsdCents: entry.cost as number,
       })),
     }
@@ -594,93 +630,129 @@ export function Purchases() {
                   </p>
                 ) : (
                   <ul className="space-y-2">
-                    {parsedLines.map(({ line, lineTotal }) => (
-                      <li
-                        key={line.key}
-                        className="grid grid-cols-2 gap-2 rounded-lg border border-border p-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_8rem_auto]"
-                      >
-                        <div className="col-span-2 sm:col-span-1">
-                          <label htmlFor={`purchase-product-${line.key}`} className="sr-only">
-                            {t.purchases.product}
-                          </label>
-                          <div className="flex items-center gap-1.5">
-                            <select
-                              id={`purchase-product-${line.key}`}
-                              value={line.productId}
+                    {parsedLines.map(({ line, product, baseQty, lineTotal }) => {
+                      const unitOptions = product
+                        ? productUnitOptions(product)
+                        : [{ unit: 'piece' as ProductUnit, factor: 1 }]
+                      const baseUnit = product ? productBaseUnit(product) : 'piece'
+                      return (
+                        <li
+                          key={line.key}
+                          className="grid grid-cols-2 gap-2 rounded-lg border border-border p-2 sm:grid-cols-[minmax(0,1fr)_4.5rem_5.5rem_6.5rem_auto]"
+                        >
+                          <div className="col-span-2 sm:col-span-1">
+                            <label htmlFor={`purchase-product-${line.key}`} className="sr-only">
+                              {t.purchases.product}
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                id={`purchase-product-${line.key}`}
+                                value={line.productId}
+                                disabled={locked}
+                                onChange={(event) =>
+                                  handleProductChange(line.key, event.target.value)
+                                }
+                                className={`${INPUT_CLASS} min-w-0 flex-1`}
+                              >
+                                <option value="">{t.purchases.productPlaceholder}</option>
+                                {products.map((product) => (
+                                  <option key={product.id} value={product.id}>
+                                    {displayName(product, lang, product.sku)} ({product.sku})
+                                  </option>
+                                ))}
+                              </select>
+                              {/* Receiving something the shop never carried:
+                                  create it right here instead of leaving for
+                                  Inventory and losing the receipt. */}
+                              <IconButton
+                                aria-label={t.purchases.newProduct}
+                                title={t.purchases.newProduct}
+                                onClick={() => setCreatingFor(line.key)}
+                                disabled={locked}
+                              >
+                                <Icon name="plus" className="h-4 w-4" />
+                              </IconButton>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label htmlFor={`purchase-qty-${line.key}`} className="sr-only">
+                              {t.purchases.qty}
+                            </label>
+                            <input
+                              id={`purchase-qty-${line.key}`}
+                              inputMode="numeric"
+                              value={line.qty}
                               disabled={locked}
-                              onChange={(event) => handleProductChange(line.key, event.target.value)}
-                              className={`${INPUT_CLASS} min-w-0 flex-1`}
+                              onChange={(event) =>
+                                updateLine(line.key, { qty: event.target.value })
+                              }
+                              placeholder={t.purchases.qty}
+                              className={INPUT_CLASS}
+                            />
+                          </div>
+
+                          <div>
+                            <label htmlFor={`purchase-unit-${line.key}`} className="sr-only">
+                              {t.purchases.unitLabel}
+                            </label>
+                            <select
+                              id={`purchase-unit-${line.key}`}
+                              value={line.unit}
+                              disabled={locked || !product}
+                              onChange={(event) =>
+                                handleUnitChange(line.key, event.target.value as ProductUnit)
+                              }
+                              className={INPUT_CLASS}
                             >
-                              <option value="">{t.purchases.productPlaceholder}</option>
-                              {products.map((product) => (
-                                <option key={product.id} value={product.id}>
-                                  {displayName(product, lang, product.sku)} ({product.sku})
+                              {unitOptions.map((option) => (
+                                <option key={option.unit} value={option.unit}>
+                                  {t.units[option.unit]}
                                 </option>
                               ))}
                             </select>
-                            {/* Receiving something the shop never carried:
-                                create it right here instead of leaving for
-                                Inventory and losing the receipt. */}
+                            {baseQty !== null && line.unit !== baseUnit ? (
+                              <p className="mt-1 text-[10px] tabular-nums text-slate-400">
+                                = {baseQty} {t.units[baseUnit]}
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div>
+                            <label htmlFor={`purchase-cost-${line.key}`} className="sr-only">
+                              {t.purchases.unitCost}
+                            </label>
+                            <input
+                              id={`purchase-cost-${line.key}`}
+                              inputMode="decimal"
+                              value={line.unitCost}
+                              disabled={locked}
+                              onChange={(event) =>
+                                updateLine(line.key, { unitCost: event.target.value })
+                              }
+                              placeholder={t.purchases.unitCost}
+                              className={INPUT_CLASS}
+                            />
+                          </div>
+
+                          <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-1 sm:justify-end">
+                            <span
+                              className="whitespace-nowrap text-sm tabular-nums text-slate-600"
+                              title={t.purchases.lineTotal}
+                            >
+                              {lineTotal === null ? '—' : formatUsdCents(lineTotal, lang)}
+                            </span>
                             <IconButton
-                              aria-label={t.purchases.newProduct}
-                              title={t.purchases.newProduct}
-                              onClick={() => setCreatingFor(line.key)}
+                              aria-label={t.purchases.removeLine}
+                              onClick={() => removeLine(line.key)}
                               disabled={locked}
                             >
-                              <Icon name="plus" className="h-4 w-4" />
+                              <Icon name="trash" className="h-4 w-4" />
                             </IconButton>
                           </div>
-                        </div>
-
-                        <div>
-                          <label htmlFor={`purchase-qty-${line.key}`} className="sr-only">
-                            {t.purchases.qty}
-                          </label>
-                          <input
-                            id={`purchase-qty-${line.key}`}
-                            inputMode="numeric"
-                            value={line.qty}
-                            disabled={locked}
-                            onChange={(event) => updateLine(line.key, { qty: event.target.value })}
-                            placeholder={t.purchases.qty}
-                            className={INPUT_CLASS}
-                          />
-                        </div>
-
-                        <div>
-                          <label htmlFor={`purchase-cost-${line.key}`} className="sr-only">
-                            {t.purchases.unitCost}
-                          </label>
-                          <input
-                            id={`purchase-cost-${line.key}`}
-                            inputMode="decimal"
-                            value={line.unitCost}
-                            disabled={locked}
-                            onChange={(event) =>
-                              updateLine(line.key, { unitCost: event.target.value })
-                            }
-                            placeholder={t.purchases.unitCost}
-                            className={INPUT_CLASS}
-                          />
-                        </div>
-
-                        <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-1 sm:justify-end">
-                          <span
-                            className="whitespace-nowrap text-sm tabular-nums text-slate-600"
-                            title={t.purchases.lineTotal}
-                          >
-                            {lineTotal === null ? '—' : formatUsdCents(lineTotal, lang)}
-                          </span>
-                          <IconButton
-                            aria-label={t.purchases.removeLine}
-                            onClick={() => removeLine(line.key)}
-                            disabled={locked}
-                          >
-                            <Icon name="trash" className="h-4 w-4" />
-                          </IconButton>
-                        </div>
-                      </li>
-                    ))}
+                        </li>
+                      )
+                    })}
                   </ul>
                 )}
               </div>

@@ -415,6 +415,11 @@ export interface ProfitDay {
   date: string;
   netRevenueUsdCents: number;
   costUsdCents: number;
+  /** Revenue minus cost of goods, before operating expenses. */
+  grossProfitUsdCents: number;
+  /** Non-voided drawer expenses dated on this business day. */
+  expensesUsdCents: number;
+  /** Gross profit minus operating expenses. */
   profitUsdCents: number;
 }
 
@@ -423,6 +428,8 @@ export interface ProfitReport {
   to: string;
   netRevenueUsdCents: number;
   costUsdCents: number;
+  grossProfitUsdCents: number;
+  expensesUsdCents: number;
   profitUsdCents: number;
   marginBps: number;
   byDay: ProfitDay[];
@@ -437,6 +444,7 @@ interface SaleLineCostRow {
 interface DailyMoneyAccumulator {
   netRevenueUsdCents: number;
   costUsdCents: number;
+  expensesUsdCents: number;
 }
 
 /**
@@ -454,7 +462,7 @@ export async function fetchProfit(
   const dayFor = (date: string): DailyMoneyAccumulator => {
     let day = days.get(date);
     if (!day) {
-      day = { netRevenueUsdCents: 0, costUsdCents: 0 };
+      day = { netRevenueUsdCents: 0, costUsdCents: 0, expensesUsdCents: 0 };
       days.set(date, day);
     }
     return day;
@@ -463,7 +471,7 @@ export async function fetchProfit(
   const salesResult = await db
     .prepare(
       `SELECT s.business_date AS date,
-              si.qty, si.unit_cost_usd_cents, si.net_line_total_usd_cents
+              si.base_qty AS qty, si.unit_cost_usd_cents, si.net_line_total_usd_cents
          FROM sale_items si
          JOIN sales s ON s.id = si.sale_id
         WHERE s.business_date >= ? AND s.business_date <= ?`,
@@ -491,18 +499,40 @@ export async function fetchProfit(
     }
   }
 
+  const expenseResult = await db
+    .prepare(
+      `SELECT business_date AS date,
+              COALESCE(SUM(amount_usd_cents), 0) AS expenses_usd_cents
+         FROM expenses
+        WHERE voided_at IS NULL AND business_date >= ? AND business_date <= ?
+        GROUP BY business_date`,
+    )
+    .bind(from, to)
+    .all<{ date: string; expenses_usd_cents: number }>();
+  for (const row of expenseResult.results) {
+    const day = dayFor(row.date);
+    day.expensesUsdCents += row.expenses_usd_cents;
+  }
+
   const byDay: ProfitDay[] = [...days.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([date, day]) => ({
-      date,
-      netRevenueUsdCents: day.netRevenueUsdCents,
-      costUsdCents: day.costUsdCents,
-      profitUsdCents: day.netRevenueUsdCents - day.costUsdCents,
-    }));
+    .map(([date, day]) => {
+      const grossProfitUsdCents = day.netRevenueUsdCents - day.costUsdCents;
+      return {
+        date,
+        netRevenueUsdCents: day.netRevenueUsdCents,
+        costUsdCents: day.costUsdCents,
+        grossProfitUsdCents,
+        expensesUsdCents: day.expensesUsdCents,
+        profitUsdCents: grossProfitUsdCents - day.expensesUsdCents,
+      };
+    });
 
   const netRevenueUsdCents = byDay.reduce((sum, day) => sum + day.netRevenueUsdCents, 0);
   const costUsdCents = byDay.reduce((sum, day) => sum + day.costUsdCents, 0);
-  const profitUsdCents = netRevenueUsdCents - costUsdCents;
+  const grossProfitUsdCents = netRevenueUsdCents - costUsdCents;
+  const expensesUsdCents = byDay.reduce((sum, day) => sum + day.expensesUsdCents, 0);
+  const profitUsdCents = grossProfitUsdCents - expensesUsdCents;
   const marginBps =
     netRevenueUsdCents === 0 ? 0 : Math.trunc((profitUsdCents * 10000) / netRevenueUsdCents);
 
@@ -511,6 +541,8 @@ export async function fetchProfit(
     to,
     netRevenueUsdCents,
     costUsdCents,
+    grossProfitUsdCents,
+    expensesUsdCents,
     profitUsdCents,
     marginBps,
     byDay,
@@ -588,7 +620,7 @@ export async function fetchTopSellers(
 
   const salesResult = await db
     .prepare(
-      `SELECT si.product_id, si.sku, si.name_en, si.name_ar, si.qty,
+      `SELECT si.product_id, si.sku, si.name_en, si.name_ar, si.base_qty AS qty,
               si.unit_cost_usd_cents, si.net_line_total_usd_cents
          FROM sale_items si
          JOIN sales s ON s.id = si.sale_id
@@ -681,12 +713,13 @@ interface StockDbRow {
   on_hand: number;
   reorder_point: number;
   unit: string;
+  base_unit: string;
   cost_usd_cents: number;
 }
 
 const STOCK_SELECT = `
   SELECT id, sku, name_en, name_ar, category_id, bin_label, on_hand,
-         reorder_point, unit, cost_usd_cents
+         reorder_point, unit, base_unit, cost_usd_cents
     FROM products
    WHERE active = 1`;
 
@@ -706,7 +739,7 @@ function toStockRow(row: StockDbRow): StockReportRow {
     categoryId: row.category_id,
     binLabel: normalizeText(row.bin_label),
     onHand: row.on_hand,
-    unit: row.unit,
+    unit: row.base_unit === 'kg' ? 'kg' : 'piece',
     costUsdCents: row.cost_usd_cents,
     stockValueUsdCents: row.on_hand * row.cost_usd_cents,
     status: stockStatus(row.on_hand, row.reorder_point),
@@ -929,7 +962,7 @@ export async function fetchPurchases(
               p.invoice_ref, p.total_cost_usd_cents, p.actor,
               (SELECT COUNT(*) FROM purchase_items pi WHERE pi.purchase_id = p.id)
                 AS line_count,
-              (SELECT COALESCE(SUM(pi.qty), 0) FROM purchase_items pi
+              (SELECT COALESCE(SUM(pi.base_qty), 0) FROM purchase_items pi
                 WHERE pi.purchase_id = p.id) AS total_qty
          FROM purchases p
          JOIN suppliers s ON s.id = p.supplier_id
@@ -979,7 +1012,7 @@ async function loadLineCosts(
     const placeholders = chunk.map(() => '?').join(', ');
     const { results } = await db
       .prepare(
-        `SELECT sale_id, qty, unit_cost_usd_cents, net_line_total_usd_cents
+        `SELECT sale_id, base_qty AS qty, unit_cost_usd_cents, net_line_total_usd_cents
            FROM sale_items WHERE sale_id IN (${placeholders})`,
       )
       .bind(...chunk)
@@ -1004,7 +1037,7 @@ async function loadTopSellerLines(
     const placeholders = chunk.map(() => '?').join(', ');
     const { results } = await db
       .prepare(
-        `SELECT sale_id, product_id, sku, name_en, name_ar, qty,
+        `SELECT sale_id, product_id, sku, name_en, name_ar, base_qty AS qty,
                 unit_cost_usd_cents, net_line_total_usd_cents
            FROM sale_items WHERE sale_id IN (${placeholders})`,
       )
@@ -1147,11 +1180,20 @@ async function exportCsv(db: DatabaseHandle, url: URL, type: ExportType): Promis
     const timeZone = await storeTimezone(db);
     const report = await fetchProfit(db, range.range.from, range.range.to, timeZone);
     payload = {
-      headers: ['date', 'netRevenueUsdCents', 'costUsdCents', 'profitUsdCents'],
+      headers: [
+        'date',
+        'netRevenueUsdCents',
+        'costUsdCents',
+        'grossProfitUsdCents',
+        'expensesUsdCents',
+        'profitUsdCents',
+      ],
       rows: report.byDay.map((day) => [
         day.date,
         day.netRevenueUsdCents,
         day.costUsdCents,
+        day.grossProfitUsdCents,
+        day.expensesUsdCents,
         day.profitUsdCents,
       ]),
       filenamePart: `${report.from}_${report.to}`,

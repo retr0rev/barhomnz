@@ -48,13 +48,17 @@ const profitReport: ProfitReport = {
   to: '2026-12-09',
   netRevenueUsdCents: 142000,
   costUsdCents: 90000,
-  profitUsdCents: 52000,
-  marginBps: 3661,
+  grossProfitUsdCents: 52000,
+  expensesUsdCents: 7000,
+  profitUsdCents: 45000,
+  marginBps: 3169,
   byDay: Array.from({ length: 40 }, (_, index) => ({
     date: `2026-12-${String(index + 1).padStart(2, '0')}`,
     netRevenueUsdCents: 1000 + index,
     costUsdCents: 600 + index,
-    profitUsdCents: 400,
+    grossProfitUsdCents: 400,
+    expensesUsdCents: 50,
+    profitUsdCents: 350,
   })),
 };
 
@@ -77,10 +81,11 @@ const profitLabels: ProfitPdfLabels = {
   rangeLabel: 'Range',
   netRevenueLabel: 'Net revenue',
   costLabel: 'Cost',
+  expensesLabel: 'Expenses',
   profitLabel: 'Profit',
   marginLabel: 'Margin',
   byDayHeading: 'By day · حسب اليوم',
-  byDayHeader: ['Day', 'Net revenue', 'Cost', 'Profit'],
+  byDayHeader: ['Day', 'Net revenue', 'Cost', 'Expenses', 'Profit'],
 };
 
 async function pdfHeader(blob: Blob): Promise<string> {

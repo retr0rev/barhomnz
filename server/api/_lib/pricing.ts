@@ -1,23 +1,24 @@
 /**
- * Server-authoritative sale pricing core (Task 11, spec §7/§8.1).
+ * Server-authoritative sale pricing core (Task 11, 1.5 dual currency + units).
  *
- * Pure function: the caller reloads products/rates from the DB and hands
- * the snapshots in; {@link priceSale} recomputes every total from them
- * (client-sent prices/totals never reach this module). Rules (spec §7):
+ * The client sends product ids, quantities, selected units and a manually
+ * entered unit price in the chosen payment currency. The server reloads
+ * products/costs/rates and computes:
  *
- * - Ticket subtotal (USD cents) is converted **once** into the payment
- *   currency, half-up, via the pinned rate (`shared/money`).
- * - 1.3: there is no product sale price and no ticket discount. Every
- *   line carries a manually entered USD unit price; the ticket subtotal
- *   is exactly the sum of those lines.
- * - A line priced at or below its product cost (رأس المال) is rejected —
- *   the server never posts a sale that loses money by mistake.
- * - Stock is guarded per product (cumulative across duplicate lines).
+ * - Base stock quantity = qty × unitFactor (inventory is base-unit based).
+ * - Price floor: the entered payment-currency price must be strictly above
+ *   the converted cost of one full selected unit (base cost × factor).
+ * - Payment-currency line total = qty × unitPriceMinor (no conversion of the
+ *   entered price; the invoice is issued in the selected currency).
+ * - USD accounting amounts: each line total is converted back to USD cents
+ *   at the pinned rate for profit/reporting/reconciliation in USD.
  *
- * Money math itself lives in `shared/money.ts`: exact BigInt/rational
- * arithmetic, no floats. This module only orchestrates it.
+ * Money math lives in `shared/money.ts`: exact BigInt/rational arithmetic.
  */
-import { convertUsdCentsToPaymentMinor } from '../../../shared/money';
+import {
+  convertUsdCentsToPaymentMinor,
+  netUsdCentsFromPaymentMinor,
+} from '../../../shared/money';
 import type { CurrencyCode, FxRate } from '../../../shared/types';
 
 /** One product snapshot as reloaded from the DB for pricing. */
@@ -27,18 +28,29 @@ export interface PriceLineInput {
   nameEn: string | null;
   nameAr: string | null;
   qty: number;
-  unitPriceUsdCents: number;
+  /** Selected selling unit and its factor to the base unit (1.5). */
+  unit?: string;
+  unitFactor?: number;
+  /** Manual unit price in payment-currency minor units (USD cents for USD). */
+  unitPriceMinor: number;
+  /** Product cost per base unit in USD cents. */
   unitCostUsdCents: number;
   onHand: number;
 }
 
-/** One priced line: USD gross, net and profit (discount fields are 0). */
+/** One priced line in both payment-currency minor and USD cents. */
 export interface PricedLine {
   productId: number;
   sku: string;
   nameEn: string | null;
   nameAr: string | null;
+  unit: string;
+  unitFactor: number;
   qty: number;
+  baseQty: number;
+  unitPriceMinor: number;
+  lineTotalMinor: number;
+  /** Derived reference price per selected unit in USD cents. */
   unitPriceUsdCents: number;
   unitCostUsdCents: number;
   grossUsdCents: number;
@@ -47,10 +59,11 @@ export interface PricedLine {
   profitUsdCents: number;
 }
 
-/** The full priced ticket (USD canonical totals + payment-currency due). */
+/** The full priced ticket (USD accounting values + payment-currency due). */
 export interface PricedSale {
   lines: PricedLine[];
   subtotalUsdCents: number;
+  /** Payment-currency subtotal (sum of entered line totals). */
   convertedSubtotalMinor: number;
   discountPaymentMinor: number;
   totalDueMinor: number;
@@ -59,11 +72,6 @@ export interface PricedSale {
   warnings: string[];
 }
 
-/**
- * Pricing failure with a stable machine-readable `code` (the sales route
- * maps codes to HTTP statuses). `message` defaults to the code;
- * `details` carries structured context (e.g. `{ productId }`).
- */
 export class PricingError extends Error {
   code: string;
   details?: unknown;
@@ -76,16 +84,7 @@ export class PricingError extends Error {
   }
 }
 
-/**
- * Whether a canonical decimal rate string parses to a value `>= 1`,
- * compared exactly with scaled BigInt arithmetic (mirrors the parsing
- * in `shared/money.ts`, which keeps its parser private): `numerator`
- * is the decimal digits with the point removed and `scale` the count
- * of fractional digits, so the rate is `>= 1` iff
- * `numerator >= 10^scale`. Malformed, zero and sub-1 rates are all
- * `false` — a rate below 1 USD→TL/SYP would invert the conversion and
- * could make the derived USD net exceed the subtotal (M6).
- */
+/** Whether a canonical decimal rate parses to a value `>= 1`. */
 export function isRateAtLeastOne(unitsPerUsd: string): boolean {
   const text = unitsPerUsd.trim();
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) return false;
@@ -104,19 +103,7 @@ function assertNonNegativeInt(value: number, name: string, productId: number): v
   }
 }
 
-/**
- * Price one ticket from DB snapshots (see module doc for the rules).
- *
- * Throws {@link PricingError}:
- * - `INVALID_QTY` — a line quantity is not an integer `>= 1` (the Zod
- *   schema already enforces this; guarded again here because this is
- *   the authoritative core).
- * - `INSUFFICIENT_STOCK` — cumulative quantity for a product exceeds
- *   its `onHand` (details `{ productId }`).
- * - `PRICE_NOT_ABOVE_COST` — a manual line price is at or below the
- *   product cost (details `{ productId }`).
- * - `RATE_INVALID` — a non-USD rate is missing, malformed or `< 1` (M6).
- */
+/** Price one ticket from DB snapshots (see module doc for the rules). */
 export function priceSale(input: {
   lines: PriceLineInput[];
   paymentCurrency: CurrencyCode;
@@ -124,9 +111,21 @@ export function priceSale(input: {
 }): PricedSale {
   const { lines, paymentCurrency: currency, rate } = input;
 
-  const grosses: number[] = [];
+  if (currency === 'USD') {
+    if (rate !== null) {
+      throw new PricingError('RATE_INVALID', 'USD sales must not carry a rate', { currency });
+    }
+  } else if (rate === null || !isRateAtLeastOne(rate.unitsPerUsd)) {
+    throw new PricingError('RATE_INVALID', 'exchange rate must be a decimal >= 1', {
+      currency,
+      unitsPerUsd: rate?.unitsPerUsd ?? null,
+    });
+  }
+
+  const pricedLines: PricedLine[] = [];
   const cumulativeByProduct = new Map<number, number>();
   let subtotalUsdCents = 0;
+  let subtotalMinor = 0;
 
   for (const line of lines) {
     if (!Number.isSafeInteger(line.qty) || line.qty < 1) {
@@ -134,24 +133,50 @@ export function priceSale(input: {
         productId: line.productId,
       });
     }
-    assertNonNegativeInt(line.unitPriceUsdCents, 'unitPriceUsdCents', line.productId);
+    const unitFactor = line.unitFactor ?? 1;
+    if (!Number.isSafeInteger(unitFactor) || unitFactor < 1) {
+      throw new PricingError('INVALID_LINE', 'unitFactor must be a positive integer', {
+        productId: line.productId,
+      });
+    }
+    assertNonNegativeInt(line.unitPriceMinor, 'unitPriceMinor', line.productId);
     assertNonNegativeInt(line.unitCostUsdCents, 'unitCostUsdCents', line.productId);
     assertNonNegativeInt(line.onHand, 'onHand', line.productId);
 
-    // 1.3: the manual price must be strictly above cost (رأس المال).
-    if (line.unitPriceUsdCents <= line.unitCostUsdCents) {
+    const baseQty = line.qty * unitFactor;
+    if (!Number.isSafeInteger(baseQty)) {
+      throw new PricingError('INVALID_LINE', 'base quantity exceeds the safe integer range', {
+        productId: line.productId,
+      });
+    }
+    const unitCostTotalUsd = line.unitCostUsdCents * unitFactor;
+    if (!Number.isSafeInteger(unitCostTotalUsd)) {
+      throw new PricingError('INVALID_LINE', 'unit cost exceeds the safe integer range', {
+        productId: line.productId,
+      });
+    }
+
+    // 1.5: the entered payment-currency price must beat the converted cost
+    // of one full selected unit.
+    const unitCostFloorMinor = convertUsdCentsToPaymentMinor(
+      unitCostTotalUsd,
+      rate,
+      currency,
+    );
+    if (line.unitPriceMinor <= unitCostFloorMinor) {
       throw new PricingError(
         'PRICE_NOT_ABOVE_COST',
-        'the sale price must be higher than the product cost',
+        'the sale price must be higher than the unit cost',
         {
           productId: line.productId,
-          unitPriceUsdCents: line.unitPriceUsdCents,
-          unitCostUsdCents: line.unitCostUsdCents,
+          unitPriceMinor: line.unitPriceMinor,
+          unitCostMinor: unitCostFloorMinor,
+          unitCostUsdCents: unitCostTotalUsd,
         },
       );
     }
 
-    const cumulativeQty = (cumulativeByProduct.get(line.productId) ?? 0) + line.qty;
+    const cumulativeQty = (cumulativeByProduct.get(line.productId) ?? 0) + baseQty;
     if (cumulativeQty > line.onHand) {
       throw new PricingError('INSUFFICIENT_STOCK', 'quantity on hand is insufficient', {
         productId: line.productId,
@@ -159,72 +184,64 @@ export function priceSale(input: {
     }
     cumulativeByProduct.set(line.productId, cumulativeQty);
 
-    const grossUsdCents = line.qty * line.unitPriceUsdCents;
-    if (!Number.isSafeInteger(grossUsdCents)) {
+    const lineTotalMinor = line.qty * line.unitPriceMinor;
+    if (!Number.isSafeInteger(lineTotalMinor)) {
       throw new PricingError('INVALID_LINE', 'line total exceeds the safe integer range', {
         productId: line.productId,
       });
     }
-    grosses.push(grossUsdCents);
-    subtotalUsdCents += grossUsdCents;
-  }
-
-  if (!Number.isSafeInteger(subtotalUsdCents)) {
-    throw new PricingError('INVALID_LINE', 'subtotal exceeds the safe integer range');
-  }
-
-  // M6: a non-USD rate below 1 would inflate the derived USD net
-  // above the subtotal; reject it (and any malformed/missing rate)
-  // before converting. Exact scaled-BigInt compare, no floats.
-  if (currency !== 'USD' && (rate === null || !isRateAtLeastOne(rate.unitsPerUsd))) {
-    throw new PricingError('RATE_INVALID', 'exchange rate must be a decimal >= 1', {
+    const grossUsdCents = netUsdCentsFromPaymentMinor(lineTotalMinor, rate, currency);
+    const unitPriceUsdCents = netUsdCentsFromPaymentMinor(
+      line.unitPriceMinor,
+      rate,
       currency,
-      unitsPerUsd: rate?.unitsPerUsd ?? null,
-    });
-  }
+    );
+    const lineCostUsd = baseQty * line.unitCostUsdCents;
+    const profitUsdCents = grossUsdCents - lineCostUsd;
+    if (
+      !Number.isSafeInteger(grossUsdCents) ||
+      !Number.isSafeInteger(unitPriceUsdCents) ||
+      !Number.isSafeInteger(lineCostUsd) ||
+      !Number.isSafeInteger(profitUsdCents)
+    ) {
+      throw new PricingError('INVALID_LINE', 'line accounting total exceeds the safe integer range', {
+        productId: line.productId,
+      });
+    }
 
-  // Convert the ticket subtotal once, half-up (spec §7). The money
-  // helpers throw on a missing/mismatched rate — callers must resolve
-  // the pinned rate first (the route does; USD passes `null`).
-  const convertedSubtotalMinor = convertUsdCentsToPaymentMinor(subtotalUsdCents, rate, currency);
-
-  // No discount: the canonical USD net is the subtotal itself, and the
-  // payment-currency total is its single conversion. This also avoids a
-  // round-trip rounding cent appearing as a phantom discount.
-  const totalDueMinor = convertedSubtotalMinor;
-  const netUsdCents = subtotalUsdCents;
-  const discountUsdCents = 0;
-  const discountPaymentMinor = 0;
-  const allocations: number[] = grosses.map(() => 0);
-
-  const pricedLines: PricedLine[] = lines.map((line, index) => {
-    const grossUsdCents = grosses[index];
-    const allocatedDiscountUsdCents = allocations[index];
-    const netLineUsdCents = grossUsdCents - allocatedDiscountUsdCents;
-    const profitUsdCents = netLineUsdCents - line.qty * line.unitCostUsdCents;
-    return {
+    pricedLines.push({
       productId: line.productId,
       sku: line.sku,
       nameEn: line.nameEn,
       nameAr: line.nameAr,
+      unit: line.unit ?? 'piece',
+      unitFactor,
       qty: line.qty,
-      unitPriceUsdCents: line.unitPriceUsdCents,
+      baseQty,
+      unitPriceMinor: line.unitPriceMinor,
+      lineTotalMinor,
+      unitPriceUsdCents,
       unitCostUsdCents: line.unitCostUsdCents,
       grossUsdCents,
-      discountUsdCents: allocatedDiscountUsdCents,
-      netUsdCents: netLineUsdCents,
+      discountUsdCents: 0,
+      netUsdCents: grossUsdCents,
       profitUsdCents,
-    };
-  });
+    });
+    subtotalUsdCents += grossUsdCents;
+    subtotalMinor += lineTotalMinor;
+    if (!Number.isSafeInteger(subtotalUsdCents) || !Number.isSafeInteger(subtotalMinor)) {
+      throw new PricingError('INVALID_LINE', 'subtotal exceeds the safe integer range');
+    }
+  }
 
   return {
     lines: pricedLines,
     subtotalUsdCents,
-    convertedSubtotalMinor,
-    discountPaymentMinor,
-    totalDueMinor,
-    netUsdCents,
-    discountUsdCents,
+    convertedSubtotalMinor: subtotalMinor,
+    discountPaymentMinor: 0,
+    totalDueMinor: subtotalMinor,
+    netUsdCents: subtotalUsdCents,
+    discountUsdCents: 0,
     warnings: [],
   };
 }

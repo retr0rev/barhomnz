@@ -6,7 +6,13 @@
  * or open the return dialog with the remaining returnable quantities.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { ReceiptDto, ReturnReason, SaleDto, SaleLineDto } from '../../shared/types'
+import type {
+  ProductUnit,
+  ReceiptDto,
+  ReturnReason,
+  SaleDto,
+  SaleLineDto,
+} from '../../shared/types'
 import {
   ApiRequestError,
   newClientRequestId,
@@ -70,7 +76,11 @@ interface ReturnDraftLine {
   restock: boolean
 }
 
-/** Remaining returnable state of every line of a sale. */
+function baseUnitOf(unit: ProductUnit): 'piece' | 'kg' {
+  return unit === 'kg' ? 'kg' : 'piece'
+}
+
+/** Remaining returnable state of every line of a sale (quantities in base units). */
 function lineStatesForSale(sale: SaleDto, returns: RefundDto[]): LineReturnState[] {
   const prior = new Map<number, { qty: number; usd: number; minor: number }>()
   for (const refund of returns) {
@@ -84,10 +94,11 @@ function lineStatesForSale(sale: SaleDto, returns: RefundDto[]): LineReturnState
   }
   return sale.lines.map((line) => {
     const used = prior.get(line.id) ?? { qty: 0, usd: 0, minor: 0 }
+    const soldBaseQty = line.baseQty > 0 ? line.baseQty : line.qty
     return {
       line,
       returnedQty: used.qty,
-      remainingQty: Math.max(line.qty - used.qty, 0),
+      remainingQty: Math.max(soldBaseQty - used.qty, 0),
       remainingUsdCents: Math.max(line.netLineTotalUsdCents - used.usd, 0),
       remainingMinor: Math.max(line.netLineTotalMinor - used.minor, 0),
     }
@@ -479,7 +490,8 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                     ? t.history.methodShamcash
                     : t.history.methodCash
                 const itemCount = sale.lines.reduce(
-                  (sum, line) => sum + (Number.isFinite(line.qty) ? line.qty : 0),
+                  (sum, line) =>
+                    sum + (Number.isFinite(line.baseQty) ? line.baseQty : line.qty),
                   0,
                 )
                 const shamcashNo = sale.shamcashReceiptNo?.trim() ?? ''
@@ -610,6 +622,7 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                     state.line.nameAr ||
                     state.line.nameEn ||
                     state.line.sku
+                  const baseUnit = baseUnitOf(state.line.unit)
                   return (
                     <div
                       key={state.line.id}
@@ -619,7 +632,22 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-ink">{name}</p>
                           <p className="text-xs text-slate-500">
-                            {t.history.returnAvailable}: {state.remainingQty}
+                            {t.history.soldAs}:{' '}
+                            <span className="tabular-nums">
+                              {state.line.qty} {t.units[state.line.unit]}
+                              {state.line.unitFactor > 1 && state.line.baseQty > 0
+                                ? ` (${state.line.baseQty} ${t.units[baseUnit]})`
+                                : ''}
+                            </span>
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {t.history.returnAvailable}:{' '}
+                            <span className="tabular-nums">
+                              {state.remainingQty} {t.units[baseUnit]}
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            {t.history.returnUnitHint}
                           </p>
                         </div>
                         <span className="text-sm font-semibold tabular-nums text-ink">
@@ -629,17 +657,22 @@ export function SalesHistory({ open, onClose, onRefunded }: SalesHistoryProps) {
                       <div className="flex flex-wrap items-center gap-3">
                         <label className="flex items-center gap-2 text-xs text-slate-600">
                           {t.history.returnQty}
-                          <input
-                            inputMode="numeric"
-                            value={draft.qty}
-                            onChange={(event) =>
-                              setReturnDrafts((previous) => ({
-                                ...previous,
-                                [state.line.id]: { ...draft, qty: event.target.value },
-                              }))
-                            }
-                            className="h-8 w-20 rounded-md border border-border bg-card px-2 text-end text-sm tabular-nums text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-                          />
+                          <span className="inline-flex items-center gap-1.5">
+                            <input
+                              inputMode="numeric"
+                              value={draft.qty}
+                              onChange={(event) =>
+                                setReturnDrafts((previous) => ({
+                                  ...previous,
+                                  [state.line.id]: { ...draft, qty: event.target.value },
+                                }))
+                              }
+                              className="h-8 w-20 rounded-md border border-border bg-card px-2 text-end text-sm tabular-nums text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                            />
+                            <span className="text-[11px] text-slate-500">
+                              {t.units[baseUnit]}
+                            </span>
+                          </span>
                         </label>
                         <label className="flex items-center gap-2 text-xs text-slate-600">
                           <input

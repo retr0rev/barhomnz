@@ -25,6 +25,7 @@ import { allocateByLargestRemainder } from '../../shared/money';
 import type {
   CurrencyCode,
   PaymentMethod,
+  ProductUnit,
   ReceiptDto,
   ReceiptItemDto,
   SaleDto,
@@ -79,6 +80,17 @@ function currencyOf(value: unknown, fallback: CurrencyCode): CurrencyCode {
 
 function methodOf(value: unknown, fallback: PaymentMethod): PaymentMethod {
   return value === 'cash' || value === 'shamcash' ? value : fallback;
+}
+
+function productUnitOf(value: unknown): ProductUnit | null {
+  return value === 'piece' ||
+    value === 'dozen' ||
+    value === 'set' ||
+    value === 'pack' ||
+    value === 'kg' ||
+    value === 'carton'
+    ? value
+    : null;
 }
 
 /** Shop header from the sale DTO's flat fields and optional runtime snapshot. */
@@ -144,6 +156,7 @@ function receiptItemsFromLines(
     nameAr: text(line.nameAr),
     sku: text(line.sku) ?? '',
     qty: Math.trunc(numberOr(line.qty, 0)),
+    unit: productUnitOf(line.unit),
     lineTotalMinor: totals[index] ?? 0,
   }));
 }
@@ -204,11 +217,13 @@ function snapshotItems(value: unknown): ReceiptItemDto[] | null {
   if (!Array.isArray(value)) return null;
   return value.map((item) => {
     const row = asRecord(item) ?? {};
+    const unit = productUnitOf(row['unit']);
     return {
       nameEn: text(row['nameEn']),
       nameAr: text(row['nameAr']),
       sku: text(row['sku']) ?? '',
       qty: Math.trunc(numberOr(row['qty'], 0)),
+      ...(unit !== null ? { unit } : {}),
       lineTotalMinor: Math.trunc(numberOr(row['lineTotalMinor'], 0)),
     };
   });

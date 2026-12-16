@@ -63,6 +63,10 @@ interface ShopForm {
   shop_address_ar: string
   timezone: string
   return_window_days: string
+  unit_factor_dozen: string
+  unit_factor_set: string
+  unit_factor_pack: string
+  unit_factor_carton: string
 }
 
 const EMPTY_SHOP: ShopForm = {
@@ -73,7 +77,18 @@ const EMPTY_SHOP: ShopForm = {
   shop_address_ar: '',
   timezone: 'Asia/Damascus',
   return_window_days: '14',
+  unit_factor_dozen: '12',
+  unit_factor_set: '1',
+  unit_factor_pack: '1',
+  unit_factor_carton: '1',
 }
+
+const UNIT_FACTOR_FIELDS = [
+  { key: 'unit_factor_dozen', unit: 'dozen' },
+  { key: 'unit_factor_set', unit: 'set' },
+  { key: 'unit_factor_pack', unit: 'pack' },
+  { key: 'unit_factor_carton', unit: 'carton' },
+] as const
 
 interface RateFormState {
   unitsPerUsd: string
@@ -166,6 +181,10 @@ export default function SettingsPage() {
         shop_address_ar: values.shop_address_ar ?? '',
         timezone: values.timezone ?? 'Asia/Damascus',
         return_window_days: values.return_window_days ?? '14',
+        unit_factor_dozen: values.unit_factor_dozen ?? '12',
+        unit_factor_set: values.unit_factor_set ?? '1',
+        unit_factor_pack: values.unit_factor_pack ?? '1',
+        unit_factor_carton: values.unit_factor_carton ?? '1',
       })
     } catch {
       setShopError(strings.errLoad)
@@ -231,6 +250,26 @@ export default function SettingsPage() {
       setShopError(strings.errReturnWindow)
       return
     }
+    const unitFactors: Record<(typeof UNIT_FACTOR_FIELDS)[number]['key'], string> = {
+      unit_factor_dozen: '',
+      unit_factor_set: '',
+      unit_factor_pack: '',
+      unit_factor_carton: '',
+    }
+    for (const field of UNIT_FACTOR_FIELDS) {
+      const raw = shopForm[field.key].trim()
+      const value = Number(raw)
+      if (
+        !/^\d+$/.test(raw) ||
+        !Number.isSafeInteger(value) ||
+        value < 1 ||
+        value > 1_000_000
+      ) {
+        setShopError(strings.errUnitFactor)
+        return
+      }
+      unitFactors[field.key] = String(value)
+    }
 
     setSavingShop(true)
     setShopError(null)
@@ -244,6 +283,7 @@ export default function SettingsPage() {
         shop_address_ar: shopForm.shop_address_ar.trim(),
         timezone: shopForm.timezone,
         return_window_days: String(returnWindowValue),
+        ...unitFactors,
       })
       setShopSaved(true)
     } catch (error) {
@@ -252,7 +292,9 @@ export default function SettingsPage() {
           ? strings.errTimezone
           : error instanceof ApiRequestError && error.code === 'INVALID_RETURN_WINDOW'
             ? strings.errReturnWindow
-            : strings.errSaveSettings,
+            : error instanceof ApiRequestError && error.code === 'INVALID_UNIT_FACTOR'
+              ? strings.errUnitFactor
+              : strings.errSaveSettings,
       )
     } finally {
       setSavingShop(false)
@@ -440,6 +482,36 @@ export default function SettingsPage() {
                 <p className="text-xs text-slate-500">{strings.returnWindowHint}</p>
               </div>
 
+              <div className="space-y-2 rounded-lg border border-border bg-canvas/50 p-3">
+                <div>
+                  <p className="text-xs font-semibold text-slate-700">
+                    {strings.unitFactorsTitle}
+                  </p>
+                  <p className="text-[11px] text-slate-500">{strings.unitFactorsHint}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {UNIT_FACTOR_FIELDS.map((field) => (
+                    <label key={field.key} className="space-y-1">
+                      <span className="block text-[11px] font-medium text-slate-600">
+                        1 {t.units[field.unit]} =
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          inputMode="numeric"
+                          aria-label={`1 ${t.units[field.unit]} =`}
+                          value={shopForm[field.key]}
+                          onChange={(event) =>
+                            setShopForm({ ...shopForm, [field.key]: event.target.value })
+                          }
+                          className={`${INPUT_CLASS} min-w-0 flex-1`}
+                        />
+                        <span className="text-[11px] text-slate-500">{t.units.piece}</span>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
               <div className="flex items-center gap-3 border-t border-border pt-3">
                 <Button type="submit" disabled={savingShop}>
                   {strings.saveSettings}
@@ -522,7 +594,7 @@ export default function SettingsPage() {
             </h3>
             <dl className="mt-2 space-y-1.5 text-sm">
               {[
-                { keys: 'Ctrl + 1…6', label: t.about.shortcutNav },
+                { keys: 'Ctrl + 1…7', label: t.about.shortcutNav },
                 { keys: 'Ctrl + Enter', label: t.about.shortcutSubmit },
                 { keys: '/', label: t.about.shortcutSearch },
                 { keys: 'Esc', label: t.about.shortcutEscape },

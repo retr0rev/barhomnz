@@ -1,57 +1,44 @@
 /**
- * POS cart core (Task 10a) — pure functions only: no fetch, no React.
+ * POS cart core — pure functions only: no fetch, no React (1.5).
  *
- * 1.3: products no longer carry a sale price. Every ticket line holds the
- * **manually entered USD unit price** (`unitPriceUsdCents`, `null` until
- * the cashier types one). The product's cost (رأس المال) is only a floor
- * and a reference: a line must be priced strictly above it, so a ticket
- * can never be submitted at a loss by accident.
+ * Every ticket line stores:
+ * - `qty` in the selected selling `unit` (base unit for `kg` products),
+ * - `unitPriceMinor`: the manual price per selected unit in the payment
+ *   currency's minor units (`null` until the cashier types one).
  *
- * The cart is `{ lines: CartLine[] }`; array order is insertion order
- * (first add wins the slot, later updates keep the position), which is
- * also the order lines are sent in a `SaleRequest`. Every update is
- * immutable: inputs are never mutated and changed carts/lines are new
- * objects (unchanged carts are returned as-is).
- *
- * Quantities are clamped to the product's current `onHand` here for a
- * sane ticket UX, but the server stays authoritative at checkout —
- * `buildSaleRequest` therefore re-validates every line and throws
- * instead of clamping.
+ * Products' costs stay USD cents per base unit; stock is held in base units.
+ * The price floor is converted to the payment currency at the current rate
+ * so the cashier prices directly in the currency they are charging, while
+ * USD accounting values are computed server-side from the pinned sale rate.
  */
-import { convertUsdCentsToPaymentMinor } from '../../shared/money'
+import {
+  convertUsdCentsToPaymentMinor,
+  netUsdCentsFromPaymentMinor,
+} from '../../shared/money'
 import type {
   CurrencyCode,
   FxRate,
   PaymentMethod,
+  ProductUnit,
   SaleRequest,
 } from '../../shared/types'
 import type { ProductSummary } from './api'
+import { defaultProductUnit, productBaseUnit, productUnitFactor } from './units'
 
 export type { CurrencyCode, FxRate, PaymentMethod, SaleRequest }
 
-/**
- * One ticket line: a product, how many units are on the ticket, and the
- * manually entered USD unit price (`null` = not priced yet).
- */
+/** One ticket line: product, quantity, selected unit and manual price. */
 export interface CartLine {
   productId: number
   qty: number
-  unitPriceUsdCents: number | null
+  unit: ProductUnit
+  unitPriceMinor: number | null
 }
 
-/**
- * Ticket state. `lines` order is insertion order (see module header);
- * a product appears at most once via the helpers in this module.
- */
 export interface CartState {
   lines: CartLine[]
 }
 
-/**
- * Cart failure with a stable machine-readable `code` (UI maps codes to
- * localized messages). `message` defaults to the code; `details`
- * carries structured context (e.g. `{ productId }` for stock errors).
- */
 export class CartError extends Error {
   code: string
   details?: unknown
@@ -68,7 +55,6 @@ export function emptyCart(): CartState {
   return { lines: [] }
 }
 
-/** Alias for `emptyCart()` — clearing a ticket is starting empty. */
 export function clearCart(): CartState {
   return emptyCart()
 }
@@ -77,34 +63,60 @@ function lineIndex(cart: CartState, productId: number): number {
   return cart.lines.findIndex((line) => line.productId === productId)
 }
 
-/** Truncate to an integer and clamp into `[0, product.onHand]`. */
-function clampToOnHand(qty: number, product: ProductSummary): number {
-  if (!Number.isFinite(qty)) return 0
-  const cap = Math.max(product.onHand, 0)
-  return Math.min(Math.max(Math.trunc(qty), 0), cap)
+/** Largest quantity (in `unit`) that fits in the product's base stock. */
+export function maxQtyInUnit(product: ProductSummary, unit: ProductUnit): number {
+  const factor = productUnitFactor(product, unit)
+  if (factor === null) return 0
+  return Math.max(Math.floor(Math.max(product.onHand, 0) / factor), 0)
 }
 
 /**
- * Validate a manual unit price against the product cost (رأس المال).
- * Returns `null` when the price is a valid safe integer above cost.
+ * Preferred first unit for a new line: the product's default selling unit
+ * when one of it fits in stock, otherwise the base unit so an item with
+ * few pieces left can still be added and sold by the piece.
  */
-export function priceIssue(
-  unitPriceUsdCents: number | null | undefined,
-  costUsdCents: number,
-): 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST' | null {
-  if (unitPriceUsdCents === null || unitPriceUsdCents === undefined) return 'PRICE_REQUIRED'
-  if (!Number.isSafeInteger(unitPriceUsdCents) || unitPriceUsdCents <= 0) return 'PRICE_REQUIRED'
-  if (unitPriceUsdCents <= Math.max(costUsdCents, 0)) return 'PRICE_NOT_ABOVE_COST'
+function initialUnitFor(product: ProductSummary): ProductUnit | null {
+  const preferred = defaultProductUnit(product)
+  if (maxQtyInUnit(product, preferred) >= 1) return preferred
+  const base = productBaseUnit(product)
+  if (base !== preferred && maxQtyInUnit(product, base) >= 1) return base
   return null
 }
 
 /**
- * Add `qty` units of `product` (default 1), clamping the resulting
- * quantity to `product.onHand`. A new line starts unpriced; an existing
- * line keeps the price the cashier already typed.
- * A product with `onHand` 0 (or a non-positive `qty`) leaves the cart
- * unchanged.
+ * Validate a manual unit price (payment-currency minor units) against the
+ * converted cost floor of one selected unit. A null floor (non-USD without
+ * a rate) is handled by the checkout gate before pricing.
  */
+export function priceIssue(
+  unitPriceMinor: number | null | undefined,
+  floorMinor: number | null,
+): 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST' | null {
+  if (unitPriceMinor === null || unitPriceMinor === undefined) return 'PRICE_REQUIRED'
+  if (!Number.isSafeInteger(unitPriceMinor) || unitPriceMinor <= 0) return 'PRICE_REQUIRED'
+  if (floorMinor !== null && unitPriceMinor <= Math.max(floorMinor, 0)) {
+    return 'PRICE_NOT_ABOVE_COST'
+  }
+  return null
+}
+
+/** Floor price of one selected unit in payment-currency minor units. */
+export function unitPriceFloorMinor(
+  product: ProductSummary,
+  unit: ProductUnit,
+  currency: CurrencyCode,
+  rate: FxRate | null,
+): number | null {
+  const factor = productUnitFactor(product, unit)
+  if (factor === null) return null
+  if (currency !== 'USD' && rate === null) return null
+  return convertUsdCentsToPaymentMinor(
+    (product.costUsdCents ?? 0) * factor,
+    currency === 'USD' ? null : rate,
+    currency,
+  )
+}
+
 export function addToCart(cart: CartState, product: ProductSummary, qty = 1): CartState {
   if (product.onHand <= 0) return cart
   const addQty = Number.isFinite(qty) ? Math.trunc(qty) : 0
@@ -112,28 +124,31 @@ export function addToCart(cart: CartState, product: ProductSummary, qty = 1): Ca
 
   const index = lineIndex(cart, product.id)
   if (index === -1) {
+    const unit = initialUnitFor(product)
+    if (unit === null) return cart
+    const maxQty = maxQtyInUnit(product, unit)
     const line: CartLine = {
       productId: product.id,
-      qty: Math.min(addQty, Math.max(product.onHand, 0)),
-      unitPriceUsdCents: null,
+      qty: Math.min(addQty, maxQty),
+      unit,
+      unitPriceMinor: null,
     }
     return { lines: [...cart.lines, line] }
   }
 
-  const currentQty = cart.lines[index].qty
-  const nextQty = Math.min(currentQty + addQty, Math.max(product.onHand, 0))
-  if (nextQty === currentQty) return cart
+  const current = cart.lines[index]
+  const maxQty = maxQtyInUnit(product, current.unit)
+  const nextQty = Math.min(current.qty + addQty, maxQty)
+  if (nextQty === current.qty) return cart
   const lines = cart.lines.slice()
-  lines[index] = { ...cart.lines[index], qty: nextQty }
+  lines[index] = { ...current, qty: nextQty }
   return { lines }
 }
 
-/** Add one unit of `product`, clamped to `onHand` (creates the line if absent). */
 export function increment(cart: CartState, product: ProductSummary): CartState {
   return addToCart(cart, product, 1)
 }
 
-/** Remove one unit; a line at quantity 1 is removed entirely. */
 export function decrement(cart: CartState, productId: number): CartState {
   const index = lineIndex(cart, productId)
   if (index === -1) return cart
@@ -145,103 +160,122 @@ export function decrement(cart: CartState, productId: number): CartState {
   return { lines }
 }
 
-/**
- * Set a line's quantity, clamped to `[0, product.onHand]`; 0 removes
- * the line. Setting a product not on the ticket appends it (when the
- * clamped quantity is above 0); existing lines keep their position and
- * manual price.
- */
 export function setQty(cart: CartState, product: ProductSummary, qty: number): CartState {
-  const nextQty = clampToOnHand(qty, product)
   const index = lineIndex(cart, product.id)
   if (index === -1) {
+    const unit = initialUnitFor(product)
+    if (unit === null) return cart
+    const maxQty = maxQtyInUnit(product, unit)
+    const nextQty = Number.isFinite(qty)
+      ? Math.min(Math.max(Math.trunc(qty), 0), maxQty)
+      : 0
     if (nextQty === 0) return cart
     return {
-      lines: [...cart.lines, { productId: product.id, qty: nextQty, unitPriceUsdCents: null }],
+      lines: [
+        ...cart.lines,
+        { productId: product.id, qty: nextQty, unit, unitPriceMinor: null },
+      ],
     }
   }
+  const current = cart.lines[index]
+  const maxQty = maxQtyInUnit(product, current.unit)
+  const nextQty = Number.isFinite(qty)
+    ? Math.min(Math.max(Math.trunc(qty), 0), maxQty)
+    : 0
   if (nextQty === 0) {
     return { lines: cart.lines.filter((line) => line.productId !== product.id) }
   }
-  if (nextQty === cart.lines[index].qty) return cart
+  if (nextQty === current.qty) return cart
   const lines = cart.lines.slice()
-  lines[index] = { ...cart.lines[index], qty: nextQty }
+  lines[index] = { ...current, qty: nextQty }
+  return { lines }
+}
+
+/** Set (or clear with `null`) the manual price in payment-currency minor units. */
+export function setLinePrice(
+  cart: CartState,
+  productId: number,
+  unitPriceMinor: number | null,
+): CartState {
+  const index = lineIndex(cart, productId)
+  if (index === -1) return cart
+  if (cart.lines[index].unitPriceMinor === unitPriceMinor) return cart
+  const lines = cart.lines.slice()
+  lines[index] = { ...cart.lines[index], unitPriceMinor }
   return { lines }
 }
 
 /**
- * Set (or clear, with `null`) the manually entered USD unit price of a
- * line. Absent lines and unchanged prices return the cart as-is.
+ * Change a line's selling unit. The entered price is cleared because it was
+ * priced per old unit; the quantity number is kept and clamped to stock in
+ * the new unit.
  */
-export function setLinePrice(
+export function setLineUnit(
   cart: CartState,
-  productId: number,
-  unitPriceUsdCents: number | null,
+  product: ProductSummary,
+  unit: ProductUnit,
 ): CartState {
-  const index = lineIndex(cart, productId)
+  const index = lineIndex(cart, product.id)
   if (index === -1) return cart
-  if (cart.lines[index].unitPriceUsdCents === unitPriceUsdCents) return cart
+  const factor = productUnitFactor(product, unit)
+  if (factor === null) return cart
+  const current = cart.lines[index]
+  if (current.unit === unit) return cart
+  const maxQty = maxQtyInUnit(product, unit)
+  if (maxQty < 1) return cart
   const lines = cart.lines.slice()
-  lines[index] = { ...cart.lines[index], unitPriceUsdCents }
+  lines[index] = {
+    ...current,
+    unit,
+    qty: Math.min(current.qty, maxQty),
+    unitPriceMinor: null,
+  }
   return { lines }
 }
 
-/** Remove a product's line entirely (no-op when absent). */
 export function removeLine(cart: CartState, productId: number): CartState {
   if (lineIndex(cart, productId) === -1) return cart
   return { lines: cart.lines.filter((line) => line.productId !== productId) }
 }
 
-/** Quantity on the ticket for one product (0 when absent). */
+/** Entered quantity of the line for a product (in the line's unit). */
 export function cartQty(cart: CartState, productId: number): number {
   return cart.lines.find((line) => line.productId === productId)?.qty ?? 0
 }
 
-/** Total units on the ticket (`Σ qty` over lines). */
 export function cartItemCount(cart: CartState): number {
   return cart.lines.reduce((sum, line) => sum + line.qty, 0)
 }
 
-/**
- * Ticket subtotal in integer USD cents (`Σ qty × unitPriceUsdCents`).
- * Unpriced lines count as 0 — checkout validation blocks them before a
- * sale can be submitted.
- */
-export function subtotalUsdCents(cart: CartState): number {
+/** Ticket subtotal directly in the payment currency's minor units. */
+export function subtotalMinor(cart: CartState): number {
   let total = 0
   for (const line of cart.lines) {
-    if (line.unitPriceUsdCents === null) continue
-    total += line.qty * line.unitPriceUsdCents
+    if (line.unitPriceMinor === null) continue
+    total += line.qty * line.unitPriceMinor
   }
   return total
 }
 
-/** Input for `previewTotals` — the priced subtotal and the payment currency. */
-export interface PreviewTotalsInput {
-  subtotalUsdCents: number
-  /** FX rate for non-USD currencies; must be `null` for USD. */
-  rate: FxRate | null
-  currency: CurrencyCode
-}
-
-export interface PreviewTotals {
-  convertedSubtotalMinor: number
-  totalDueMinor: number
-}
-
 /**
- * Client-side preview of the ticket totals in the payment currency
- * (preview only — the server recalculates authoritatively at checkout).
- * The USD subtotal is converted once via `shared/money`; there is no
- * discount in 1.3, so the amount due is exactly the converted subtotal.
+ * Reconciled USD subtotal in cents, one conversion per priced line at the
+ * pinned rate (the same rule the server uses). Empty/unpriced lines count
+ * as 0; `null` means no non-USD rate is available yet.
  */
-export function previewTotals(input: PreviewTotalsInput): PreviewTotals {
-  const { subtotalUsdCents: subtotal, rate, currency } = input
-  const convertedSubtotalMinor = convertUsdCentsToPaymentMinor(subtotal, rate, currency)
-  return {
-    convertedSubtotalMinor,
-    totalDueMinor: convertedSubtotalMinor,
+export function subtotalUsdCents(
+  cart: CartState,
+  currency: CurrencyCode,
+  rate: FxRate | null,
+): number | null {
+  if (currency !== 'USD' && rate === null) return null
+  const effectiveRate = currency === 'USD' ? null : rate
+  let total = 0
+  for (const line of cart.lines) {
+    if (line.unitPriceMinor === null) continue
+    const lineTotalMinor = line.qty * line.unitPriceMinor
+    total += netUsdCentsFromPaymentMinor(lineTotalMinor, effectiveRate, currency)
   }
+  return total
 }
 
 /** Input for `buildSaleRequest` (see `SaleRequest` in `shared/types.ts`). */
@@ -251,60 +285,79 @@ export interface BuildSaleRequestInput {
   clientRequestId: string
   paymentMethod: PaymentMethod
   paymentCurrency: CurrencyCode
-  /** Cash only: amount tendered, in payment-currency minor units. */
+  /** Today's pinned rate for non-USD currencies; null for USD. */
+  rate: FxRate | null
   tenderedMinor?: number | null
-  /** ShamCash only: receipt number (trimmed here; leading zeros preserved). */
   shamcashReceiptNo?: string | null
-  /** Retry acknowledgement after a duplicate-ShamCash warning. */
   acknowledgeDuplicateShamcash?: boolean
 }
 
 /**
  * Validate the ticket and build the exact `SaleRequest` payload for
- * `POST /api/sales`. Undefined optionals are omitted from the result
- * (never sent as `null`): cash carries `tenderedMinor` only when
- * provided, ShamCash carries the trimmed `shamcashReceiptNo` (required,
- * throws `SHAMCASH_NO_REQUIRED` when blank) and the duplicate
- * acknowledgement only when provided.
- *
- * Throws `CartError` with codes: `EMPTY_CART`, `PRODUCT_NOT_FOUND`,
- * `INSUFFICIENT_STOCK` (details `{ productId }`) for any line whose
- * quantity is not an integer in `[1, onHand]`, `PRICE_REQUIRED` /
- * `PRICE_NOT_ABOVE_COST` (details `{ productId }`) for an unusable
- * manual price, `SHAMCASH_NO_REQUIRED`, and `INVALID_TENDERED` for a
- * negative/non-integer cash tender.
+ * `POST /api/sales`. Throws `CartError` codes: `EMPTY_CART`,
+ * `PRODUCT_NOT_FOUND`, `INSUFFICIENT_STOCK`, `INVALID_UNIT`,
+ * `PRICE_REQUIRED`, `PRICE_NOT_ABOVE_COST`, `RATE_NOT_SET`,
+ * `SHAMCASH_NO_REQUIRED`, `INVALID_TENDERED`.
  */
 export function buildSaleRequest(input: BuildSaleRequestInput): SaleRequest {
-  const { cart, productsById } = input
+  const { cart, productsById, paymentCurrency, rate } = input
   if (cart.lines.length === 0) {
     throw new CartError('EMPTY_CART')
   }
-  const pricedLines = cart.lines.map((line) => {
+  if (paymentCurrency !== 'USD' && rate === null) {
+    throw new CartError('RATE_NOT_SET')
+  }
+  const effectiveRate = paymentCurrency === 'USD' ? null : rate
+
+  const usedBaseQty = new Map<number, number>()
+  const lines = cart.lines.map((line) => {
     const product = productsById.get(line.productId)
     if (product === undefined) {
       throw new CartError('PRODUCT_NOT_FOUND', undefined, { productId: line.productId })
     }
-    if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > product.onHand) {
+    const factor = productUnitFactor(product, line.unit)
+    if (factor === null) {
+      throw new CartError('INVALID_UNIT', undefined, {
+        productId: line.productId,
+        unit: line.unit,
+      })
+    }
+    const baseQty = line.qty * factor
+    const cumulative = (usedBaseQty.get(line.productId) ?? 0) + baseQty
+    if (
+      !Number.isSafeInteger(line.qty) ||
+      line.qty < 1 ||
+      cumulative > product.onHand
+    ) {
       throw new CartError('INSUFFICIENT_STOCK', undefined, { productId: line.productId })
     }
-    const issue = priceIssue(line.unitPriceUsdCents, product.costUsdCents ?? 0)
+    usedBaseQty.set(line.productId, cumulative)
+
+    const floorMinor = unitPriceFloorMinor(
+      product,
+      line.unit,
+      paymentCurrency,
+      effectiveRate,
+    )
+    const issue = priceIssue(line.unitPriceMinor, floorMinor)
     if (issue !== null) {
       throw new CartError(issue, undefined, {
         productId: line.productId,
-        unitPriceUsdCents: line.unitPriceUsdCents,
-        costUsdCents: product.costUsdCents ?? 0,
+        unitPriceMinor: line.unitPriceMinor,
+        unitCostMinor: floorMinor,
       })
     }
     return {
       productId: line.productId,
       qty: line.qty,
-      unitPriceUsdCents: line.unitPriceUsdCents as number,
+      unit: line.unit,
+      unitPriceMinor: line.unitPriceMinor as number,
     }
   })
 
   const request: SaleRequest = {
     clientRequestId: input.clientRequestId,
-    lines: pricedLines,
+    lines,
     paymentMethod: input.paymentMethod,
     paymentCurrency: input.paymentCurrency,
   }
