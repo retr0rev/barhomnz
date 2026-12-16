@@ -164,8 +164,15 @@ export function Inventory({ onKpisChange }: InventoryProps) {
   // hoisted function declaration defined below.
   useEscapeKey(formOpen, closeForm)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  /**
+   * Reload products/categories/KPIs. `silent` refreshes after an in-place
+   * action (edit, archive, adjust, category change) keep the current table
+   * rendered: swapping it for the short loading skeleton collapses the page
+   * height and makes the browser clamp the scroll position back to the top.
+   */
+  const load = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
+    if (!silent) setLoading(true)
     setLoadError(null)
     try {
       const [nextProducts, nextCategories, nextKpis] = await Promise.all([
@@ -180,7 +187,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
     } catch {
       setLoadError(t.inventory.errLoad)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [t])
 
@@ -315,7 +322,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       }
       setFormOpen(false)
       setForm(EMPTY_PRODUCT_FORM)
-      await load()
+      await load({ silent: true })
     } catch (err) {
       setFormError(
         err instanceof ApiRequestError && err.code === 'SKU_CONFLICT'
@@ -334,7 +341,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
     setLoadError(null)
     try {
       await productsApi.archive(product.id)
-      await load()
+      await load({ silent: true })
     } catch {
       setLoadError(t.inventory.errArchive)
     } finally {
@@ -344,7 +351,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
 
   function handleAdjusted() {
     setAdjustProduct(null)
-    void load()
+    void load({ silent: true })
   }
 
   /**
@@ -359,7 +366,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
     setLoadError(null)
     try {
       await productsApi.remove(product.id)
-      await load()
+      await load({ silent: true })
     } catch (err) {
       setLoadError(
         err instanceof ApiRequestError && err.code === 'PRODUCT_IN_USE'
@@ -406,7 +413,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       }
       setCategoryFormOpen(false)
       setCategoryForm(EMPTY_CATEGORY_FORM)
-      await load()
+      await load({ silent: true })
     } catch {
       setCategoryError(t.inventory.errCategorySave)
     } finally {
@@ -419,7 +426,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
     setLoadError(null)
     try {
       await categoriesApi.update(category.id, { active: !category.active })
-      await load()
+      await load({ silent: true })
     } catch {
       setLoadError(t.inventory.errCategorySave)
     } finally {
@@ -435,7 +442,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
     setLoadError(null)
     try {
       await categoriesApi.remove(category.id)
-      await load()
+      await load({ silent: true })
     } catch (err) {
       setLoadError(
         err instanceof ApiRequestError && err.code === 'CATEGORY_IN_USE'
@@ -468,7 +475,7 @@ export function Inventory({ onKpisChange }: InventoryProps) {
       for (const suggestion of missing) {
         await categoriesApi.create({ nameEn: suggestion.nameEn, nameAr: suggestion.nameAr })
       }
-      await load()
+      await load({ silent: true })
       setSuggestedMessage(t.inventory.suggestedDone)
     } catch {
       setSuggestedError(t.inventory.errSuggested)

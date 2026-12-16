@@ -404,11 +404,10 @@ export const en = {
   about: {
     title: 'About Barhomnz',
     version: 'Version',
-    whatsNew: 'What is new in 1.3.2',
+    whatsNew: 'What is new in 1.3.3',
     items: [
-      'A new carton (كرت) product unit alongside piece, dozen, set, pack, and kilogram.',
-      'Carton appears in the product form, quick-create during purchases, and opening-stock import.',
-      'Excel import recognizes كرت, كرتون, كراتين, and carton.',
+      'The page keeps your scroll position after saving an edited product in Inventory, instead of jumping to the top.',
+      'The same applies to archiving, deleting, adjustments, and category actions.',
     ],
     shortcutsTitle: 'Keyboard shortcuts',
     shortcutNav: 'Switch section (POS → Settings)',
