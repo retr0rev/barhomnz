@@ -24,7 +24,12 @@ import * as suppliers from './api/suppliers.ts';
 import * as openingImport from './api/import/opening.ts';
 import * as expenses from './api/expenses.ts';
 import * as auth from './api/auth.ts';
+import * as pin from './api/pin.ts';
 import * as backup from './api/backup.ts';
+import * as customers from './api/customers.ts';
+import * as heldCarts from './api/heldCarts.ts';
+import * as purchaseOrders from './api/purchaseOrders.ts';
+import * as system from './api/system.ts';
 
 /**
  * `pattern` uses `:name` segments; `:rest` at the end matches any
@@ -39,7 +44,14 @@ export const ROUTES = [
   { method: 'POST', pattern: '/api/auth/logout', handler: auth.onRequestPostLogout, public: true },
   { method: 'POST', pattern: '/api/auth/change-password', handler: auth.onRequestPostChangePassword },
 
+  // PIN lock (authenticated)
+  { method: 'GET', pattern: '/api/auth/pin', handler: pin.onRequestGet },
+  { method: 'POST', pattern: '/api/auth/pin/verify', handler: pin.onRequestPostVerify },
+  { method: 'POST', pattern: '/api/auth/pin/set', handler: pin.onRequestPostSet },
+  { method: 'POST', pattern: '/api/auth/pin/remove', handler: pin.onRequestPostRemove },
+
   // Products
+  { method: 'POST', pattern: '/api/products/generate-barcode', handler: products.onRequestGenerateBarcode },
   { method: 'GET', pattern: '/api/products', handler: products.onRequestGet },
   { method: 'POST', pattern: '/api/products', handler: products.onRequestPost },
   { method: 'PATCH', pattern: '/api/products/:id', handler: products.onRequestPatch },
@@ -54,12 +66,33 @@ export const ROUTES = [
 
   // Inventory
   { method: 'GET', pattern: '/api/inventory/kpis', handler: kpis.onRequestGet },
+  { method: 'GET', pattern: '/api/inventory/movements', handler: inventory.onRequestMovements },
   { method: 'GET', pattern: '/api/inventory', handler: inventory.onRequestGet },
 
   // Suppliers
   { method: 'GET', pattern: '/api/suppliers', handler: suppliers.onRequestGet },
   { method: 'POST', pattern: '/api/suppliers', handler: suppliers.onRequestPost },
   { method: 'PATCH', pattern: '/api/suppliers/:id', handler: suppliers.onRequestPatch },
+  { method: 'DELETE', pattern: '/api/suppliers/:id', handler: suppliers.onRequestDelete },
+
+  // Customers + loyalty/debt
+  { method: 'GET', pattern: '/api/customers', handler: customers.onRequestGet },
+  { method: 'POST', pattern: '/api/customers', handler: customers.onRequestPost },
+  { method: 'PATCH', pattern: '/api/customers/:id', handler: customers.onRequestPatch },
+  { method: 'DELETE', pattern: '/api/customers/:id', handler: customers.onRequestDelete },
+  { method: 'POST', pattern: '/api/customers/:id/collect-debt', handler: customers.onRequestCollectDebt },
+
+  // Held carts
+  { method: 'GET', pattern: '/api/held-carts', handler: heldCarts.onRequestGet },
+  { method: 'POST', pattern: '/api/held-carts', handler: heldCarts.onRequestPost },
+  { method: 'DELETE', pattern: '/api/held-carts/:id', handler: heldCarts.onRequestDelete },
+
+  // Purchase orders
+  { method: 'GET', pattern: '/api/purchase-orders', handler: purchaseOrders.onRequestGet },
+  { method: 'POST', pattern: '/api/purchase-orders', handler: purchaseOrders.onRequestPost },
+  { method: 'GET', pattern: '/api/purchase-orders/:id', handler: purchaseOrders.onRequestGet },
+  { method: 'POST', pattern: '/api/purchase-orders/:id/receive', handler: purchaseOrders.onRequestReceive },
+  { method: 'POST', pattern: '/api/purchase-orders/:id/cancel', handler: purchaseOrders.onRequestCancel },
 
   // Purchases + supplier payments
   { method: 'GET', pattern: '/api/purchases', handler: purchases.onRequestGet },
@@ -105,6 +138,10 @@ export const ROUTES = [
   // Settings
   { method: 'GET', pattern: '/api/settings', handler: settings.onRequestGet },
   { method: 'PUT', pattern: '/api/settings', handler: settings.onRequestPut },
+
+  // System (db info, guarded reset)
+  { method: 'GET', pattern: '/api/system/db-info', handler: system.onRequestDbInfo },
+  { method: 'POST', pattern: '/api/system/reset', handler: system.onRequestReset },
 
   // Reports (single catch-all handler; it parses the sub-path itself)
   { method: 'GET', pattern: '/api/reports/:rest', handler: reports.onRequest },

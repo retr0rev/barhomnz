@@ -1,0 +1,1656 @@
+﻿/**
+ * POS page (Barhomnz 2.0) — product grid + current cart + payment/hold flow.
+ *
+ * Layout and UX follow Raseed's POS: left product area (header, held orders,
+ * currency switch, barcode/search input, category chips, favorite filter,
+ * card grid) and a right cart panel (customer, lines with unit + manual
+ * payment-currency price, discount, live tax/total, F9 checkout).
+ *
+ * Pricing is computed client-side with `saleCalc` (`calcCartTotals`) as a
+ * live mirror of the server rules; the server stays authoritative at
+ * checkout. The cart's discount is stored as `DiscountState`
+ * (`{kind:'percent',percent} | {kind:'amount',minor} | null`) and the
+ * applied amount is clamped to the gross total.
+ */
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
+import {
+  ChevronLeft,
+  CircleCheck,
+  History,
+  Minus,
+  PauseCircle,
+  Plus,
+  ScanBarcode,
+  ShoppingCart,
+  Star,
+  Tag,
+  Trash2,
+  UserRound,
+  X,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import type { CurrencyCode, ProductUnit } from '../../shared/types'
+import {
+  customersApi,
+  heldCartsApi,
+  parseSettingsV2,
+  productsApi,
+  type CustomerDto,
+  type HeldCartDto,
+  type ProductSummary,
+  type SaleDtoV2,
+} from '../lib/api'
+import { maxQtyInUnit, priceIssue, unitPriceFloorMinor } from '../lib/cart'
+import type { SaleCalcLineInput } from '../lib/saleCalc'
+import { productUnitFactor } from '../lib/units'
+import {
+  apiErrorText,
+  calcTotalsSafe,
+  computeDiscountTotalMinor,
+  defaultUnitPriceMinor,
+  displayBasePriceMinor,
+  initialUnitForProduct,
+  parseHeldPayload,
+  unitOptionsForLine,
+  type DiscountState,
+  type PosLine,
+} from '../lib/cartV2'
+import { CURRENCIES, CURRENCY_META, UNIT_LABELS } from '../lib/constants'
+import {
+  formatItemCount,
+  formatMoney,
+  formatPercentBp,
+  formatQty,
+  getInitials,
+  normalizeDigits,
+  parseMoneyInput,
+  toMajorInput,
+} from '../lib/format'
+import { formatRateDisplay, isRateStale } from '../lib/rates'
+import { useLoad } from '../lib/hooks'
+import { navigate } from '../lib/router'
+import { CategoryIcon } from '../lib/icons'
+import { cn } from '../lib/cn'
+import { useAppStore } from '../store/useAppStore'
+import { useI18n } from '../i18n'
+import { fill, tr } from '../i18n/v2/tr'
+import posStrings from '../i18n/v2/pos'
+import { Badge } from '../components/kit/Badge'
+import { Button } from '../components/kit/Button'
+import { ConfirmDialog } from '../components/kit/ConfirmDialog'
+import { EmptyState } from '../components/kit/EmptyState'
+import { Field } from '../components/kit/Field'
+import { Input } from '../components/kit/Input'
+import { Modal } from '../components/kit/Modal'
+import { PageHeader } from '../components/kit/PageHeader'
+import { Segmented } from '../components/kit/Segmented'
+import { Skeleton } from '../components/kit/Skeleton'
+import { DiscountModal } from '../components/pos/DiscountModal'
+import { CustomerPickerModal } from '../components/pos/CustomerPickerModal'
+import { HeldCartsModal } from '../components/pos/HeldCartsModal'
+import { PaymentModal } from '../components/pos/PaymentModal'
+import { ReceiptModal } from '../components/ReceiptView'
+
+const FALLBACK_COLOR = '#4F46E5'
+
+type Lang = 'ar' | 'en'
+
+function biName(
+  item: { nameAr?: string | null; nameEn?: string | null },
+  lang: Lang,
+  fallback = '',
+): string {
+  const primary = lang === 'ar' ? item.nameAr : item.nameEn
+  const secondary = lang === 'ar' ? item.nameEn : item.nameAr
+  return primary || secondary || fallback
+}
+
+type IssueCode = 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST'
+
+function QtyStepper({
+  value,
+  max,
+  ariaLabel,
+  onChange,
+}: {
+  value: number
+  max: number
+  ariaLabel: string
+  onChange: (next: number) => void
+}) {
+  const { lang } = useI18n()
+  const s = tr(posStrings, lang)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+
+  const commit = () => {
+    const normalized = normalizeDigits(draft).trim()
+    const parsed = Number(normalized)
+    setEditing(false)
+    if (!normalized || !Number.isFinite(parsed)) return
+    const next = Math.min(Math.max(Math.trunc(parsed), 1), Math.max(1, max))
+    onChange(next)
+  }
+
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit()
+          if (e.key === 'Escape') setEditing(false)
+        }}
+        inputMode="numeric"
+        aria-label={ariaLabel}
+        className="num h-7 w-[58px] rounded-lg border border-brand/50 bg-surface text-center text-[12px] font-semibold text-ink outline-none focus:ring-2 focus:ring-ring/25"
+      />
+    )
+  }
+
+  const safeMax = Math.max(1, max)
+  return (
+    <div className="inline-flex items-center rounded-lg border border-line bg-surface-2">
+      <button
+        type="button"
+        onClick={() => onChange(Math.max(1, value - 1))}
+        disabled={value <= 1}
+        aria-label={s.cart.qtyDecrease}
+        title={s.cart.qtyDecrease}
+        className="flex size-7 items-center justify-center rounded-s-lg text-muted transition hover:bg-surface hover:text-ink disabled:opacity-30"
+      >
+        <Minus className="size-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(String(value))
+          setEditing(true)
+        }}
+        title={s.cart.qtyEditTitle}
+        aria-label={ariaLabel}
+        className="num h-7 min-w-[36px] px-1.5 text-center text-[12px] font-semibold text-ink transition hover:bg-surface"
+      >
+        {formatQty(value, lang)}
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange(Math.min(safeMax, value + 1))}
+        disabled={value >= safeMax}
+        aria-label={s.cart.qtyIncrease}
+        title={s.cart.qtyIncrease}
+        className="flex size-7 items-center justify-center rounded-e-lg text-muted transition hover:bg-surface hover:text-ink disabled:opacity-30"
+      >
+        <Plus className="size-3.5" />
+      </button>
+    </div>
+  )
+}
+
+function CartLineRow({
+  line,
+  product,
+  currency,
+  floorMinor,
+  issue,
+  priceText,
+  onPriceChange,
+  onUnitChange,
+  onQtyChange,
+  onRemove,
+}: {
+  line: PosLine
+  product: ProductSummary
+  currency: CurrencyCode
+  floorMinor: number | null
+  issue: IssueCode | null
+  priceText: string
+  onPriceChange: (text: string) => void
+  onUnitChange: (unit: ProductUnit) => void
+  onQtyChange: (qty: number) => void
+  onRemove: () => void
+}) {
+  const { lang } = useI18n()
+  const s = tr(posStrings, lang)
+  const name = biName(product, lang, product.sku || '—')
+  const color = product.categoryColor ?? FALLBACK_COLOR
+  const maxQty = maxQtyInUnit(product, line.unit)
+  const options = unitOptionsForLine(product, line.unit)
+  const unitLabel = UNIT_LABELS[line.unit][lang]
+  const lineTotal =
+    line.unitPriceMinor !== null ? line.qty * line.unitPriceMinor : null
+  const symbol = CURRENCY_META[currency].symbol
+
+  return (
+    <div className="flex gap-2.5 border-b border-line/70 py-3 last:border-b-0">
+      <div
+        className="flex size-10 shrink-0 items-center justify-center rounded-xl"
+        style={{
+          backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
+          color,
+        }}
+      >
+        <CategoryIcon name={product.categoryIcon} className="size-5" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <p className="line-clamp-2 text-[12.5px] font-medium leading-5 text-ink">{name}</p>
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={fill(s.cart.removeAria, { name })}
+            title={s.cart.removeTitle}
+            className="-me-1 -mt-1 flex size-6 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-danger-soft hover:text-danger"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <select
+            value={line.unit}
+            onChange={(e) => onUnitChange(e.target.value as ProductUnit)}
+            aria-label={fill(s.cart.unitAria, { name })}
+            className="h-8 shrink-0 rounded-lg border border-line bg-surface px-2 text-[11.5px] font-medium text-ink outline-none transition focus:border-brand/60 focus:ring-2 focus:ring-ring/25"
+          >
+            {options.map((option) => (
+              <option key={option.unit} value={option.unit}>
+                {UNIT_LABELS[option.unit][lang]}
+              </option>
+            ))}
+          </select>
+          <div className="relative min-w-0 flex-1">
+            <input
+              type="text"
+              inputMode="decimal"
+              dir="ltr"
+              autoComplete="off"
+              aria-label={fill(s.cart.priceAria, { name })}
+              aria-invalid={issue !== null}
+              value={priceText}
+              onChange={(e) => onPriceChange(e.target.value)}
+              placeholder={s.cart.pricePlaceholder}
+              className={cn(
+                'num h-8 w-full rounded-lg border bg-surface px-2 pe-8 text-end text-[12.5px] font-medium text-ink outline-none transition focus:ring-2',
+                issue !== null
+                  ? 'border-danger/60 focus:border-danger focus:ring-danger/20'
+                  : 'border-line focus:border-brand/60 focus:ring-ring/25',
+              )}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-[10px] font-semibold text-muted"
+            >
+              {symbol}
+            </span>
+          </div>
+        </div>
+
+        {floorMinor !== null ? (
+          <p className="mt-1 text-[10px] text-muted">
+            {fill(s.cart.floorHint, {
+              price: formatMoney(floorMinor, currency, lang),
+              unit: unitLabel,
+            })}
+          </p>
+        ) : null}
+        {issue !== null ? (
+          <p className="mt-0.5 text-[10.5px] font-medium text-danger">
+            {issue === 'PRICE_REQUIRED'
+              ? s.cart.issuePriceRequired
+              : s.cart.issuePriceNotAboveCost}
+          </p>
+        ) : null}
+
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <QtyStepper
+            value={line.qty}
+            max={maxQty}
+            ariaLabel={fill(s.cart.qtyAria, { name })}
+            onChange={onQtyChange}
+          />
+          <span className="num text-[13px] font-semibold text-ink">
+            {lineTotal !== null ? formatMoney(lineTotal, currency, lang) : '—'}
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default function PosPage() {
+  const { lang } = useI18n()
+  const s = tr(posStrings, lang)
+
+  const storeSettings = useAppStore((state) => state.settings)
+  const settings = useMemo(() => storeSettings ?? parseSettingsV2(null), [storeSettings])
+  const categories = useAppStore((state) => state.categories)
+  const rates = useAppStore((state) => state.rates)
+  const refreshRates = useAppStore((state) => state.refreshRates)
+  const bumpData = useAppStore((state) => state.bumpData)
+
+  const productsLoad = useLoad(() => productsApi.list(), [])
+  const heldLoad = useLoad(() => heldCartsApi.list(), [])
+  const products = useMemo(() => productsLoad.data ?? [], [productsLoad.data])
+  const held = heldLoad.data ?? []
+  const productsById = useMemo(
+    () => new Map(products.map((product) => [product.id, product])),
+    [products],
+  )
+  const categoryMap = useMemo(
+    () => new Map(categories.map((category) => [category.id, category])),
+    [categories],
+  )
+
+  const [lines, setLines] = useState<PosLine[]>([])
+  const [priceTexts, setPriceTexts] = useState<Record<number, string>>({})
+  const [customer, setCustomer] = useState<CustomerDto | null>(null)
+  const [discount, setDiscount] = useState<DiscountState>(null)
+  const [note, setNote] = useState('')
+  const [currency, setCurrency] = useState<CurrencyCode>(settings.defaultCurrency)
+
+  const [query, setQuery] = useState('')
+  const [categoryId, setCategoryId] = useState<number | 'all'>('all')
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+
+  const [customerOpen, setCustomerOpen] = useState(false)
+  const [discountOpen, setDiscountOpen] = useState(false)
+  const [heldOpen, setHeldOpen] = useState(false)
+  const [holdOpen, setHoldOpen] = useState(false)
+  const [holdLabel, setHoldLabel] = useState('')
+  const [holdSaving, setHoldSaving] = useState(false)
+  const [paymentOpen, setPaymentOpen] = useState(false)
+  const [receiptOpen, setReceiptOpen] = useState(false)
+  const [receiptSale, setReceiptSale] = useState<SaleDtoV2 | null>(null)
+  const [clearOpen, setClearOpen] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  /* ----------------------------- pricing ---------------------------- */
+
+  const rateFor = (code: CurrencyCode) =>
+    code === 'USD' ? null : ((rates ? rates[code] : null) ?? null)
+  const rate = rateFor(currency)
+  const effectiveRate = currency === 'USD' ? null : rate
+  const calcRate = effectiveRate
+  const ratePresent = currency === 'USD' || rate !== null
+  const rateStale = currency !== 'USD' && rate !== null && isRateStale(rate)
+
+  const calcLines = useMemo<SaleCalcLineInput[]>(
+    () =>
+      lines.map((line) => {
+        const product = productsById.get(line.productId)
+        if (!product) {
+          return {
+            productId: line.productId,
+            qty: line.qty,
+            unit: line.unit,
+            unitFactor: 1,
+            unitPriceMinor: line.unitPriceMinor ?? 0,
+            unitCostUsdCents: 0,
+            taxRateBp: null,
+          }
+        }
+        return {
+          productId: product.id,
+          sku: product.sku,
+          nameEn: product.nameEn,
+          nameAr: product.nameAr,
+          qty: line.qty,
+          unit: line.unit,
+          unitFactor: productUnitFactor(product, line.unit) ?? 1,
+          unitPriceMinor: line.unitPriceMinor ?? 0,
+          unitCostUsdCents: product.costUsdCents ?? 0,
+          taxRateBp: product.taxRateBp ?? null,
+        }
+      }),
+    [lines, productsById],
+  )
+
+  const grossTotals = useMemo(
+    () =>
+      calcTotalsSafe(calcLines, {
+        currency,
+        rate: calcRate,
+        discountTotalMinor: 0,
+        taxRateBp: settings.taxRateBp,
+        taxInclusive: settings.taxInclusive,
+      }),
+    [calcLines, currency, calcRate, settings.taxRateBp, settings.taxInclusive],
+  )
+
+  const discountTotalMinor = useMemo(
+    () => computeDiscountTotalMinor(discount, grossTotals.grossTotalMinor),
+    [discount, grossTotals.grossTotalMinor],
+  )
+
+  const totals = useMemo(
+    () =>
+      calcTotalsSafe(calcLines, {
+        currency,
+        rate: calcRate,
+        discountTotalMinor,
+        taxRateBp: settings.taxRateBp,
+        taxInclusive: settings.taxInclusive,
+      }),
+    [
+      calcLines,
+      currency,
+      calcRate,
+      discountTotalMinor,
+      settings.taxRateBp,
+      settings.taxInclusive,
+    ],
+  )
+
+  const hasDiscount = totals.discountPaymentMinor > 0
+
+  /* --------------------------- product grid ------------------------- */
+
+  const filteredProducts = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return products
+      .filter((product) => {
+        if (categoryId !== 'all' && product.categoryId !== categoryId) return false
+        if (favoritesOnly && !product.isFavorite) return false
+        if (!q) return true
+        const haystack = `${product.nameEn ?? ''} ${product.nameAr ?? ''} ${product.sku} ${product.barcode ?? ''}`.toLowerCase()
+        return haystack.includes(q)
+      })
+      .sort(
+        (a, b) =>
+          Number(b.isFavorite) - Number(a.isFavorite) ||
+          biName(a, lang, a.sku).localeCompare(biName(b, lang, b.sku), lang === 'ar' ? 'ar' : 'en'),
+      )
+  }, [products, categoryId, favoritesOnly, query, lang])
+
+  const categoryCounts = useMemo(() => {
+    const map = new Map<number, number>()
+    for (const product of products) {
+      if (product.categoryId !== null) {
+        map.set(product.categoryId, (map.get(product.categoryId) ?? 0) + 1)
+      }
+    }
+    return map
+  }, [products])
+
+  /* ----------------------------- modals ----------------------------- */
+
+  const anyModal =
+    customerOpen ||
+    discountOpen ||
+    heldOpen ||
+    holdOpen ||
+    paymentOpen ||
+    receiptOpen ||
+    clearOpen
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => searchRef.current?.focus())
+    return () => cancelAnimationFrame(raf)
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (anyModal) return
+      const target = e.target as HTMLElement | null
+      const typing =
+        !!target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      if (e.key === 'F9' && lines.length > 0) {
+        e.preventDefault()
+        openPayment()
+      } else if (e.key === '/' && !typing) {
+        e.preventDefault()
+        searchRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  /* -------------------------- cart mutations ------------------------ */
+
+  const productName = (product: ProductSummary) => biName(product, lang, product.sku || '—')
+
+  const setPriceTextFor = (productId: number, text: string) => {
+    setPriceTexts((previous) => ({ ...previous, [productId]: text }))
+  }
+
+  const addProduct = (product: ProductSummary, addQty = 1) => {
+    const name = productName(product)
+    if (product.onHand <= 0) {
+      toast.error(fill(s.pos.outOfStockToast, { name }))
+      return
+    }
+    const existing = lines.find((line) => line.productId === product.id)
+    if (existing) {
+      const maxQty = maxQtyInUnit(product, existing.unit)
+      if (existing.qty >= maxQty) {
+        toast.error(
+          fill(s.pos.maxStockToast, {
+            name,
+            qty: `${formatQty(maxQty, lang)} ${UNIT_LABELS[existing.unit][lang]}`,
+          }),
+        )
+        return
+      }
+      setLines((previous) =>
+        previous.map((line) =>
+          line.productId === product.id
+            ? { ...line, qty: Math.min(maxQty, line.qty + addQty) }
+            : line,
+        ),
+      )
+      return
+    }
+    const unit = initialUnitForProduct(product)
+    if (unit === null) {
+      toast.error(fill(s.pos.unavailableToast, { name }))
+      return
+    }
+    const maxQty = maxQtyInUnit(product, unit)
+    if (maxQty < 1) {
+      toast.error(fill(s.pos.unavailableToast, { name }))
+      return
+    }
+    const qty = Math.min(Math.max(Math.trunc(addQty), 1), maxQty)
+    const defaultPrice = defaultUnitPriceMinor(
+      product,
+      unit,
+      currency,
+      currency === 'USD' ? null : rate,
+    )
+    setLines((previous) =>
+      previous.some((line) => line.productId === product.id)
+        ? previous
+        : [...previous, { productId: product.id, qty, unit, unitPriceMinor: defaultPrice }],
+    )
+    setPriceTexts((previous) => ({
+      ...previous,
+      [product.id]: defaultPrice !== null ? toMajorInput(defaultPrice, currency) : '',
+    }))
+  }
+
+  const setLineQty = (productId: number, qty: number) => {
+    const product = productsById.get(productId)
+    if (!product) return
+    setLines((previous) =>
+      previous.map((line) => {
+        if (line.productId !== productId) return line
+        const maxQty = Math.max(1, maxQtyInUnit(product, line.unit))
+        const next = Math.min(Math.max(Math.trunc(qty), 1), maxQty)
+        return next === line.qty ? line : { ...line, qty: next }
+      }),
+    )
+  }
+
+  const handleUnitChange = (productId: number, newUnit: ProductUnit) => {
+    const product = productsById.get(productId)
+    if (!product) return
+    const maxQty = maxQtyInUnit(product, newUnit)
+    if (maxQty < 1) {
+      toast.error(fill(s.pos.unavailableToast, { name: productName(product) }))
+      return
+    }
+    const nextPrice = defaultUnitPriceMinor(
+      product,
+      newUnit,
+      currency,
+      currency === 'USD' ? null : rate,
+    )
+    setLines((previous) =>
+      previous.map((line) =>
+        line.productId === productId
+          ? {
+              ...line,
+              unit: newUnit,
+              qty: Math.min(line.qty, maxQty),
+              unitPriceMinor: nextPrice,
+            }
+          : line,
+      ),
+    )
+    setPriceTextFor(productId, nextPrice !== null ? toMajorInput(nextPrice, currency) : '')
+  }
+
+  const handlePriceChange = (productId: number, text: string) => {
+    setPriceTextFor(productId, text)
+    let minor: number | null = null
+    if (text.trim() !== '') {
+      const parsed = parseMoneyInput(text, currency)
+      minor = Number.isFinite(parsed) && parsed > 0 ? parsed : null
+    }
+    setLines((previous) =>
+      previous.map((line) =>
+        line.productId === productId ? { ...line, unitPriceMinor: minor } : line,
+      ),
+    )
+  }
+
+  const removeLine = (productId: number) => {
+    setLines((previous) => previous.filter((line) => line.productId !== productId))
+    setPriceTexts((previous) => {
+      if (!(productId in previous)) return previous
+      const next = { ...previous }
+      delete next[productId]
+      return next
+    })
+  }
+
+  const resetCart = () => {
+    setLines([])
+    setPriceTexts({})
+    setCustomer(null)
+    setDiscount(null)
+    setNote('')
+    setQuery('')
+  }
+
+  const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
+    if (nextCurrency === currency) return
+    setCurrency(nextCurrency)
+    // Prices are entered in the payment currency: recompute every line's
+    // default price in the new currency and drop manual overrides.
+    const nextRate = nextCurrency === 'USD' ? null : rateFor(nextCurrency)
+    const nextLines = lines.map((line) => {
+      const product = productsById.get(line.productId)
+      const defaultPrice = product
+        ? defaultUnitPriceMinor(product, line.unit, nextCurrency, nextRate)
+        : null
+      return { ...line, unitPriceMinor: defaultPrice }
+    })
+    setLines(nextLines)
+    const nextTexts: Record<number, string> = {}
+    for (const line of nextLines) {
+      nextTexts[line.productId] =
+        line.unitPriceMinor !== null ? toMajorInput(line.unitPriceMinor, nextCurrency) : ''
+    }
+    setPriceTexts(nextTexts)
+    // Fixed-amount discounts are denominated in the payment currency.
+    if (discount?.kind === 'amount') setDiscount(null)
+  }
+
+  /* ---------------------------- checkout ---------------------------- */
+
+  const openPayment = () => {
+    if (lines.length === 0) return
+    if (currency !== 'USD' && rate === null) {
+      toast.error(s.errors.rateNotSet)
+      return
+    }
+    for (const line of lines) {
+      const product = productsById.get(line.productId)
+      if (!product) {
+        toast.error(s.errors.productNotFound)
+        return
+      }
+      const floorMinor = unitPriceFloorMinor(product, line.unit, currency, effectiveRate)
+      if (priceIssue(line.unitPriceMinor, floorMinor) !== null) {
+        toast.error(s.cart.checkoutPriceIssueToast)
+        return
+      }
+    }
+    if (totals.totalDueMinor <= 0) {
+      toast.error(s.cart.zeroTotalToast)
+      return
+    }
+    setPaymentOpen(true)
+  }
+
+  const closePayment = () => {
+    setPaymentOpen(false)
+    requestAnimationFrame(() => searchRef.current?.focus())
+  }
+
+  const handleSaleErrorCode = (code: string) => {
+    if (code === 'INSUFFICIENT_STOCK' || code === 'PRODUCT_NOT_FOUND') {
+      void productsLoad.reload()
+    }
+    if (code === 'RATE_NOT_SET') {
+      void refreshRates()
+    }
+  }
+
+  const handleSaleSuccess = (sale: SaleDtoV2) => {
+    setPaymentOpen(false)
+    setReceiptSale(sale)
+    setReceiptOpen(true)
+    resetCart()
+    void productsLoad.reload()
+    void heldLoad.reload()
+    bumpData()
+    toast.success(fill(s.toasts.saleDone, { no: sale.receiptNo }))
+  }
+
+  const closeReceipt = () => {
+    setReceiptOpen(false)
+    requestAnimationFrame(() => searchRef.current?.focus())
+  }
+
+  /* ------------------------------ hold ------------------------------ */
+
+  const openHoldModal = () => {
+    if (lines.length === 0) return
+    setHoldLabel(`${s.held.defaultLabel} ${held.length + 1}`)
+    setHoldOpen(true)
+  }
+
+  const submitHold = async () => {
+    if (lines.length === 0 || holdSaving) return
+    const label = holdLabel.trim()
+    if (!label) {
+      toast.error(s.held.labelRequired)
+      return
+    }
+    setHoldSaving(true)
+    try {
+      const payload = {
+        v: 1 as const,
+        lines: lines.map((line) => ({
+          productId: line.productId,
+          qty: line.qty,
+          unit: line.unit,
+          unitPriceMinor: line.unitPriceMinor,
+        })),
+        customerId: customer?.id ?? null,
+        discount,
+        currency,
+        note,
+      }
+      await heldCartsApi.create({
+        label,
+        customerId: customer?.id ?? null,
+        payload: JSON.stringify(payload),
+        totalMinor: totals.totalDueMinor,
+        currency,
+        itemCount: lines.length,
+      })
+      setHoldOpen(false)
+      resetCart()
+      await heldLoad.reload()
+      toast.success(s.held.savedToast)
+      requestAnimationFrame(() => searchRef.current?.focus())
+    } catch (e) {
+      toast.error(apiErrorText(e, s.held.holdError))
+    } finally {
+      setHoldSaving(false)
+    }
+  }
+
+  const resumeHeld = async (cart: HeldCartDto) => {
+    const payload = parseHeldPayload(cart.payload, cart.currency)
+    if (!payload) {
+      toast.error(s.held.parseError)
+      return
+    }
+    const targetCurrency = payload.currency
+    const targetRate = rateFor(targetCurrency)
+    const nextLines: PosLine[] = []
+    let skipped = 0
+    let clamped = false
+    let adjustedUnit = false
+
+    for (const item of payload.lines) {
+      const product = productsById.get(item.productId)
+      if (!product || product.onHand <= 0) {
+        skipped += 1
+        continue
+      }
+      let unit = item.unit
+      let unitChanged = false
+      if (
+        unit === null ||
+        productUnitFactor(product, unit) === null ||
+        maxQtyInUnit(product, unit) < 1
+      ) {
+        unit = initialUnitForProduct(product)
+        unitChanged = true
+      }
+      if (unit === null) {
+        skipped += 1
+        continue
+      }
+      const maxQty = maxQtyInUnit(product, unit)
+      const qty = Math.min(Math.max(Math.trunc(item.qty), 1), maxQty)
+      if (qty !== item.qty) clamped = true
+      if (unitChanged) adjustedUnit = true
+      const price = unitChanged
+        ? defaultUnitPriceMinor(product, unit, targetCurrency, targetRate)
+        : item.unitPriceMinor !== null &&
+            Number.isSafeInteger(item.unitPriceMinor) &&
+            item.unitPriceMinor > 0
+          ? item.unitPriceMinor
+          : null
+      if (nextLines.some((line) => line.productId === product.id)) {
+        skipped += 1
+        continue
+      }
+      nextLines.push({ productId: product.id, qty, unit, unitPriceMinor: price })
+    }
+
+    if (nextLines.length === 0) {
+      toast.error(s.held.nothingAvailable)
+      return
+    }
+
+    let nextCustomer: CustomerDto | null = null
+    if (payload.customerId !== null) {
+      try {
+        const list = await customersApi.list()
+        nextCustomer = list.find((entry) => entry.id === payload.customerId) ?? null
+      } catch {
+        nextCustomer = null
+      }
+    }
+
+    const nextTexts: Record<number, string> = {}
+    for (const line of nextLines) {
+      nextTexts[line.productId] =
+        line.unitPriceMinor !== null ? toMajorInput(line.unitPriceMinor, targetCurrency) : ''
+    }
+    setLines(nextLines)
+    setPriceTexts(nextTexts)
+    setCustomer(nextCustomer)
+    setDiscount(payload.discount)
+    setCurrency(targetCurrency)
+    setNote(payload.note)
+    setQuery('')
+    setCategoryId('all')
+    setFavoritesOnly(false)
+    try {
+      await heldCartsApi.remove(cart.id)
+    } catch {
+      /* non-fatal: the cart stays listed if deletion failed */
+    }
+    await heldLoad.reload()
+    setHeldOpen(false)
+    if (skipped > 0) toast.info(fill(s.held.skipped, { count: skipped }))
+    if (clamped) toast.info(s.held.clamped)
+    if (adjustedUnit) toast.info(s.held.adjustedUnit)
+    toast.success(fill(s.held.resumed, { label: cart.label }))
+    requestAnimationFrame(() => searchRef.current?.focus())
+  }
+
+  const deleteHeld = async (id: number) => {
+    try {
+      await heldCartsApi.remove(id)
+      await heldLoad.reload()
+      toast.success(s.held.deletedToast)
+    } catch (e) {
+      toast.error(apiErrorText(e, s.held.deleteError))
+    }
+  }
+
+  /* ----------------------------- search ----------------------------- */
+
+  const onSearchKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    const q = query.trim().toLowerCase()
+    if (!q) return
+    const exact = products.find(
+      (product) =>
+        (product.barcode ?? '').toLowerCase() === q || product.sku.toLowerCase() === q,
+    )
+    if (exact) {
+      addProduct(exact)
+      setQuery('')
+      searchRef.current?.focus()
+      return
+    }
+    if (filteredProducts.length === 1) {
+      addProduct(filteredProducts[0])
+      setQuery('')
+      searchRef.current?.focus()
+      return
+    }
+    if (filteredProducts.length === 0) {
+      toast.error(s.pos.searchNotFound)
+    }
+  }
+
+  const clearFilters = () => {
+    setQuery('')
+    setCategoryId('all')
+    setFavoritesOnly(false)
+    searchRef.current?.focus()
+  }
+
+  const paymentLines = useMemo(
+    () =>
+      lines.flatMap((line) =>
+        line.unitPriceMinor === null
+          ? []
+          : [
+              {
+                productId: line.productId,
+                qty: line.qty,
+                unit: line.unit,
+                unitPriceMinor: line.unitPriceMinor,
+              },
+            ],
+      ),
+    [lines],
+  )
+
+  const productsReady = productsLoad.data !== null
+  const checkoutSymbol = CURRENCY_META[currency].symbol
+  const discountButtonLabel = hasDiscount
+    ? discount?.kind === 'percent'
+      ? fill(s.cart.discountPercentLabel, {
+          percent: formatPercentBp(Math.round(discount.percent * 100), 1, lang),
+        })
+      : s.cart.discountLabel
+    : s.cart.discountAdd
+
+  return (
+    <div className="flex h-full min-h-0 gap-4 p-4 xl:gap-5 xl:p-5">
+      <section className="flex min-w-0 flex-1 flex-col">
+        <PageHeader
+          className="mb-3"
+          title={s.pos.title}
+          description={s.pos.description}
+          actions={
+            <>
+              <Button
+                variant="secondary"
+                icon={<History className="size-4" />}
+                aria-label={s.pos.heldAria}
+                onClick={() => setHeldOpen(true)}
+              >
+                {s.pos.heldButton}
+                {held.length > 0 ? (
+                  <Badge tone="accent" className="ms-1 px-2">
+                    {held.length}
+                  </Badge>
+                ) : null}
+              </Button>
+              <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-1.5 shadow-sm">
+                <span className="ps-2 text-[11px] font-medium text-muted">
+                  {s.pos.currencyLabel}
+                </span>
+                <Segmented
+                  size="sm"
+                  value={currency}
+                  onChange={(value) => handleCurrencyChange(value as CurrencyCode)}
+                  options={CURRENCIES.map((code) => {
+                    const codeRate = rateFor(code)
+                    return {
+                      value: code,
+                      label: (
+                        <span dir="ltr" className="num inline-flex items-center gap-1">
+                          {code} {CURRENCY_META[code].symbol}
+                        </span>
+                      ),
+                      title: fill(s.pos.currencyOptionTitle, {
+                        name: CURRENCY_META[code].name[lang],
+                        rate: codeRate
+                          ? formatRateDisplay(codeRate.unitsPerUsd, lang)
+                          : '—',
+                        symbol: CURRENCY_META[code].symbol,
+                      }),
+                    }
+                  })}
+                />
+              </div>
+            </>
+          }
+        />
+
+        {productsLoad.error && productsReady ? (
+          <div
+            role="alert"
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/25 bg-danger-soft px-3.5 py-2 text-[12px] text-danger"
+          >
+            <span>
+              {fill(s.pos.refreshErrorBanner, { message: productsLoad.error })}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void productsLoad.reload()}
+            >
+              {s.common.retry}
+            </Button>
+          </div>
+        ) : null}
+
+        <Input
+          ref={searchRef}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onSearchKeyDown}
+          leading={<ScanBarcode className="size-[18px]" />}
+          trailing={
+            query ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('')
+                  searchRef.current?.focus()
+                }}
+                aria-label={s.pos.clearSearchAria}
+                className="flex size-6 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : (
+              <kbd className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
+                {s.pos.enterKey}
+              </kbd>
+            )
+          }
+          placeholder={s.pos.searchPlaceholder}
+          aria-label={s.pos.searchAria}
+          className="h-12 rounded-2xl bg-surface pe-12 text-[13.5px] shadow-soft"
+          autoComplete="off"
+        />
+
+        <div className="mt-3 flex items-center gap-2">
+          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setCategoryId('all')}
+              aria-pressed={categoryId === 'all'}
+              className={cn(
+                'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition',
+                categoryId === 'all'
+                  ? 'bg-brand text-[color:var(--brand-ink)] shadow-sm'
+                  : 'border border-line bg-surface text-muted hover:border-brand/30 hover:text-ink',
+              )}
+            >
+              {s.pos.categoryAll}
+              <span
+                className={cn(
+                  'num text-[10px]',
+                  categoryId === 'all' ? 'opacity-75' : 'opacity-60',
+                )}
+              >
+                {products.length}
+              </span>
+            </button>
+            {categories.map((category) => {
+              const count = categoryCounts.get(category.id) ?? 0
+              const active = categoryId === category.id
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  onClick={() => setCategoryId(category.id)}
+                  aria-pressed={active}
+                  className={cn(
+                    'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition',
+                    active
+                      ? 'bg-brand text-[color:var(--brand-ink)] shadow-sm'
+                      : 'border border-line bg-surface text-muted hover:border-brand/30 hover:text-ink',
+                  )}
+                >
+                  <span
+                    className="size-1.5 rounded-full"
+                    style={{
+                      backgroundColor: active ? 'currentColor' : category.color,
+                      opacity: active ? 0.8 : 1,
+                    }}
+                  />
+                  <CategoryIcon name={category.icon} className="size-3.5" />
+                  {biName(category, lang, String(category.id))}
+                  <span className="num text-[10px] opacity-60">{count}</span>
+                </button>
+              )
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => setFavoritesOnly((value) => !value)}
+            aria-label={s.pos.favoritesOnlyAria}
+            aria-pressed={favoritesOnly}
+            title={s.pos.favoritesOnlyAria}
+            className={cn(
+              'flex size-8 shrink-0 items-center justify-center rounded-full border transition',
+              favoritesOnly
+                ? 'border-accent/40 bg-accent-soft text-accent'
+                : 'border-line bg-surface text-muted hover:border-brand/30 hover:text-ink',
+            )}
+          >
+            <Star className={cn('size-4', favoritesOnly && 'fill-accent')} />
+          </button>
+        </div>
+
+        <div className="thin-scroll mt-3 grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(156px,1fr))] content-start gap-3 overflow-y-auto pb-2 pe-1">
+          {productsLoad.loading && !productsReady ? (
+            Array.from({ length: 10 }).map((_, index) => (
+              <Skeleton key={index} className="h-[172px] rounded-[18px]" />
+            ))
+          ) : productsLoad.error && !productsReady ? (
+            <div className="col-span-full">
+              <EmptyState
+                icon={<ScanBarcode className="size-6" />}
+                title={s.pos.loadErrorTitle}
+                description={productsLoad.error}
+                action={
+                  <Button variant="secondary" onClick={() => void productsLoad.reload()}>
+                    {s.pos.loadErrorRetry}
+                  </Button>
+                }
+              />
+            </div>
+          ) : products.length === 0 ? (
+            <div className="col-span-full">
+              <EmptyState
+                icon={<ShoppingCart className="size-6" />}
+                title={s.pos.noProductsTitle}
+                description={s.pos.noProductsDesc}
+                action={
+                  <Button
+                    icon={<Plus className="size-4" />}
+                    onClick={() => navigate('products', { action: 'new' })}
+                  >
+                    {s.pos.addFirstProduct}
+                  </Button>
+                }
+              />
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="col-span-full">
+              <EmptyState
+                icon={<ScanBarcode className="size-6" />}
+                title={s.pos.noMatchTitle}
+                description={s.pos.noMatchDesc}
+                action={
+                  <Button variant="secondary" onClick={clearFilters}>
+                    {s.pos.clearFilters}
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            filteredProducts.map((product) => {
+              const category =
+                product.categoryId !== null ? categoryMap.get(product.categoryId) : undefined
+              const color = product.categoryColor ?? category?.color ?? FALLBACK_COLOR
+              const iconName = product.categoryIcon ?? category?.icon ?? 'package'
+              const categoryLabel = biName(
+                {
+                  nameAr: product.categoryNameAr ?? category?.nameAr,
+                  nameEn: product.categoryNameEn ?? category?.nameEn,
+                },
+                lang,
+                s.pos.uncategorized,
+              )
+              const name = productName(product)
+              const salePrice = product.salePriceUsdCents ?? 0
+              const basePrice = displayBasePriceMinor(product, currency, calcRate)
+              const out = product.onHand <= 0
+              const threshold = product.lowStockThreshold ?? settings.lowStockThreshold
+              const low = !out && threshold > 0 && product.onHand <= threshold
+              const cartLine = lines.find((line) => line.productId === product.id)
+              const inCartQty = cartLine?.qty ?? 0
+              const lineMax = cartLine ? maxQtyInUnit(product, cartLine.unit) : 0
+              const full = cartLine !== undefined && inCartQty >= lineMax
+              return (
+                <button
+                  key={product.id}
+                  type="button"
+                  onClick={() => addProduct(product)}
+                  disabled={out}
+                  aria-label={fill(s.pos.addAria, { name })}
+                  className="group relative flex flex-col rounded-[18px] border border-line bg-surface p-3 text-start shadow-soft transition-all duration-150 hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-lift active:translate-y-0 active:scale-[0.985] disabled:pointer-events-none disabled:opacity-55"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div
+                      className="flex size-11 items-center justify-center rounded-2xl"
+                      style={{
+                        backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
+                        color,
+                      }}
+                    >
+                      <CategoryIcon name={iconName} className="size-[22px]" />
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                      {product.isFavorite ? (
+                        <Star className="size-3.5 fill-accent text-accent" />
+                      ) : null}
+                      {out ? (
+                        <Badge tone="danger">{s.pos.outOfStockBadge}</Badge>
+                      ) : low ? (
+                        <Badge tone="warning">
+                          {fill(s.pos.lowStockBadge, {
+                            qty: formatQty(product.onHand, lang),
+                          })}
+                        </Badge>
+                      ) : inCartQty > 0 ? (
+                        <Badge tone={full ? 'warning' : 'brand'}>
+                          {full
+                            ? s.pos.maxInCartBadge
+                            : fill(s.pos.inCartBadge, { qty: formatQty(inCartQty, lang) })}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="mt-2.5 text-start">
+                    <p className="line-clamp-2 min-h-[42px] text-[13px] font-medium leading-[21px] text-ink">
+                      {name}
+                    </p>
+                    <p className="mt-0.5 truncate text-[10.5px] text-muted">
+                      {categoryLabel} · {UNIT_LABELS[product.unit][lang]}
+                    </p>
+                  </div>
+                  <div className="mt-2 flex items-end justify-between gap-2">
+                    <div className="min-w-0">
+                      {salePrice > 0 ? (
+                        <>
+                          <p className="num truncate font-display text-[15px] font-semibold leading-6 text-ink">
+                            {basePrice !== null
+                              ? formatMoney(basePrice, currency, lang)
+                              : formatMoney(salePrice, 'USD', lang)}
+                          </p>
+                          {currency !== 'USD' && basePrice !== null ? (
+                            <p className="num text-[10px] text-muted">
+                              {formatMoney(salePrice, 'USD', lang)}
+                            </p>
+                          ) : null}
+                        </>
+                      ) : (
+                        <p className="truncate font-display text-[13px] font-semibold leading-6 text-muted">
+                          {s.pos.manualPrice}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      className={cn(
+                        'flex size-8 shrink-0 items-center justify-center rounded-full transition-all',
+                        inCartQty > 0
+                          ? 'bg-brand text-[color:var(--brand-ink)]'
+                          : 'bg-brand-soft text-brand group-hover:bg-brand group-hover:text-[color:var(--brand-ink)]',
+                      )}
+                    >
+                      <Plus className="size-4" />
+                    </span>
+                  </div>
+                </button>
+              )
+            })
+          )}
+        </div>
+      </section>
+
+      <aside className="flex w-[348px] shrink-0 flex-col xl:w-[380px]">
+        <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-line bg-surface shadow-soft">
+          <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                <ShoppingCart className="size-4" />
+              </span>
+              <h2 className="font-display text-[16px] font-semibold text-ink">
+                {s.cart.title}
+              </h2>
+              <Badge tone="brand">{formatItemCount(totals.itemCount, lang)}</Badge>
+            </div>
+            <div className="flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={s.cart.holdAria}
+                title={s.cart.holdTitle}
+                disabled={lines.length === 0}
+                onClick={openHoldModal}
+                className="text-muted"
+              >
+                <PauseCircle className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={s.cart.clearAria}
+                title={s.cart.clearTitle}
+                disabled={lines.length === 0}
+                onClick={() => setClearOpen(true)}
+                className="text-muted hover:bg-danger-soft hover:text-danger"
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setCustomerOpen(true)}
+            aria-label={s.cart.customerOpenAria}
+            className="mx-4 mt-3 flex items-center gap-2.5 rounded-2xl border border-line bg-surface-2 px-3 py-2.5 text-start transition hover:border-brand/30 hover:bg-brand-soft/40"
+          >
+            {customer ? (
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent text-[11px] font-bold text-[#2b1a05]">
+                {getInitials(customer.name)}
+              </span>
+            ) : (
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface text-muted ring-1 ring-line">
+                <UserRound className="size-4" />
+              </span>
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[12.5px] font-medium text-ink">
+                {customer ? customer.name : s.cart.customerPlaceholder}
+              </span>
+              <span className="block truncate text-[10.5px] text-muted">
+                {customer
+                  ? `${customer.phone ?? s.cart.customerNoPhone} · ${fill(s.cart.customerPoints, { points: customer.loyaltyPoints })}`
+                  : s.cart.customerHint}
+              </span>
+            </span>
+            {customer && customer.creditBalanceUsdCents > 0 ? (
+              <Badge tone="danger">
+                {fill(s.cart.customerDebtBadge, {
+                  amount: formatMoney(customer.creditBalanceUsdCents, 'USD', lang),
+                })}
+              </Badge>
+            ) : (
+              <ChevronLeft
+                className={cn('size-4 shrink-0 text-muted', lang === 'en' && 'rotate-180')}
+              />
+            )}
+          </button>
+
+          <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4">
+            {lines.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<ShoppingCart className="size-6" />}
+                title={s.cart.emptyTitle}
+                description={s.cart.emptyDesc}
+                className="py-10"
+              />
+            ) : (
+              lines.map((line) => {
+                const product = productsById.get(line.productId)
+                if (!product) {
+                  return (
+                    <div key={line.productId} className="flex items-center justify-between gap-2 border-b border-line/70 py-3 text-[12px] text-muted last:border-b-0">
+                      <span>{s.errors.productNotFound}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeLine(line.productId)}
+                        aria-label={s.cart.removeTitle}
+                        className="flex size-6 items-center justify-center rounded-lg text-muted transition hover:bg-danger-soft hover:text-danger"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  )
+                }
+                const floorMinor = unitPriceFloorMinor(
+                  product,
+                  line.unit,
+                  currency,
+                  effectiveRate,
+                )
+                const issue = priceIssue(line.unitPriceMinor, floorMinor)
+                return (
+                  <CartLineRow
+                    key={line.productId}
+                    line={line}
+                    product={product}
+                    currency={currency}
+                    floorMinor={floorMinor}
+                    issue={issue}
+                    priceText={priceTexts[line.productId] ?? ''}
+                    onPriceChange={(text) => handlePriceChange(line.productId, text)}
+                    onUnitChange={(unit) => handleUnitChange(line.productId, unit)}
+                    onQtyChange={(qty) => setLineQty(line.productId, qty)}
+                    onRemove={() => removeLine(line.productId)}
+                  />
+                )
+              })
+            )}
+          </div>
+
+          <div className="border-t border-line px-4 pb-4 pt-3">
+            <button
+              type="button"
+              onClick={() => setDiscountOpen(true)}
+              disabled={lines.length === 0}
+              className={cn(
+                'flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[12px] transition disabled:cursor-not-allowed disabled:opacity-50',
+                hasDiscount
+                  ? 'border-accent/30 bg-accent-soft text-accent'
+                  : 'border-dashed border-line text-muted hover:border-brand/30 hover:bg-surface-2 hover:text-ink',
+              )}
+            >
+              <span className="flex items-center gap-1.5">
+                <Tag className="size-3.5" />
+                {discountButtonLabel}
+              </span>
+              {hasDiscount ? (
+                <span className="num font-medium">
+                  {formatMoney(-totals.discountPaymentMinor, currency, lang)}
+                </span>
+              ) : (
+                <Plus className="size-3.5" />
+              )}
+            </button>
+
+            <div className="mt-2.5 space-y-1 text-[12.5px]">
+              <div className="flex items-center justify-between text-muted">
+                <span>{s.cart.subtotal}</span>
+                <span className="num">
+                  {formatMoney(totals.convertedSubtotalMinor, currency, lang)}
+                </span>
+              </div>
+              {hasDiscount ? (
+                <div className="flex items-center justify-between text-danger">
+                  <span>{s.cart.discountRow}</span>
+                  <span className="num">
+                    {formatMoney(-totals.discountPaymentMinor, currency, lang)}
+                  </span>
+                </div>
+              ) : null}
+              <div className="flex items-center justify-between text-muted">
+                <span>
+                  {s.cart.tax}
+                  {settings.taxInclusive ? (
+                    <span className="ms-1 text-[10.5px] opacity-70">
+                      {s.cart.taxInclusiveTag}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="num">{formatMoney(totals.taxPaymentMinor, currency, lang)}</span>
+              </div>
+            </div>
+
+            <div className="mt-2 flex items-end justify-between border-t border-line pt-2.5">
+              <span className="font-display text-[14px] font-semibold text-ink">
+                {s.cart.total}
+              </span>
+              <div className="text-end">
+                <span className="num font-display text-[24px] font-bold leading-8 text-ink">
+                  {formatMoney(totals.totalDueMinor, currency, lang)}
+                </span>
+                {currency !== 'USD' && ratePresent ? (
+                  <span className="num block text-[10.5px] text-muted">
+                    {fill(s.cart.usdApprox, {
+                      amount: formatMoney(totals.netUsdCents, 'USD', lang),
+                    })}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <Button
+              size="lg"
+              disabled={lines.length === 0}
+              onClick={openPayment}
+              aria-label={s.cart.checkoutAria}
+              className="mt-3 h-[52px] w-full justify-between rounded-2xl px-4 text-[14px]"
+            >
+              <span className="flex items-center gap-2 font-display font-semibold">
+                <CircleCheck className="size-[18px]" />
+                {s.cart.checkout}
+                <kbd className="rounded-md border border-white/20 bg-white/10 px-1.5 py-0.5 text-[10px] font-medium">
+                  F9
+                </kbd>
+              </span>
+              <span className="num font-display text-[15px] font-semibold">
+                {formatMoney(totals.totalDueMinor, currency, lang)}
+              </span>
+            </Button>
+
+            {currency !== 'USD' ? (
+              ratePresent && rate ? (
+                <p
+                  className={cn(
+                    'mt-2 text-center text-[10.5px] leading-5',
+                    rateStale ? 'text-warning' : 'text-muted',
+                  )}
+                >
+                  {fill(s.cart.rateLine, {
+                    rate: formatRateDisplay(rate.unitsPerUsd, lang),
+                    symbol: checkoutSymbol,
+                  })}
+                  {s.cart.rateCanUpdate}
+                  {rateStale ? s.cart.rateStaleWarning : ''}
+                </p>
+              ) : (
+                <p className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-center text-[10.5px] leading-5 text-warning">
+                  {s.cart.rateMissingWarning}
+                  <button
+                    type="button"
+                    onClick={() => void refreshRates()}
+                    className="font-medium underline"
+                  >
+                    {s.common.retry}
+                  </button>
+                </p>
+              )
+            ) : null}
+          </div>
+        </div>
+      </aside>
+
+      <DiscountModal
+        open={discountOpen}
+        onClose={() => setDiscountOpen(false)}
+        calcLines={calcLines}
+        currency={currency}
+        rate={calcRate}
+        taxRateBp={settings.taxRateBp}
+        taxInclusive={settings.taxInclusive}
+        grossTotalMinor={grossTotals.grossTotalMinor}
+        discount={discount}
+        onApply={setDiscount}
+      />
+
+      <CustomerPickerModal
+        open={customerOpen}
+        onClose={() => setCustomerOpen(false)}
+        onSelect={setCustomer}
+        selectedId={customer?.id ?? null}
+      />
+
+      <HeldCartsModal
+        open={heldOpen}
+        onClose={() => setHeldOpen(false)}
+        held={held}
+        onResume={resumeHeld}
+        onDelete={deleteHeld}
+      />
+
+      <Modal
+        open={holdOpen}
+        onClose={() => setHoldOpen(false)}
+        title={s.held.holdTitle}
+        description={s.held.holdDescription}
+        icon={<PauseCircle className="size-5" />}
+        size="sm"
+        dismissible={!holdSaving}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setHoldOpen(false)}
+              disabled={holdSaving}
+            >
+              {s.common.cancel}
+            </Button>
+            <Button onClick={() => void submitHold()} loading={holdSaving}>
+              {s.held.save}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label={s.held.labelLabel} hint={s.held.labelHint}>
+            <Input
+              autoFocus
+              data-autofocus
+              value={holdLabel}
+              maxLength={120}
+              onChange={(e) => setHoldLabel(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void submitHold()
+              }}
+              placeholder={s.held.labelPlaceholder}
+              aria-label={s.held.labelLabel}
+            />
+          </Field>
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[12.5px]">
+            <span className="min-w-0 truncate text-muted">
+              {fill(s.held.summaryLine, {
+                items: formatItemCount(lines.length, lang),
+                customer: customer ? customer.name : s.held.noCustomer,
+              })}
+            </span>
+            <span className="num shrink-0 font-semibold text-ink">
+              {formatMoney(totals.totalDueMinor, currency, lang)}
+            </span>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={clearOpen}
+        onClose={() => setClearOpen(false)}
+        title={s.clearConfirm.title}
+        description={s.clearConfirm.description}
+        confirmLabel={s.clearConfirm.confirm}
+        cancelLabel={s.common.cancel}
+        onConfirm={() => {
+          resetCart()
+          setClearOpen(false)
+          toast.success(s.clearConfirm.doneToast)
+          requestAnimationFrame(() => searchRef.current?.focus())
+        }}
+      />
+
+      <PaymentModal
+        open={paymentOpen}
+        onClose={closePayment}
+        lines={paymentLines}
+        totals={totals}
+        currency={currency}
+        rate={calcRate}
+        customer={customer}
+        pointValueUsdCents={settings.loyaltyPointValueUsdCents}
+        note={note}
+        onNoteChange={setNote}
+        onSuccess={handleSaleSuccess}
+        onErrorCode={handleSaleErrorCode}
+      />
+
+      <ReceiptModal
+        open={receiptOpen}
+        onClose={closeReceipt}
+        sale={receiptSale}
+      />
+    </div>
+  )
+}

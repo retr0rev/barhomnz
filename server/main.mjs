@@ -12,7 +12,7 @@
  */
 import { createServer } from 'node:http';
 import { readFile, stat, mkdir, readdir } from 'node:fs/promises';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, extname, dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -89,14 +89,62 @@ function staticSecurityHeaders(contentType) {
   };
 }
 
+/** Local clock stamp for pre-migration snapshots, e.g. `20261213-184502`. */
+function backupStamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return (
+    `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
+    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+  );
+}
+
+/** Quote a filesystem path for a SQL string literal. */
+function sqlString(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+/**
+ * Snapshot a live database into `<dataDir>/backups/pre-migration-<stamp>.db`
+ * before pending migrations run. Best-effort: a failure is logged and the
+ * migrations still proceed (they are additive and covered by tests).
+ */
+async function createPreMigrationBackup(db, log, dataDir) {
+  try {
+    const dir = join(dataDir, 'backups');
+    mkdirSync(dir, { recursive: true });
+    const stamp = backupStamp();
+    let file = `pre-migration-${stamp}.db`;
+    if (existsSync(join(dir, file))) {
+      for (let index = 2; index < 1000; index += 1) {
+        const candidate = `pre-migration-${stamp}-${index}.db`;
+        if (!existsSync(join(dir, candidate))) {
+          file = candidate;
+          break;
+        }
+      }
+    }
+    const path = join(dir, file);
+    await db.exec(`VACUUM INTO ${sqlString(path)}`);
+    log(`[db] pre-migration backup: ${path}`);
+    return path;
+  } catch (error) {
+    log(`[db] pre-migration backup failed (continuing): ${error?.message ?? error}`);
+    return null;
+  }
+}
+
 /**
  * Apply every `.sql` file in `migrations/` exactly once, tracked in a
  * `_migrations` table. Files are applied in filename order.
+ *
+ * When a database that already has applied migrations is about to receive
+ * pending ones, a full snapshot is written to `<dataDir>/backups/` first.
  */
-async function applyMigrations(db, log) {
+export async function applyMigrations(db, log, dataDir) {
+  const write = log ?? ((msg) => console.log(msg));
   const dir = join(ROOT, 'migrations');
   if (!existsSync(dir)) {
-    log(`[db] no migrations directory at ${dir}; skipping`);
+    write(`[db] no migrations directory at ${dir}; skipping`);
     return;
   }
   await db.exec('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
@@ -108,10 +156,13 @@ async function applyMigrations(db, log) {
   );
 
   const files = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
-  for (const file of files) {
-    if (applied.has(file)) continue;
+  const pending = files.filter((file) => !applied.has(file));
+  if (pending.length > 0 && applied.size > 0 && dataDir) {
+    await createPreMigrationBackup(db, write, dataDir);
+  }
+  for (const file of pending) {
     const sql = await readFile(join(dir, file), 'utf8');
-    log(`[db] applying ${file}`);
+    write(`[db] applying ${file}`);
     // exec() runs multi-statement scripts; the shim maps to raw exec.
     // A migration may open its own transaction (0006 rebuilds products);
     // roll that back on failure so the next launch can retry, and restore
@@ -132,7 +183,7 @@ async function applyMigrations(db, log) {
       .bind(file, new Date().toISOString())
       .run();
   }
-  log(`[db] migrations up to date (${files.length} file(s))`);
+  write(`[db] migrations up to date (${files.length} file(s))`);
 }
 
 /**
@@ -263,7 +314,7 @@ export async function startServer(options = {}) {
   const dbPath = join(dataDir, 'barhomnz.db');
 
   const db = openDatabase(dbPath);
-  await applyMigrations(db, log);
+  await applyMigrations(db, log, dataDir);
   await ensureOwner(db, log);
   log(`[db] ${dbPath}`);
 
@@ -304,7 +355,7 @@ export async function startServer(options = {}) {
       // Publish the new handle before any await, then bring its schema up
       // to date in case the backup predates a migration.
       env.DB = result.db;
-      await applyMigrations(env.DB, log);
+      await applyMigrations(env.DB, log, dataDir);
       await ensureOwner(env.DB, log);
       log(`[db] restored ${name} (safety copy ${result.safetyFile})`);
       return { restoredFrom: result.restoredFrom, safetyFile: result.safetyFile };

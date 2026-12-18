@@ -7,6 +7,7 @@
  */
 import { MINOR_DIGITS, type CurrencyCode } from '../../shared/types'
 import type { Lang } from '../i18n/en'
+import { minorToDecimalText } from './decimal'
 
 /**
  * Display locales. Arabic deliberately pins Latin digits (`-u-nu-latn`):
@@ -17,6 +18,17 @@ import type { Lang } from '../i18n/en'
 const LOCALES: Record<Lang, string> = {
   en: 'en-US',
   ar: 'ar-SY-u-nu-latn',
+}
+
+const DATE_LOCALES: Record<Lang, string> = {
+  en: 'en-US',
+  ar: 'ar-EG-u-nu-latn',
+}
+
+const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
+  USD: '$',
+  TL: '₺',
+  SYP: 'ل.س',
 }
 
 const groupingFormatters = new Map<string, Intl.NumberFormat>()
@@ -158,4 +170,304 @@ export function formatProductCount(count: number, lang: Lang = 'ar'): string {
   if (mod100 >= 3 && mod100 <= 10) return `${n} أصناف`
   if (mod100 >= 11 && mod100 <= 99) return `${n} صنفاً`
   return `${n} صنف`
+}
+
+/* ------------------------------------------------------------------ */
+/* v2 helpers                                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Raseed-style money display: `$12.00`, `₺43.13`, `12,345 ل.س`.
+ * Uses Latin digits and locale grouping; integer/fraction split is BigInt
+ * so no float drift. Non-finite input renders as zero.
+ */
+export function formatMoney(
+  minor: number,
+  code: CurrencyCode = 'USD',
+  lang: Lang = 'ar',
+): string {
+  const digits = MINOR_DIGITS[code] ?? 2
+  const safe = typeof minor === 'number' && Number.isFinite(minor) ? Math.trunc(minor) : 0
+  const negative = safe < 0
+  const absolute = BigInt(Math.abs(safe))
+  const scale = 10n ** BigInt(digits)
+  const whole = absolute / scale
+  const fraction = absolute % scale
+  const wholeText = groupingFormatter(LOCALES[lang] ?? LOCALES.en).format(Number(whole))
+  const fractionText =
+    digits > 0 ? `.${fraction.toString().padStart(digits, '0')}` : ''
+  const sign = negative ? '-' : ''
+  const symbol = CURRENCY_SYMBOLS[code] ?? '$'
+  // Isolate the whole amount as one LTR run so the sign/symbol never flip
+  // to the wrong side inside Arabic (RTL) paragraphs.
+  const core =
+    code === 'SYP'
+      ? `${sign}${wholeText}${fractionText} ${symbol}`
+      : `${sign}${symbol}${wholeText}${fractionText}`
+  return isolateLtr(core)
+}
+
+/** Signed money with an explicit `+` for positive amounts. */
+export function formatSignedMoney(
+  minor: number,
+  code: CurrencyCode = 'USD',
+  lang: Lang = 'ar',
+): string {
+  const safe = typeof minor === 'number' && Number.isFinite(minor) ? Math.trunc(minor) : 0
+  const base = formatMoney(safe, code, lang)
+  // Put the plus sign inside the LTR isolate so it stays to the left of
+  // the currency symbol in RTL text too.
+  return safe > 0 ? base.replace(LRI, `${LRI}+`) : base
+}
+
+/** Compact money for chart axes and tight cards: `$1.2K`, `12.3K ل.س`. */
+export function formatCompactMoney(
+  minor: number,
+  code: CurrencyCode = 'USD',
+  lang: Lang = 'ar',
+): string {
+  const digits = MINOR_DIGITS[code] ?? 2
+  const safe = typeof minor === 'number' && Number.isFinite(minor) ? minor : 0
+  const major = safe / 10 ** digits
+  const abs = Math.abs(major)
+  let num: string
+  if (abs >= 1_000_000_000) num = `${(major / 1_000_000_000).toFixed(1)}B`
+  else if (abs >= 1_000_000) num = `${(major / 1_000_000).toFixed(1)}M`
+  else if (abs >= 1_000) num = `${(major / 1_000).toFixed(1)}K`
+  else num = formatNumber(major, 0, 0, lang)
+  const symbol = CURRENCY_SYMBOLS[code] ?? '$'
+  return isolateLtr(code === 'SYP' ? `${num} ${symbol}` : `${symbol}${num}`)
+}
+
+/** Number formatting with Latin digits and locale grouping. */
+export function formatNumber(
+  value: number,
+  maxFractionDigits = 2,
+  minFractionDigits = 0,
+  lang: Lang = 'en',
+): string {
+  if (!Number.isFinite(value)) return '0'
+  return new Intl.NumberFormat(LOCALES[lang] ?? 'en-US', {
+    maximumFractionDigits: maxFractionDigits,
+    minimumFractionDigits: minFractionDigits,
+  }).format(value)
+}
+
+/** Quantity display: up to 3 decimals, grouping, trimmed zeros. */
+export function formatQty(value: number, lang: Lang = 'ar'): string {
+  if (!Number.isFinite(value)) return '0'
+  return new Intl.NumberFormat(LOCALES[lang] ?? 'en-US', {
+    maximumFractionDigits: 3,
+    minimumFractionDigits: 0,
+  }).format(value)
+}
+
+/** Basis points → percentage text (`1500` → `"15%"`, `1250` → `"12.5%"`). */
+export function formatPercentBp(bp: number, decimals = 1, lang: Lang = 'en'): string {
+  if (!Number.isFinite(bp)) return '0%'
+  const v = bp / 100
+  return `${formatNumber(v, decimals, v % 1 === 0 ? 0 : Math.min(decimals, 1), lang)}%`
+}
+
+/** Ratio in 0..1 → percentage text (`0.456` → `"45.6%"`). */
+export function formatShare(share: number, lang: Lang = 'en'): string {
+  if (!Number.isFinite(share)) return '0%'
+  return `${formatNumber(share * 100, 1, 0, lang)}%`
+}
+
+export type DateInput = number | string | Date
+
+function toDateMs(value: DateInput): number {
+  if (value instanceof Date) return value.getTime()
+  if (typeof value === 'number') return value
+  const text = value.trim()
+  if (!text) return Number.NaN
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const [y, m, d] = text.split('-').map(Number)
+    return new Date(y, m - 1, d).getTime()
+  }
+  return Date.parse(text)
+}
+
+function fmtDate(ms: number, options: Intl.DateTimeFormatOptions, lang: Lang): string {
+  if (!Number.isFinite(ms)) return ''
+  try {
+    return new Intl.DateTimeFormat(DATE_LOCALES[lang] ?? DATE_LOCALES.ar, options).format(
+      new Date(ms),
+    )
+  } catch {
+    return new Date(ms).toLocaleDateString()
+  }
+}
+
+export function formatTime(value: DateInput, lang: Lang = 'ar'): string {
+  return fmtDate(toDateMs(value), { hour: 'numeric', minute: '2-digit', hour12: true }, lang)
+}
+
+export function formatDate(
+  value: DateInput,
+  style: 'short' | 'medium' | 'long' = 'medium',
+  lang: Lang = 'ar',
+): string {
+  const ms = toDateMs(value)
+  if (style === 'short') return fmtDate(ms, { day: 'numeric', month: 'short' }, lang)
+  if (style === 'long') {
+    return fmtDate(
+      ms,
+      { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+      lang,
+    )
+  }
+  return fmtDate(ms, { day: 'numeric', month: 'short', year: 'numeric' }, lang)
+}
+
+export function formatDateTime(value: DateInput, lang: Lang = 'ar'): string {
+  const sep = lang === 'ar' ? '، ' : ', '
+  return `${formatDate(value, 'short', lang)}${sep}${formatTime(value, lang)}`
+}
+
+export function formatFullDateTime(value: DateInput, lang: Lang = 'ar'): string {
+  const sep = lang === 'ar' ? '، ' : ', '
+  return `${formatDate(value, 'long', lang)}${sep}${formatTime(value, lang)}`
+}
+
+export function formatRelativeTime(
+  value: DateInput,
+  lang: Lang | number = 'ar',
+  now: number = Date.now(),
+): string {
+  let language: Lang = 'ar'
+  let nowMs = now
+  if (typeof lang === 'number') {
+    nowMs = lang
+  } else {
+    language = lang
+  }
+  const ms = toDateMs(value)
+  if (!Number.isFinite(ms)) return ''
+  const d = new Date(ms)
+  const n = new Date(nowMs)
+  const dayStart = (x: Date) =>
+    new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const dayDiff = Math.round((dayStart(n) - dayStart(d)) / 86_400_000)
+  const sep = language === 'ar' ? '، ' : ', '
+  const time = formatTime(ms, language)
+  if (dayDiff === 0) return `${language === 'ar' ? 'اليوم' : 'Today'}${sep}${time}`
+  if (dayDiff === 1) return `${language === 'ar' ? 'أمس' : 'Yesterday'}${sep}${time}`
+  if (dayDiff > 1 && dayDiff < 7) {
+    return `${formatDate(ms, 'short', language)}${sep}${time}`
+  }
+  return formatDate(ms, 'medium', language)
+}
+
+export function parseLocalDate(dateStr: string): Date {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  return new Date(y, (m || 1) - 1, d || 1)
+}
+
+export function formatDateFromISO(dateStr: string, lang: Lang = 'ar'): string {
+  return formatDate(parseLocalDate(dateStr).getTime(), 'short', lang)
+}
+
+export function formatWeekdayShort(dateStr: string, lang: Lang = 'ar'): string {
+  return fmtDate(parseLocalDate(dateStr).getTime(), { weekday: 'short' }, lang)
+}
+
+export function formatDayNumber(dateStr: string): string {
+  return String(parseLocalDate(dateStr).getDate())
+}
+
+/* ------------------------------------------------------------------ */
+/* Input parsing (Latin/Arabic digits, half-up rounding)               */
+/* ------------------------------------------------------------------ */
+
+/** Convert Arabic-Indic digits and decimal separator to ASCII. */
+export function normalizeDigits(input: string): string {
+  return input
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/٫/g, '.')
+}
+
+const INPUT_DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/
+
+/**
+ * Parse a money input text into minor units, rounding half-up on the first
+ * digit beyond the currency's precision (for 2-digit currencies: half-up on
+ * the 3rd decimal). `parseMoneyInput('12.345')` → `1235`.
+ * Accepts either `parseMoneyInput(text, currency)` or digits count.
+ * Empty/blank → 0; invalid → NaN.
+ */
+export function parseMoneyInput(
+  input: string,
+  currencyOrDigits: CurrencyCode | number = 2,
+): number {
+  const digits =
+    typeof currencyOrDigits === 'number'
+      ? Math.max(0, Math.trunc(currencyOrDigits))
+      : MINOR_DIGITS[currencyOrDigits] ?? 2
+  const normalized = normalizeDigits(input ?? '')
+    .replace(/[,\s٬]/g, '')
+    .trim()
+  if (normalized === '') return 0
+  if (!INPUT_DECIMAL.test(normalized)) return Number.NaN
+  const [intPartRaw, fracRaw = ''] = normalized.split('.')
+  const intPart = intPartRaw || '0'
+  const kept = fracRaw.slice(0, digits)
+  const roundDigit = fracRaw.length > digits ? Number(fracRaw[digits]) : 0
+  const minor =
+    BigInt(intPart) * 10n ** BigInt(digits) +
+    BigInt((kept || '').padEnd(digits, '0') || '0') +
+    (roundDigit >= 5 ? 1n : 0n)
+  if (minor > BigInt(Number.MAX_SAFE_INTEGER)) return Number.NaN
+  return Number(minor)
+}
+
+/** Render integer minor units as an editable major-unit input string. */
+export function toMajorInput(minor: number, code: CurrencyCode = 'USD'): string {
+  const digits = MINOR_DIGITS[code] ?? 2
+  const safe = typeof minor === 'number' && Number.isFinite(minor) ? Math.trunc(minor) : 0
+  try {
+    return minorToDecimalText(safe, digits)
+  } catch {
+    return String(safe)
+  }
+}
+
+/** Parse a quantity input, rounded to 3 decimals. Invalid → NaN. */
+export function parseQtyInput(input: string): number {
+  const normalized = normalizeDigits(input ?? '')
+    .replace(/[,\s٬]/g, '')
+    .trim()
+  if (!INPUT_DECIMAL.test(normalized)) return Number.NaN
+  const value = Number(normalized)
+  if (!Number.isFinite(value)) return Number.NaN
+  return Math.round(value * 1000) / 1000
+}
+
+export function formatFileSize(bytes: number, lang: Lang = 'ar'): string {
+  const safe = typeof bytes === 'number' && Number.isFinite(bytes) ? Math.max(0, bytes) : 0
+  if (safe < 1024) return lang === 'ar' ? `${Math.trunc(safe)} بايت` : `${Math.trunc(safe)} B`
+  if (safe < 1024 * 1024) {
+    return lang === 'ar'
+      ? `${(safe / 1024).toFixed(1)} ك.ب`
+      : `${(safe / 1024).toFixed(1)} KB`
+  }
+  if (safe < 1024 * 1024 * 1024) {
+    return lang === 'ar'
+      ? `${(safe / (1024 * 1024)).toFixed(2)} م.ب`
+      : `${(safe / (1024 * 1024)).toFixed(2)} MB`
+  }
+  return lang === 'ar'
+    ? `${(safe / (1024 * 1024 * 1024)).toFixed(2)} ج.ب`
+    : `${(safe / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+export function getInitials(name: string, fallback = '؟'): string {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return fallback
+  return parts
+    .slice(0, 2)
+    .map(p => p[0])
+    .join('')
 }

@@ -10,6 +10,7 @@
  *   `settings.timezone` (fallback `Asia/Damascus`). Response:
  *   `{ date, rates: { TL: FxRate | null, SYP: FxRate | null } }` — a
  *   currency with no revision effective exactly on `date` is `null`.
+ *   Each FxRate carries `createdAt` from `exchange_rates.created_at` (v2).
  * - `POST /api/rates` — append a revision (`{ currency, effectiveDate,
  *   unitsPerUsd }`, validated by `rateCreate` in shared/validation.ts).
  *   Rates are append-only: correcting a rate inserts a new row; history is
@@ -42,6 +43,7 @@ interface RateRow {
   currency: FxRate['currency'];
   effective_date: string;
   units_per_usd: string;
+  created_at: string;
 }
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -68,7 +70,7 @@ async function latestRate(
 ): Promise<FxRate | null> {
   const row = await db
     .prepare(
-      `SELECT id, currency, effective_date, units_per_usd
+      `SELECT id, currency, effective_date, units_per_usd, created_at
          FROM exchange_rates
         WHERE currency = ? AND effective_date = ?
         ORDER BY created_at DESC, id DESC
@@ -82,6 +84,7 @@ async function latestRate(
     currency: row.currency,
     effectiveDate: row.effective_date,
     unitsPerUsd: row.units_per_usd,
+    createdAt: row.created_at,
   };
 }
 

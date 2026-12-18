@@ -35,9 +35,25 @@ export const CURRENCY_ORDER = ['USD', 'TL', 'SYP'] as const satisfies readonly C
 /** Default store timezone (seeded in `settings.timezone`, spec §6). */
 export const DEFAULT_TIMEZONE = 'Asia/Damascus';
 
+/**
+ * Payment methods that can appear on a shift row. Only `cash` and
+ * `shamcash` affect the drawer; card/wallet/credit/points are ignored by
+ * the expected-bucket math (v2 effective payments).
+ */
+export type ShiftMathMethod = 'cash' | 'shamcash' | 'card' | 'wallet' | 'credit' | 'points';
+
+const SHIFT_MATH_METHODS: ReadonlySet<string> = new Set([
+  'cash',
+  'shamcash',
+  'card',
+  'wallet',
+  'credit',
+  'points',
+]);
+
 /** One payment row as posted by a sale or a refund (original currency/amount). */
 export interface ShiftMathPaymentRow {
-  method: 'cash' | 'shamcash';
+  method: ShiftMathMethod;
   currency: CurrencyCode;
   totalDueMinor: number;
 }
@@ -112,6 +128,11 @@ function applyPaymentRow(
     buckets[currency].expectedShamCash += delta;
     return;
   }
+  // Non-drawer tenders (card, wallet, credit, points) never move the
+  // cash/ShamCash expected buckets.
+  if (row.method === 'card' || row.method === 'wallet' || row.method === 'credit' || row.method === 'points') {
+    return;
+  }
   throw new RangeError(`Unknown payment method: "${row.method}"`);
 }
 
@@ -162,11 +183,11 @@ export interface ShiftPaymentDbRow {
 }
 
 function toInputRow(row: ShiftPaymentDbRow): ShiftMathPaymentRow {
-  if (row.payment_method !== 'cash' && row.payment_method !== 'shamcash') {
+  if (!SHIFT_MATH_METHODS.has(row.payment_method)) {
     throw new RangeError(`Unknown payment method: "${row.payment_method}"`);
   }
   return {
-    method: row.payment_method,
+    method: row.payment_method as ShiftMathMethod,
     currency: assertCurrency(row.payment_currency),
     totalDueMinor: row.total_due_minor,
   };
@@ -190,15 +211,36 @@ export async function computeShiftTotals(
       .prepare('SELECT currency, opening_float_minor FROM shift_currency_totals WHERE shift_id = ?')
       .bind(shiftId)
       .all(),
+    // Effective sale payments (v2): when sale_payments rows exist, each
+    // row's applied share moves its own method bucket; legacy sales with no
+    // rows fall back to the single legacy payment columns.
     db
       .prepare(
-        'SELECT payment_method, payment_currency, total_due_minor FROM sales WHERE shift_id = ?',
+        `SELECT sp.method AS payment_method,
+                s.payment_currency AS payment_currency,
+                sp.amount_payment_minor AS total_due_minor
+           FROM sale_payments sp
+           JOIN sales s ON s.id = sp.sale_id
+          WHERE s.shift_id = ?
+         UNION ALL
+         SELECT s.payment_method AS payment_method,
+                s.payment_currency AS payment_currency,
+                s.total_due_minor AS total_due_minor
+           FROM sales s
+          WHERE s.shift_id = ?
+            AND NOT EXISTS (
+              SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id
+            )`,
       )
-      .bind(shiftId)
+      .bind(shiftId, shiftId)
       .all(),
     db
       .prepare(
-        'SELECT payment_method, payment_currency, total_due_minor FROM refunds WHERE shift_id = ?',
+        `SELECT COALESCE(refund_method, payment_method) AS payment_method,
+                payment_currency,
+                total_due_minor
+           FROM refunds
+          WHERE shift_id = ?`,
       )
       .bind(shiftId)
       .all(),

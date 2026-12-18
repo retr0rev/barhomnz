@@ -53,9 +53,40 @@
  * - `GET /api/reports/low-stock` → {@link LowStockReportRow}[]
  * - `GET /api/reports/reconciliation?shiftId=` → {@link ReconciliationReport}
  * - `GET /api/reports/purchases?from=&to=` → {@link PurchaseReportRow}[]
+ * - `GET /api/reports/overview?days=` → `ReportOverviewDto` (v2)
+ * - `GET /api/reports/dashboard` → `DashboardDto` (v2)
  * - `GET /api/reports/export.csv?type=…&<same params>` → `text/csv`
+ *   (v2 adds `products`, `customers`, `sales`, `inventory` alias of
+ *   `stock`, `returns`, `expenses`)
  */
-import type { CurrencyCode, PaymentMethod, ShiftCurrencyTotalDto } from '../../shared/types';
+import { allocateByLargestRemainder } from '../../shared/money';
+import type {
+  BaseUnit,
+  CategorySliceDto,
+  CurrencyCode,
+  DashboardDto,
+  DayPointDto,
+  ExpenseCategory,
+  ExpenseDto,
+  HourPointDto,
+  PaymentMethod,
+  PaymentSliceDto,
+  PeriodStatsDto,
+  ProductDto,
+  ProductUnit,
+  RefundMethod,
+  ReportOverviewDto,
+  SaleDto,
+  SaleLineDto,
+  SalePaymentDto,
+  SalePaymentMethod,
+  SaleState,
+  SaleStatus,
+  SecondaryUnit,
+  ShiftCurrencyTotalDto,
+  ShopSnapshot,
+  TopProductDto,
+} from '../../shared/types';
 import { buildCsv } from '../../shared/csv';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
@@ -66,6 +97,7 @@ import {
   computeShiftTotals,
   storeTimezone,
 } from './_lib/shiftMath';
+import { DEFAULT_UNIT_FACTORS, SECONDARY_UNIT_KEYS, loadProductFactors } from './_lib/units';
 
 export interface ReportsEnv {
   DB: DatabaseHandle;
@@ -174,6 +206,7 @@ interface RefundWindowRow {
   sale_id: number;
   created_at: string;
   payment_method: string;
+  refund_method: string | null;
   payment_currency: string;
   total_due_minor: number;
   net_usd_cents: number;
@@ -181,7 +214,7 @@ interface RefundWindowRow {
 }
 
 const REFUND_WINDOW_SELECT = `
-  SELECT id, sale_id, created_at, payment_method, payment_currency,
+  SELECT id, sale_id, created_at, payment_method, refund_method, payment_currency,
          total_due_minor, net_usd_cents, receipt_snapshot
     FROM refunds`;
 
@@ -278,8 +311,10 @@ async function loadRefundItemCosts(
 /* 1. Daily sales                                                     */
 /* ------------------------------------------------------------------ */
 
+export type DailyPaymentMethod = PaymentMethod | SalePaymentMethod | RefundMethod;
+
 export interface DailyBucket {
-  paymentMethod: PaymentMethod;
+  paymentMethod: DailyPaymentMethod;
   paymentCurrency: CurrencyCode;
   grossDueMinor: number;
   refundsDueMinor: number;
@@ -304,79 +339,136 @@ export interface DailyReport {
   totalsUsd: DailyTotalsUsd;
 }
 
-interface DailySalesRow {
+interface DailySaleRow {
+  id: number;
   payment_method: string;
   payment_currency: string;
-  count: number;
-  gross_due_minor: number;
-  gross_usd_cents: number;
+  total_due_minor: number;
+  net_usd_cents: number;
 }
 
-const METHOD_RANK: Record<string, number> = { cash: 0, shamcash: 1 };
+interface DailySalePaymentRow {
+  sale_id: number;
+  method: string;
+  amount_payment_minor: number;
+  usd_cents: number;
+}
+
+const METHOD_RANK: Record<string, number> = {
+  cash: 0,
+  shamcash: 1,
+  card: 2,
+  wallet: 3,
+  credit: 4,
+  points: 5,
+};
 
 function currencyRank(currency: string): number {
   const index = (CURRENCY_ORDER as readonly string[]).indexOf(currency);
   return index === -1 ? CURRENCY_ORDER.length : index;
 }
 
-/** Daily report for one business date (all sale statuses count gross). */
+/**
+ * Daily report for one business date (all sale statuses count gross).
+ *
+ * v2: sales with effective `sale_payments` rows are bucketed per payment
+ * row (method + applied minor + applied USD cents); legacy sales without
+ * payment rows keep the original single-method bucketing. Refunds use
+ * their effective method (`COALESCE(refund_method, payment_method)`).
+ * `count` is the number of distinct sale receipts appearing in the bucket,
+ * while `receiptCount` stays the number of sales receipts on the date.
+ */
 export async function fetchDaily(
   db: DatabaseHandle,
   date: string,
   timeZone: string,
 ): Promise<DailyReport> {
-  const salesResult = await db
-    .prepare(
-      `SELECT payment_method, payment_currency, COUNT(*) AS count,
-              COALESCE(SUM(total_due_minor), 0) AS gross_due_minor,
-              COALESCE(SUM(net_usd_cents), 0) AS gross_usd_cents
-         FROM sales
-        WHERE business_date = ?
-        GROUP BY payment_method, payment_currency`,
-    )
-    .bind(date)
-    .all<DailySalesRow>();
+  const [salesResult, paymentResult, refunds] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, payment_method, payment_currency, total_due_minor, net_usd_cents
+           FROM sales
+          WHERE business_date = ?`,
+      )
+      .bind(date)
+      .all<DailySaleRow>(),
+    db
+      .prepare(
+        `SELECT sp.sale_id, sp.method, sp.amount_payment_minor, sp.usd_cents
+           FROM sale_payments sp
+           JOIN sales s ON s.id = sp.sale_id
+          WHERE s.business_date = ?
+          ORDER BY sp.id ASC`,
+      )
+      .bind(date)
+      .all<DailySalePaymentRow>(),
+    fetchRefundsInRange(db, date, date, timeZone),
+  ]);
 
-  const refunds = await fetchRefundsInRange(db, date, date, timeZone);
+  const paymentsBySale = new Map<number, DailySalePaymentRow[]>();
+  for (const row of paymentResult.results) {
+    const list = paymentsBySale.get(row.sale_id);
+    if (list) list.push(row);
+    else paymentsBySale.set(row.sale_id, [row]);
+  }
 
-  const buckets = new Map<string, DailyBucket>();
+  interface BucketAccumulator {
+    bucket: DailyBucket;
+    saleIds: Set<number>;
+  }
+  const buckets = new Map<string, BucketAccumulator>();
   const keyOf = (method: string, currency: string): string => `${method}|${currency}`;
-  const bucketFor = (method: string, currency: string): DailyBucket => {
+  const bucketFor = (method: string, currency: string): BucketAccumulator => {
     const key = keyOf(method, currency);
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = {
-        paymentMethod: method as PaymentMethod,
-        paymentCurrency: currency as CurrencyCode,
-        grossDueMinor: 0,
-        refundsDueMinor: 0,
-        netDueMinor: 0,
-        grossUsdCents: 0,
-        refundsUsdCents: 0,
-        netUsdCents: 0,
-        count: 0,
+    let entry = buckets.get(key);
+    if (!entry) {
+      entry = {
+        bucket: {
+          paymentMethod: method as DailyPaymentMethod,
+          paymentCurrency: currency as CurrencyCode,
+          grossDueMinor: 0,
+          refundsDueMinor: 0,
+          netDueMinor: 0,
+          grossUsdCents: 0,
+          refundsUsdCents: 0,
+          netUsdCents: 0,
+          count: 0,
+        },
+        saleIds: new Set<number>(),
       };
-      buckets.set(key, bucket);
+      buckets.set(key, entry);
     }
-    return bucket;
+    return entry;
   };
 
-  for (const row of salesResult.results) {
-    const bucket = bucketFor(row.payment_method, row.payment_currency);
-    bucket.grossDueMinor += row.gross_due_minor;
-    bucket.grossUsdCents += row.gross_usd_cents;
-    bucket.count += row.count;
+  for (const sale of salesResult.results) {
+    const paymentRows = paymentsBySale.get(sale.id);
+    if (paymentRows && paymentRows.length > 0) {
+      for (const payment of paymentRows) {
+        const entry = bucketFor(payment.method, sale.payment_currency);
+        entry.bucket.grossDueMinor += payment.amount_payment_minor;
+        entry.bucket.grossUsdCents += payment.usd_cents;
+        entry.saleIds.add(sale.id);
+      }
+    } else {
+      const entry = bucketFor(sale.payment_method, sale.payment_currency);
+      entry.bucket.grossDueMinor += sale.total_due_minor;
+      entry.bucket.grossUsdCents += sale.net_usd_cents;
+      entry.saleIds.add(sale.id);
+    }
   }
 
   for (const refund of refunds) {
-    const bucket = bucketFor(refund.payment_method, refund.payment_currency);
-    bucket.refundsDueMinor += refund.total_due_minor;
-    bucket.refundsUsdCents += refund.net_usd_cents;
+    const method = refund.refund_method ?? refund.payment_method;
+    const entry = bucketFor(method, refund.payment_currency);
+    entry.bucket.refundsDueMinor += refund.total_due_minor;
+    entry.bucket.refundsUsdCents += refund.net_usd_cents;
   }
 
   const ordered = [...buckets.values()]
-    .map((bucket) => ({
+    .map(({ bucket, saleIds }) => ({
       ...bucket,
+      count: saleIds.size,
       netDueMinor: bucket.grossDueMinor - bucket.refundsDueMinor,
       netUsdCents: bucket.grossUsdCents - bucket.refundsUsdCents,
     }))
@@ -401,7 +493,7 @@ export async function fetchDaily(
     },
   );
 
-  const receiptCount = ordered.reduce((sum, bucket) => sum + bucket.count, 0);
+  const receiptCount = salesResult.results.length;
   totalsUsd.receiptCount = receiptCount;
 
   return { date, receiptCount, buckets: ordered, totalsUsd };
@@ -701,6 +793,8 @@ export interface StockReportRow {
 
 export interface LowStockReportRow extends StockReportRow {
   reorderPoint: number;
+  lowStockThreshold: number | null;
+  effectiveThreshold: number;
 }
 
 interface StockDbRow {
@@ -715,22 +809,60 @@ interface StockDbRow {
   unit: string;
   base_unit: string;
   cost_usd_cents: number;
+  low_stock_threshold: number | null;
 }
 
 const STOCK_SELECT = `
   SELECT id, sku, name_en, name_ar, category_id, bin_label, on_hand,
-         reorder_point, unit, base_unit, cost_usd_cents
+         reorder_point, unit, base_unit, cost_usd_cents, low_stock_threshold
     FROM products
    WHERE active = 1`;
 
-/** Spec §3 C14, exactly: out = 0, low = 0 < on_hand ≤ reorder, else in. */
+/**
+ * Spec §3 C14 / SCHEMA effective threshold: out = `on_hand <= 0`,
+ * low = `0 < on_hand <= threshold`, else in. Callers pass the effective
+ * threshold (see {@link effectiveLowStockThreshold}).
+ */
 export function stockStatus(onHand: number, reorderPoint: number): StockStatus {
-  if (onHand === 0) return 'out';
+  if (onHand <= 0) return 'out';
   if (onHand <= reorderPoint) return 'low';
   return 'in';
 }
 
-function toStockRow(row: StockDbRow): StockReportRow {
+/**
+ * Effective low-stock threshold (SCHEMA.md):
+ * `COALESCE(low_stock_threshold, reorder_point > 0 ? reorder_point :
+ * global low_stock_threshold)`. With default global 0 and reorder_point 0
+ * this reproduces legacy behavior exactly.
+ */
+export function effectiveLowStockThreshold(
+  lowStockThreshold: number | null | undefined,
+  reorderPoint: number,
+  globalThreshold: number,
+): number {
+  if (typeof lowStockThreshold === 'number' && Number.isFinite(lowStockThreshold)) {
+    return lowStockThreshold;
+  }
+  if (reorderPoint > 0) return reorderPoint;
+  return globalThreshold > 0 ? globalThreshold : 0;
+}
+
+/** Read `settings.low_stock_threshold` (non-negative int; fallback 0). */
+async function globalLowStockThreshold(db: DatabaseHandle): Promise<number> {
+  const row = await db
+    .prepare("SELECT value FROM settings WHERE key = 'low_stock_threshold'")
+    .bind()
+    .first<{ value: string }>();
+  const value = Number((row?.value ?? '').trim());
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+function toStockRow(row: StockDbRow, globalThreshold: number): StockReportRow {
+  const threshold = effectiveLowStockThreshold(
+    row.low_stock_threshold,
+    row.reorder_point,
+    globalThreshold,
+  );
   return {
     productId: row.id,
     sku: row.sku,
@@ -742,16 +874,19 @@ function toStockRow(row: StockDbRow): StockReportRow {
     unit: row.base_unit === 'kg' ? 'kg' : 'piece',
     costUsdCents: row.cost_usd_cents,
     stockValueUsdCents: row.on_hand * row.cost_usd_cents,
-    status: stockStatus(row.on_hand, row.reorder_point),
+    status: stockStatus(row.on_hand, threshold),
   };
 }
 
 /** Active products, ordered by SKU (case-insensitive). */
 export async function fetchStock(db: DatabaseHandle): Promise<StockReportRow[]> {
-  const { results } = await db
-    .prepare(`${STOCK_SELECT} ORDER BY sku COLLATE NOCASE ASC, id ASC`)
-    .all<StockDbRow>();
-  return results.map(toStockRow);
+  const [globalThreshold, { results }] = await Promise.all([
+    globalLowStockThreshold(db),
+    db
+      .prepare(`${STOCK_SELECT} ORDER BY sku COLLATE NOCASE ASC, id ASC`)
+      .all<StockDbRow>(),
+  ]);
+  return results.map((row) => toStockRow(row, globalThreshold));
 }
 
 /**
@@ -759,15 +894,27 @@ export async function fetchStock(db: DatabaseHandle): Promise<StockReportRow[]> 
  * then `onHand` ascending, then SKU.
  */
 export async function fetchLowStock(db: DatabaseHandle): Promise<LowStockReportRow[]> {
-  const { results } = await db
-    .prepare(`${STOCK_SELECT} ORDER BY sku COLLATE NOCASE ASC, id ASC`)
-    .all<StockDbRow>();
+  const [globalThreshold, { results }] = await Promise.all([
+    globalLowStockThreshold(db),
+    db
+      .prepare(`${STOCK_SELECT} ORDER BY sku COLLATE NOCASE ASC, id ASC`)
+      .all<StockDbRow>(),
+  ]);
 
   return results
-    .map<LowStockReportRow>((row) => ({
-      ...toStockRow(row),
-      reorderPoint: row.reorder_point,
-    }))
+    .map<LowStockReportRow>((row) => {
+      const effectiveThreshold = effectiveLowStockThreshold(
+        row.low_stock_threshold,
+        row.reorder_point,
+        globalThreshold,
+      );
+      return {
+        ...toStockRow(row, globalThreshold),
+        reorderPoint: row.reorder_point,
+        lowStockThreshold: row.low_stock_threshold,
+        effectiveThreshold,
+      };
+    })
     .filter((row) => row.status === 'low' || row.status === 'out')
     .sort(
       (a, b) =>
@@ -993,6 +1140,1352 @@ export async function fetchPurchases(
 }
 
 /* ------------------------------------------------------------------ */
+/* 8. Overview + dashboard (v2)                                       */
+/* ------------------------------------------------------------------ */
+
+/** Half-up integer division on magnitude (negative halves round away from zero). */
+export function roundDiv(numerator: number, denominator: number): number {
+  if (denominator === 0) return 0;
+  const negative = (numerator < 0) !== (denominator < 0);
+  let n = BigInt(Math.abs(Math.trunc(numerator)));
+  const d = BigInt(Math.abs(Math.trunc(denominator)));
+  let quotient = n / d;
+  const remainder = n % d;
+  if (remainder * 2n >= d) quotient += 1n;
+  const result = Number(quotient);
+  return negative ? -result : result;
+}
+
+export interface OverviewSaleRow {
+  id: number;
+  businessDate: string;
+  createdAt: string;
+  netUsdCents: number;
+  taxUsdCents: number;
+  discountUsdCents: number;
+  paymentMethod: string;
+}
+
+export interface OverviewSaleLineRow {
+  saleId: number;
+  businessDate: string;
+  productId: number;
+  sku: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  baseQty: number;
+  unitCostUsdCents: number;
+  netLineTotalUsdCents: number;
+  netExTaxUsdCents: number | null;
+  taxUsdCents: number;
+}
+
+export interface OverviewRefundRow {
+  id: number;
+  businessDate: string;
+  createdAt: string;
+  netUsdCents: number;
+  taxUsdCents: number;
+  paymentMethod: string;
+  refundMethod: string | null;
+}
+
+export interface OverviewRefundItemRow {
+  refundId: number;
+  businessDate: string;
+  productId: number;
+  sku: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  qty: number;
+  refundUsdCents: number;
+  taxUsdCents: number;
+  costUsdCents: number;
+  restock: boolean;
+}
+
+export interface OverviewSalePaymentRow {
+  saleId: number;
+  method: string;
+  usdCents: number;
+}
+
+export interface OverviewExpenseRow {
+  businessDate: string;
+  amountUsdCents: number;
+}
+
+export interface ProductCategoryInfo {
+  categoryId: number | null;
+  nameEn: string | null;
+  nameAr: string | null;
+  color: string | null;
+}
+
+/** Per-day ledger feeding both the period summary and the sales series. */
+export interface DailyLedgerDay {
+  salesNet: number;
+  refundsNet: number;
+  salesTax: number;
+  refundsTax: number;
+  discounts: number;
+  orders: number;
+  saleCogs: number;
+  refundCogs: number;
+  expenses: number;
+  saleQty: number;
+  refundQty: number;
+}
+
+function emptyLedgerDay(): DailyLedgerDay {
+  return {
+    salesNet: 0,
+    refundsNet: 0,
+    salesTax: 0,
+    refundsTax: 0,
+    discounts: 0,
+    orders: 0,
+    saleCogs: 0,
+    refundCogs: 0,
+    expenses: 0,
+    saleQty: 0,
+    refundQty: 0,
+  };
+}
+
+/** Net sale-line USD excluding tax (legacy rows fall back to net line total). */
+function lineNetExTax(line: OverviewSaleLineRow): number {
+  if (typeof line.netExTaxUsdCents === 'number') return line.netExTaxUsdCents;
+  return line.netLineTotalUsdCents - line.taxUsdCents;
+}
+
+/** Refund line net excluding tax. */
+function refundItemNetExTax(item: OverviewRefundItemRow): number {
+  return item.refundUsdCents - item.taxUsdCents;
+}
+
+/**
+ * Pure ledger build: bucket sales, sale lines, refunds, refund items and
+ * non-voided expenses by their business date (`YYYY-MM-DD`).
+ *
+ * Refund COGS follows the existing returns rule: only restocked lines
+ * reverse cost (`cogsReversalForReturn`), matching `fetchProfit`.
+ */
+export function buildDailyLedger(
+  sales: readonly OverviewSaleRow[],
+  saleLines: readonly OverviewSaleLineRow[],
+  refunds: readonly OverviewRefundRow[],
+  refundItems: readonly OverviewRefundItemRow[],
+  expenses: readonly OverviewExpenseRow[],
+): Map<string, DailyLedgerDay> {
+  const ledger = new Map<string, DailyLedgerDay>();
+  const dayFor = (date: string): DailyLedgerDay => {
+    let day = ledger.get(date);
+    if (!day) {
+      day = emptyLedgerDay();
+      ledger.set(date, day);
+    }
+    return day;
+  };
+
+  for (const sale of sales) {
+    const day = dayFor(sale.businessDate);
+    day.salesNet += sale.netUsdCents;
+    day.salesTax += sale.taxUsdCents;
+    day.discounts += sale.discountUsdCents;
+    day.orders += 1;
+  }
+  for (const line of saleLines) {
+    const day = dayFor(line.businessDate);
+    day.saleCogs += line.baseQty * line.unitCostUsdCents;
+    day.saleQty += line.baseQty;
+  }
+  for (const refund of refunds) {
+    const day = dayFor(refund.businessDate);
+    day.refundsNet += refund.netUsdCents;
+    day.refundsTax += refund.taxUsdCents;
+  }
+  for (const item of refundItems) {
+    const day = dayFor(item.businessDate);
+    day.refundCogs += cogsReversalForReturn(item.costUsdCents, item.restock);
+    day.refundQty += item.qty;
+  }
+  for (const expense of expenses) {
+    const day = dayFor(expense.businessDate);
+    day.expenses += expense.amountUsdCents;
+  }
+
+  return ledger;
+}
+
+/** Aggregate a ledger into `PeriodStatsDto` (API.md formulas). */
+export function summarizeLedger(
+  ledger: ReadonlyMap<string, DailyLedgerDay> | readonly DailyLedgerDay[],
+): PeriodStatsDto {
+  const values: readonly DailyLedgerDay[] = Array.isArray(ledger)
+    ? ledger
+    : [...(ledger as ReadonlyMap<string, DailyLedgerDay>).values()];
+
+  let grossSales = 0;
+  let refunds = 0;
+  let salesTax = 0;
+  let refundsTax = 0;
+  let discounts = 0;
+  let orders = 0;
+  let saleCogs = 0;
+  let refundCogs = 0;
+  let expenses = 0;
+  let saleQty = 0;
+  let refundQty = 0;
+  for (const day of values) {
+    grossSales += day.salesNet;
+    refunds += day.refundsNet;
+    salesTax += day.salesTax;
+    refundsTax += day.refundsTax;
+    discounts += day.discounts;
+    orders += day.orders;
+    saleCogs += day.saleCogs;
+    refundCogs += day.refundCogs;
+    expenses += day.expenses;
+    saleQty += day.saleQty;
+    refundQty += day.refundQty;
+  }
+
+  const revenue = grossSales - refunds;
+  const tax = salesTax - refundsTax;
+  const cogs = saleCogs - refundCogs;
+  const subtotal = revenue - tax;
+  const profit = subtotal - cogs - expenses;
+  const marginBp = subtotal > 0 ? roundDiv(profit * 10_000, subtotal) : 0;
+  const avgOrder = roundDiv(revenue, Math.max(orders, 1));
+
+  return {
+    revenue,
+    grossSales,
+    refunds,
+    orders,
+    avgOrder,
+    profit,
+    cogs,
+    tax,
+    expenses,
+    discounts,
+    itemsSold: saleQty - refundQty,
+    marginBp,
+    subtotal,
+  };
+}
+
+/** Continuous calendar-day series `from..to`, zero-filled. */
+export function buildSalesSeries(
+  from: string,
+  to: string,
+  ledger: ReadonlyMap<string, DailyLedgerDay>,
+): DayPointDto[] {
+  const points: DayPointDto[] = [];
+  if (from > to) return points;
+  let date = from;
+  let guard = 0;
+  while (date <= to && guard < 100_000) {
+    const day = ledger.get(date) ?? emptyLedgerDay();
+    const revenue = day.salesNet - day.refundsNet;
+    const salesProfit = day.salesNet - day.salesTax - day.saleCogs;
+    const refundsProfit = day.refundsNet - day.refundsTax - day.refundCogs;
+    points.push({
+      date,
+      revenue,
+      profit: salesProfit - refundsProfit - day.expenses,
+      orders: day.orders,
+    });
+    date = addDays(date, 1);
+    guard += 1;
+  }
+  return points;
+}
+
+/** Top products by net revenue (net ex-tax minus refund net ex-tax). */
+export function computeTopProducts(
+  saleLines: readonly OverviewSaleLineRow[],
+  refundItems: readonly OverviewRefundItemRow[],
+  limit: number,
+): TopProductDto[] {
+  interface Accumulator {
+    productId: number | null;
+    sku: string;
+    nameEn: string | null;
+    nameAr: string | null;
+    qty: number;
+    revenue: number;
+  }
+  const accumulators = new Map<string, Accumulator>();
+  const accumulatorFor = (
+    productId: number | null,
+    sku: string,
+    nameEn: string | null,
+    nameAr: string | null,
+  ): Accumulator => {
+    const key = productId === null ? `name:${normalizeText(nameEn) ?? normalizeText(nameAr) ?? sku}` : `id:${productId}`;
+    let accumulator = accumulators.get(key);
+    if (!accumulator) {
+      accumulator = { productId, sku, nameEn: normalizeText(nameEn), nameAr: normalizeText(nameAr), qty: 0, revenue: 0 };
+      accumulators.set(key, accumulator);
+    }
+    // Snapshot names come from the newest line seen (rows load ascending).
+    accumulator.productId = productId;
+    accumulator.sku = sku;
+    accumulator.nameEn = normalizeText(nameEn);
+    accumulator.nameAr = normalizeText(nameAr);
+    return accumulator;
+  };
+
+  for (const line of saleLines) {
+    const accumulator = accumulatorFor(line.productId, line.sku, line.nameEn, line.nameAr);
+    accumulator.qty += line.baseQty;
+    accumulator.revenue += lineNetExTax(line);
+  }
+  for (const item of refundItems) {
+    const accumulator = accumulatorFor(item.productId, item.sku, item.nameEn, item.nameAr);
+    accumulator.qty -= item.qty;
+    accumulator.revenue -= refundItemNetExTax(item);
+  }
+
+  return [...accumulators.values()]
+    .map<TopProductDto>((accumulator) => ({
+      productId: accumulator.productId,
+      nameEn: accumulator.nameEn,
+      nameAr: accumulator.nameAr,
+      sku: accumulator.sku,
+      qty: accumulator.qty,
+      revenue: accumulator.revenue,
+    }))
+    .sort(
+      (a, b) =>
+        b.revenue - a.revenue ||
+        b.qty - a.qty ||
+        a.sku.localeCompare(b.sku),
+    )
+    .slice(0, limit);
+}
+
+/** Category revenue slices (current product category; uncategorized fallback). */
+export function computeCategoryBreakdown(
+  saleLines: readonly OverviewSaleLineRow[],
+  refundItems: readonly OverviewRefundItemRow[],
+  productCategories: ReadonlyMap<number, ProductCategoryInfo | null>,
+): CategorySliceDto[] {
+  const UNCATEGORIZED_EN = 'غير مصنف';
+  const UNCATEGORIZED_AR = 'غير مصنف';
+  const UNCATEGORIZED_COLOR = '#94A3B8';
+
+  interface Bucket {
+    categoryId: number | null;
+    nameEn: string;
+    nameAr: string;
+    color: string;
+    revenue: number;
+  }
+  const buckets = new Map<string, Bucket>();
+  const bucketForProduct = (productId: number): Bucket => {
+    const info = productCategories.get(productId) ?? null;
+    const categoryId = info?.categoryId ?? null;
+    const key = categoryId === null ? 'none' : `id:${categoryId}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      if (categoryId === null || !info) {
+        bucket = {
+          categoryId,
+          nameEn: UNCATEGORIZED_EN,
+          nameAr: UNCATEGORIZED_AR,
+          color: UNCATEGORIZED_COLOR,
+          revenue: 0,
+        };
+      } else {
+        const nameEn = normalizeText(info.nameEn) ?? normalizeText(info.nameAr) ?? UNCATEGORIZED_EN;
+        const nameAr = normalizeText(info.nameAr) ?? normalizeText(info.nameEn) ?? UNCATEGORIZED_AR;
+        bucket = {
+          categoryId,
+          nameEn,
+          nameAr,
+          color: normalizeText(info.color) ?? UNCATEGORIZED_COLOR,
+          revenue: 0,
+        };
+      }
+      buckets.set(key, bucket);
+    }
+    return bucket;
+  };
+
+  for (const line of saleLines) {
+    bucketForProduct(line.productId).revenue += lineNetExTax(line);
+  }
+  for (const item of refundItems) {
+    bucketForProduct(item.productId).revenue -= refundItemNetExTax(item);
+  }
+
+  const slices = [...buckets.values()];
+  const totalPositive = slices.reduce((sum, slice) => sum + Math.max(slice.revenue, 0), 0);
+  return slices
+    .map<CategorySliceDto>((slice) => ({
+      categoryId: slice.categoryId,
+      nameEn: slice.nameEn,
+      nameAr: slice.nameAr,
+      color: slice.color,
+      revenue: slice.revenue,
+      share:
+        totalPositive > 0
+          ? Math.min(1, Math.max(0, slice.revenue) / totalPositive)
+          : 0,
+    }))
+    .sort((a, b) => b.revenue - a.revenue || a.nameEn.localeCompare(b.nameEn));
+}
+
+/** Payment-method breakdown in USD cents (effective payments when present). */
+export function computePaymentBreakdown(
+  sales: readonly OverviewSaleRow[],
+  salePayments: readonly OverviewSalePaymentRow[],
+  refunds: readonly OverviewRefundRow[],
+): PaymentSliceDto[] {
+  const paymentsBySale = new Map<number, OverviewSalePaymentRow[]>();
+  for (const payment of salePayments) {
+    const list = paymentsBySale.get(payment.saleId);
+    if (list) list.push(payment);
+    else paymentsBySale.set(payment.saleId, [payment]);
+  }
+
+  const map = new Map<string, { amount: number; count: number }>();
+  const entryFor = (method: string): { amount: number; count: number } => {
+    let entry = map.get(method);
+    if (!entry) {
+      entry = { amount: 0, count: 0 };
+      map.set(method, entry);
+    }
+    return entry;
+  };
+
+  for (const sale of sales) {
+    const paymentRows = paymentsBySale.get(sale.id);
+    if (paymentRows && paymentRows.length > 0) {
+      for (const payment of paymentRows) {
+        const entry = entryFor(payment.method);
+        entry.amount += payment.usdCents;
+        entry.count += 1;
+      }
+    } else {
+      const entry = entryFor(sale.paymentMethod);
+      entry.amount += sale.netUsdCents;
+      entry.count += 1;
+    }
+  }
+  for (const refund of refunds) {
+    const method = refund.refundMethod ?? refund.paymentMethod;
+    entryFor(method).amount -= refund.netUsdCents;
+    // Refund amounts reduce the method total; the payment count is unchanged.
+  }
+
+  return [...map.entries()]
+    .filter(([, value]) => value.amount !== 0 || value.count > 0)
+    .map<PaymentSliceDto>(([method, value]) => ({
+      method,
+      amount: value.amount,
+      count: value.count,
+    }))
+    .sort((a, b) => b.amount - a.amount || a.method.localeCompare(b.method));
+}
+
+/** Local hour (0..23) of an instant in the store timezone. */
+function hourInTz(instant: Date, timeZone: string): number {
+  if (Number.isNaN(instant.getTime())) return 0;
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour: '2-digit',
+      hourCycle: 'h23',
+    });
+    const hourPart = formatter.formatToParts(instant).find((part) => part.type === 'hour');
+    const hour = Number(hourPart?.value ?? '0');
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23) return 0;
+    return hour;
+  } catch {
+    return instant.getUTCHours();
+  }
+}
+
+/** 24 local-hour buckets: sale orders/revenue minus refunds revenue. */
+export function computeHourly(
+  sales: readonly OverviewSaleRow[],
+  refunds: readonly OverviewRefundRow[],
+  timeZone: string,
+): HourPointDto[] {
+  const orders = new Array<number>(24).fill(0);
+  const revenue = new Array<number>(24).fill(0);
+  for (const sale of sales) {
+    const hour = hourInTz(new Date(sale.createdAt), timeZone);
+    orders[hour] += 1;
+    revenue[hour] += sale.netUsdCents;
+  }
+  for (const refund of refunds) {
+    const hour = hourInTz(new Date(refund.createdAt), timeZone);
+    revenue[hour] -= refund.netUsdCents;
+  }
+  return Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    orders: orders[hour],
+    revenue: revenue[hour],
+  }));
+}
+
+interface OverviewDbData {
+  sales: OverviewSaleRow[];
+  saleLines: OverviewSaleLineRow[];
+  salePayments: OverviewSalePaymentRow[];
+  refunds: OverviewRefundRow[];
+  refundItems: OverviewRefundItemRow[];
+  expenses: ExpenseDto[];
+  productCategories: Map<number, ProductCategoryInfo | null>;
+}
+
+interface ExpenseDbRow {
+  id: number;
+  shift_id: number;
+  business_date: string;
+  category: string;
+  note: string | null;
+  amount_minor: number;
+  currency: string;
+  rate_id: number | null;
+  rate_units_per_usd: string | null;
+  amount_usd_cents: number;
+  payment_method: string;
+  actor: string | null;
+  client_request_id: string;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+  created_at: string;
+}
+
+function toExpenseDto(row: ExpenseDbRow): ExpenseDto {
+  return {
+    id: row.id,
+    shiftId: row.shift_id,
+    businessDate: row.business_date,
+    category: row.category as ExpenseCategory,
+    note: normalizeText(row.note),
+    amountMinor: row.amount_minor,
+    currency: row.currency as CurrencyCode,
+    rateId: row.rate_id,
+    rateUnitsPerUsd: row.rate_units_per_usd,
+    amountUsdCents: row.amount_usd_cents,
+    paymentMethod: row.payment_method as PaymentMethod,
+    actor: row.actor,
+    clientRequestId: row.client_request_id,
+    voidedAt: row.voided_at,
+    voidedBy: row.voided_by,
+    voidReason: normalizeText(row.void_reason),
+    createdAt: row.created_at,
+  };
+}
+
+/** Load every raw row needed for an overview/dashboard range. */
+async function loadOverviewData(
+  db: DatabaseHandle,
+  from: string,
+  to: string,
+): Promise<OverviewDbData> {
+  const [
+    salesResult,
+    linesResult,
+    paymentsResult,
+    refundsResult,
+    refundItemsResult,
+    expensesResult,
+    categoryResult,
+  ] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, business_date, created_at, net_usd_cents, tax_usd_cents,
+                discount_usd_cents, payment_method
+           FROM sales
+          WHERE business_date >= ? AND business_date <= ?
+          ORDER BY business_date ASC, id ASC`,
+      )
+      .bind(from, to)
+      .all<{
+        id: number;
+        business_date: string;
+        created_at: string;
+        net_usd_cents: number;
+        tax_usd_cents: number;
+        discount_usd_cents: number;
+        payment_method: string;
+      }>(),
+    db
+      .prepare(
+        `SELECT si.sale_id, s.business_date, si.product_id, si.sku, si.name_en,
+                si.name_ar, si.base_qty, si.unit_cost_usd_cents,
+                si.net_line_total_usd_cents, si.net_ex_tax_usd_cents, si.tax_usd_cents
+           FROM sale_items si
+           JOIN sales s ON s.id = si.sale_id
+          WHERE s.business_date >= ? AND s.business_date <= ?
+          ORDER BY s.business_date ASC, si.sale_id ASC, si.id ASC`,
+      )
+      .bind(from, to)
+      .all<{
+        sale_id: number;
+        business_date: string;
+        product_id: number;
+        sku: string;
+        name_en: string | null;
+        name_ar: string | null;
+        base_qty: number;
+        unit_cost_usd_cents: number;
+        net_line_total_usd_cents: number;
+        net_ex_tax_usd_cents: number | null;
+        tax_usd_cents: number;
+      }>(),
+    db
+      .prepare(
+        `SELECT sp.sale_id, sp.method, sp.usd_cents
+           FROM sale_payments sp
+           JOIN sales s ON s.id = sp.sale_id
+          WHERE s.business_date >= ? AND s.business_date <= ?
+          ORDER BY sp.id ASC`,
+      )
+      .bind(from, to)
+      .all<{ sale_id: number; method: string; usd_cents: number }>(),
+    db
+      .prepare(
+        `SELECT id, business_date, created_at, net_usd_cents, tax_usd_cents,
+                payment_method, refund_method
+           FROM refunds
+          WHERE business_date >= ? AND business_date <= ?
+          ORDER BY id ASC`,
+      )
+      .bind(from, to)
+      .all<{
+        id: number;
+        business_date: string;
+        created_at: string;
+        net_usd_cents: number;
+        tax_usd_cents: number;
+        payment_method: string;
+        refund_method: string | null;
+      }>(),
+    db
+      .prepare(
+        `SELECT ri.refund_id, r.business_date, ri.product_id, ri.sku, ri.name_en,
+                ri.name_ar, ri.qty, ri.refund_usd_cents, ri.tax_usd_cents,
+                ri.cost_usd_cents, ri.restock
+           FROM refund_items ri
+           JOIN refunds r ON r.id = ri.refund_id
+          WHERE r.business_date >= ? AND r.business_date <= ?
+          ORDER BY r.business_date ASC, ri.refund_id ASC, ri.id ASC`,
+      )
+      .bind(from, to)
+      .all<{
+        refund_id: number;
+        business_date: string;
+        product_id: number;
+        sku: string;
+        name_en: string | null;
+        name_ar: string | null;
+        qty: number;
+        refund_usd_cents: number;
+        tax_usd_cents: number;
+        cost_usd_cents: number;
+        restock: number;
+      }>(),
+    db
+      .prepare(
+        `SELECT id, shift_id, business_date, category, note, amount_minor,
+                currency, rate_id, rate_units_per_usd, amount_usd_cents,
+                payment_method, actor, client_request_id, voided_at, voided_by,
+                void_reason, created_at
+           FROM expenses
+          WHERE voided_at IS NULL AND business_date >= ? AND business_date <= ?
+          ORDER BY business_date DESC, id DESC`,
+      )
+      .bind(from, to)
+      .all<ExpenseDbRow>(),
+    db
+      .prepare(
+        `SELECT p.id AS product_id, c.id AS category_id, c.name_en, c.name_ar, c.color
+           FROM products p
+           LEFT JOIN categories c ON c.id = p.category_id`,
+      )
+      .bind()
+      .all<{
+        product_id: number;
+        category_id: number | null;
+        name_en: string | null;
+        name_ar: string | null;
+        color: string | null;
+      }>(),
+  ]);
+
+  const productCategories = new Map<number, ProductCategoryInfo | null>();
+  for (const row of categoryResult.results) {
+    productCategories.set(
+      row.product_id,
+      row.category_id === null
+        ? null
+        : {
+            categoryId: row.category_id,
+            nameEn: row.name_en,
+            nameAr: row.name_ar,
+            color: row.color,
+          },
+    );
+  }
+
+  return {
+    sales: salesResult.results.map((row) => ({
+      id: row.id,
+      businessDate: row.business_date,
+      createdAt: row.created_at,
+      netUsdCents: row.net_usd_cents,
+      taxUsdCents: row.tax_usd_cents,
+      discountUsdCents: row.discount_usd_cents,
+      paymentMethod: row.payment_method,
+    })),
+    saleLines: linesResult.results.map((row) => ({
+      saleId: row.sale_id,
+      businessDate: row.business_date,
+      productId: row.product_id,
+      sku: row.sku,
+      nameEn: row.name_en,
+      nameAr: row.name_ar,
+      baseQty: row.base_qty,
+      unitCostUsdCents: row.unit_cost_usd_cents,
+      netLineTotalUsdCents: row.net_line_total_usd_cents,
+      netExTaxUsdCents: row.net_ex_tax_usd_cents,
+      taxUsdCents: row.tax_usd_cents,
+    })),
+    salePayments: paymentsResult.results.map((row) => ({
+      saleId: row.sale_id,
+      method: row.method,
+      usdCents: row.usd_cents,
+    })),
+    refunds: refundsResult.results.map((row) => ({
+      id: row.id,
+      businessDate: row.business_date,
+      createdAt: row.created_at,
+      netUsdCents: row.net_usd_cents,
+      taxUsdCents: row.tax_usd_cents,
+      paymentMethod: row.payment_method,
+      refundMethod: row.refund_method,
+    })),
+    refundItems: refundItemsResult.results.map((row) => ({
+      refundId: row.refund_id,
+      businessDate: row.business_date,
+      productId: row.product_id,
+      sku: row.sku,
+      nameEn: row.name_en,
+      nameAr: row.name_ar,
+      qty: row.qty,
+      refundUsdCents: row.refund_usd_cents,
+      taxUsdCents: row.tax_usd_cents,
+      costUsdCents: row.cost_usd_cents,
+      restock: row.restock === 1,
+    })),
+    expenses: expensesResult.results.map(toExpenseDto),
+    productCategories,
+  };
+}
+
+/** Earliest business date across sales/refunds/expenses, or null. */
+async function earliestActivityDate(db: DatabaseHandle): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `SELECT MIN(d) AS min_date FROM (
+         SELECT MIN(business_date) AS d FROM sales
+         UNION ALL SELECT MIN(business_date) AS d FROM refunds
+         UNION ALL SELECT MIN(business_date) AS d FROM expenses
+       )`,
+    )
+    .bind()
+    .first<{ min_date: string | null }>();
+  const value = row?.min_date?.trim() ?? '';
+  return value.length > 0 ? value : null;
+}
+
+function ledgerInputExpenses(data: OverviewDbData): OverviewExpenseRow[] {
+  return data.expenses.map((expense) => ({
+    businessDate: expense.businessDate,
+    amountUsdCents: expense.amountUsdCents,
+  }));
+}
+
+function ledgerFor(data: OverviewDbData): Map<string, DailyLedgerDay> {
+  return buildDailyLedger(
+    data.sales,
+    data.saleLines,
+    data.refunds,
+    data.refundItems,
+    ledgerInputExpenses(data),
+  );
+}
+
+/** `GET /api/reports/overview` core (pure DB → DTO). */
+export async function fetchReportOverview(
+  db: DatabaseHandle,
+  days: number,
+  today: string,
+  timeZone: string,
+): Promise<ReportOverviewDto> {
+  const effectiveDays = days > 3650 ? 3650 : days;
+  let from: string;
+  if (effectiveDays === 1) {
+    from = today;
+  } else if (effectiveDays === 0) {
+    const cap = addDays(today, -364);
+    const earliest = await earliestActivityDate(db);
+    from = earliest ?? cap;
+    if (from < cap) from = cap;
+    if (from > today) from = today;
+  } else {
+    from = addDays(today, -(effectiveDays - 1));
+  }
+  const to = today;
+
+  const data = await loadOverviewData(db, from, to);
+  const ledger = ledgerFor(data);
+
+  return {
+    rangeDays: days,
+    from,
+    to,
+    summary: summarizeLedger(ledger),
+    salesSeries: buildSalesSeries(from, to, ledger),
+    topProducts: computeTopProducts(data.saleLines, data.refundItems, 8),
+    categoryBreakdown: computeCategoryBreakdown(
+      data.saleLines,
+      data.refundItems,
+      data.productCategories,
+    ),
+    paymentBreakdown: computePaymentBreakdown(data.sales, data.salePayments, data.refunds),
+    hourly: computeHourly(data.sales, data.refunds, timeZone),
+    expenses: data.expenses,
+  };
+}
+
+/* ---- Dashboard helpers ------------------------------------------- */
+
+interface DashboardProductRow {
+  id: number;
+  sku: string;
+  name_en: string | null;
+  name_ar: string | null;
+  category_id: number | null;
+  cost_usd_cents: number;
+  on_hand: number;
+  bin_label: string | null;
+  reorder_point: number;
+  unit: string;
+  base_unit: string;
+  weight_grams: number | null;
+  active: number;
+  sale_price_usd_cents: number;
+  barcode: string | null;
+  description: string | null;
+  tax_rate_bp: number | null;
+  is_favorite: number;
+  low_stock_threshold: number | null;
+  category_name_en: string | null;
+  category_name_ar: string | null;
+  category_color: string | null;
+  category_icon: string | null;
+}
+
+function toDashboardProductDto(
+  row: DashboardProductRow,
+  factors: Partial<Record<SecondaryUnit, number>>,
+): ProductDto {
+  const baseUnit: BaseUnit = row.base_unit === 'kg' ? 'kg' : 'piece';
+  const unit: ProductUnit = (
+    ['piece', 'dozen', 'set', 'pack', 'kg', 'carton'] as readonly string[]
+  ).includes(row.unit)
+    ? (row.unit as ProductUnit)
+    : 'piece';
+  const mergedFactors: Partial<Record<SecondaryUnit, number>> =
+    baseUnit === 'kg'
+      ? {}
+      : Object.fromEntries(
+          SECONDARY_UNIT_KEYS.map((key) => [
+            key,
+            factors[key] ?? DEFAULT_UNIT_FACTORS[key],
+          ]),
+        );
+  return {
+    id: row.id,
+    sku: row.sku,
+    nameEn: normalizeText(row.name_en),
+    nameAr: normalizeText(row.name_ar),
+    categoryId: row.category_id,
+    costUsdCents: row.cost_usd_cents,
+    onHand: row.on_hand,
+    binLabel: normalizeText(row.bin_label),
+    reorderPoint: row.reorder_point,
+    unit,
+    baseUnit,
+    unitFactors: mergedFactors,
+    weightGrams: row.weight_grams,
+    active: row.active === 1,
+    salePriceUsdCents: row.sale_price_usd_cents ?? 0,
+    barcode: normalizeText(row.barcode),
+    description: normalizeText(row.description),
+    taxRateBp: row.tax_rate_bp,
+    isFavorite: row.is_favorite === 1,
+    lowStockThreshold: row.low_stock_threshold,
+    categoryNameEn: normalizeText(row.category_name_en),
+    categoryNameAr: normalizeText(row.category_name_ar),
+    categoryColor: normalizeText(row.category_color),
+    categoryIcon: normalizeText(row.category_icon),
+  };
+}
+
+/* ---- Recent sales (full SaleDto for the dashboard) --------------- */
+
+interface RecentSaleDbRow {
+  id: number;
+  receipt_no: string;
+  shift_id: number;
+  business_date: string;
+  status: string;
+  subtotal_usd_cents: number;
+  discount_usd_cents: number;
+  net_usd_cents: number;
+  payment_method: string;
+  payment_currency: string;
+  rate_id: number | null;
+  rate_units_per_usd: string | null;
+  converted_subtotal_minor: number;
+  discount_payment_minor: number;
+  discount_currency: string;
+  total_due_minor: number;
+  tendered_minor: number | null;
+  change_minor: number | null;
+  shamcash_receipt_no: string | null;
+  duplicate_acknowledged: number;
+  receipt_snapshot: string;
+  client_request_id: string;
+  created_at: string;
+  actor: string | null;
+  customer_id: number | null;
+  customer_name: string | null;
+  note: string | null;
+  tax_usd_cents: number;
+  tax_payment_minor: number;
+  tax_inclusive: number;
+  points_earned: number;
+  points_redeemed: number;
+  points_paid_usd_cents: number;
+}
+
+interface RecentSaleItemDbRow {
+  id: number;
+  sale_id: number;
+  product_id: number;
+  sku: string;
+  name_en: string | null;
+  name_ar: string | null;
+  unit: string;
+  unit_factor: number;
+  qty: number;
+  base_qty: number;
+  unit_price_usd_cents: number;
+  unit_price_minor: number | null;
+  line_total_minor: number | null;
+  net_line_total_minor: number | null;
+  unit_cost_usd_cents: number;
+  gross_line_total_usd_cents: number;
+  allocated_discount_usd_cents: number;
+  net_line_total_usd_cents: number;
+  profit_usd_cents: number;
+  tax_rate_bp: number;
+  tax_usd_cents: number;
+  tax_payment_minor: number;
+  net_ex_tax_usd_cents: number | null;
+}
+
+interface RecentSalePaymentDbRow {
+  id: number;
+  sale_id: number;
+  method: string;
+  amount_payment_minor: number;
+  tendered_payment_minor: number | null;
+  change_payment_minor: number | null;
+  usd_cents: number;
+  points: number;
+  reference: string | null;
+  shamcash_receipt_no: string | null;
+}
+
+function paymentShares(
+  lineGrossTotalsUsdCents: number[],
+  convertedSubtotalMinor: number,
+  discountPaymentMinor: number,
+): Array<{ allocatedDiscountPaymentMinor: number; netLineTotalMinor: number }> {
+  const convertedShares = allocateByLargestRemainder(
+    lineGrossTotalsUsdCents,
+    convertedSubtotalMinor,
+  );
+  const discountShares =
+    discountPaymentMinor > 0
+      ? allocateByLargestRemainder(convertedShares, discountPaymentMinor)
+      : lineGrossTotalsUsdCents.map(() => 0);
+  return convertedShares.map((convertedShare, index) => ({
+    allocatedDiscountPaymentMinor: discountShares[index],
+    netLineTotalMinor: convertedShare - discountShares[index],
+  }));
+}
+
+function recentSaleLineDto(
+  row: RecentSaleItemDbRow,
+  payment: { allocatedDiscountPaymentMinor: number; netLineTotalMinor: number },
+): SaleLineDto {
+  const lineTotalMinor =
+    row.line_total_minor ?? payment.netLineTotalMinor + payment.allocatedDiscountPaymentMinor;
+  const netLineTotalMinor = row.net_line_total_minor ?? payment.netLineTotalMinor;
+  const unit: ProductUnit = (
+    ['piece', 'dozen', 'set', 'pack', 'kg', 'carton'] as readonly string[]
+  ).includes(row.unit)
+    ? (row.unit as ProductUnit)
+    : 'piece';
+  return {
+    id: row.id,
+    productId: row.product_id,
+    sku: row.sku,
+    nameEn: normalizeText(row.name_en),
+    nameAr: normalizeText(row.name_ar),
+    unit,
+    unitFactor: row.unit_factor,
+    baseQty: row.base_qty,
+    qty: row.qty,
+    unitPriceMinor:
+      row.unit_price_minor ?? (row.qty > 0 ? Math.floor(lineTotalMinor / row.qty) : 0),
+    lineTotalMinor,
+    unitPriceUsdCents: row.unit_price_usd_cents,
+    unitCostUsdCents: row.unit_cost_usd_cents,
+    grossLineTotalUsdCents: row.gross_line_total_usd_cents,
+    allocatedDiscountUsdCents: row.allocated_discount_usd_cents,
+    netLineTotalUsdCents: row.net_line_total_usd_cents,
+    profitUsdCents: row.profit_usd_cents,
+    allocatedDiscountPaymentMinor: lineTotalMinor - netLineTotalMinor,
+    netLineTotalMinor,
+    taxRateBp: row.tax_rate_bp ?? 0,
+    taxUsdCents: row.tax_usd_cents ?? 0,
+    taxPaymentMinor: row.tax_payment_minor ?? 0,
+    netExTaxUsdCents: row.net_ex_tax_usd_cents ?? row.net_line_total_usd_cents,
+  };
+}
+
+function shopFromSnapshot(snapshotText: string): ShopSnapshot | null {
+  try {
+    const parsed: unknown = JSON.parse(snapshotText);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const snapshot = parsed as Record<string, unknown>;
+    const asText = (value: unknown): string | null =>
+      typeof value === 'string' ? normalizeText(value) : null;
+    const shop = snapshot.shop;
+    if (typeof shop === 'object' && shop !== null) {
+      const record = shop as Record<string, unknown>;
+      const nameEn = asText(record.shop_name_en);
+      const nameAr = asText(record.shop_name_ar);
+      if (nameEn !== null || nameAr !== null) {
+        return {
+          shop_name_en: nameEn ?? 'Barhomnz',
+          shop_name_ar: nameAr ?? 'برهومنز',
+          shop_phone: asText(record.shop_phone),
+          shop_address_en: asText(record.shop_address_en),
+          shop_address_ar: asText(record.shop_address_ar),
+        };
+      }
+    }
+    return {
+      shop_name_en: asText(snapshot.shopNameEn) ?? 'Barhomnz',
+      shop_name_ar: asText(snapshot.shopNameAr) ?? 'برهومنز',
+      shop_phone: asText(snapshot.shopPhone),
+      shop_address_en: asText(snapshot.shopAddress),
+      shop_address_ar: null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function recentSaleDto(
+  row: RecentSaleDbRow,
+  items: RecentSaleItemDbRow[],
+  paymentRows: RecentSalePaymentDbRow[],
+  refundedQty: number,
+): SaleDto {
+  const shares = paymentShares(
+    items.map((item) => item.gross_line_total_usd_cents),
+    row.converted_subtotal_minor,
+    row.discount_payment_minor,
+  );
+  const lines = items.map((item, index) => recentSaleLineDto(item, shares[index]));
+  const soldQty = items.reduce((sum, item) => sum + item.base_qty, 0);
+  let refundState: SaleState = 'completed';
+  if (row.status === 'refunded' || (soldQty > 0 && refundedQty >= soldQty)) {
+    refundState = 'refunded';
+  } else if (refundedQty > 0) {
+    refundState = 'partially_refunded';
+  }
+
+  let payments: SalePaymentDto[];
+  if (paymentRows.length > 0) {
+    payments = paymentRows.map((payment) => ({
+      id: payment.id,
+      saleId: payment.sale_id,
+      method: payment.method as SalePaymentMethod,
+      amountMinor: payment.amount_payment_minor,
+      tenderedMinor: payment.tendered_payment_minor,
+      changeMinor: payment.change_payment_minor,
+      usdCents: payment.usd_cents,
+      points: payment.points,
+      reference: normalizeText(payment.reference),
+      shamcashReceiptNo: normalizeText(payment.shamcash_receipt_no),
+    }));
+  } else {
+    payments = [
+      {
+        id: 0,
+        saleId: row.id,
+        method: row.payment_method as SalePaymentMethod,
+        amountMinor: row.total_due_minor,
+        tenderedMinor: row.tendered_minor,
+        changeMinor: row.change_minor,
+        usdCents: row.net_usd_cents,
+        points: 0,
+        reference: null,
+        shamcashReceiptNo: normalizeText(row.shamcash_receipt_no),
+      },
+    ];
+  }
+
+  const dto: SaleDto = {
+    id: row.id,
+    receiptNo: row.receipt_no,
+    shiftId: row.shift_id,
+    businessDate: row.business_date,
+    createdAt: row.created_at,
+    status: row.status as SaleStatus,
+    subtotalUsdCents: row.subtotal_usd_cents,
+    discountUsdCents: row.discount_usd_cents,
+    netUsdCents: row.net_usd_cents,
+    paymentMethod: row.payment_method as PaymentMethod,
+    paymentCurrency: row.payment_currency as CurrencyCode,
+    rateId: row.rate_id,
+    rateUnitsPerUsd: row.rate_units_per_usd,
+    convertedSubtotalMinor: row.converted_subtotal_minor,
+    discountPaymentMinor: row.discount_payment_minor,
+    discountCurrency: row.discount_currency as CurrencyCode,
+    totalDueMinor: row.total_due_minor,
+    tenderedMinor: row.tendered_minor,
+    changeMinor: row.change_minor,
+    shamcashReceiptNo: row.shamcash_receipt_no,
+    duplicateAcknowledged: row.duplicate_acknowledged === 1,
+    warnings: lines.some((line) => line.profitUsdCents < 0) ? ['BELOW_COST'] : [],
+    lines,
+    customerId: row.customer_id ?? null,
+    customerName: normalizeText(row.customer_name),
+    note: normalizeText(row.note),
+    taxUsdCents: row.tax_usd_cents ?? 0,
+    taxPaymentMinor: row.tax_payment_minor ?? 0,
+    taxInclusive: row.tax_inclusive === 1,
+    pointsEarned: row.points_earned ?? 0,
+    pointsRedeemed: row.points_redeemed ?? 0,
+    pointsPaidUsdCents: row.points_paid_usd_cents ?? 0,
+    refundState,
+    cashier: normalizeText(row.actor),
+    payments,
+  };
+  const shop = shopFromSnapshot(row.receipt_snapshot);
+  if (shop !== null) dto.shop = shop;
+  return dto;
+}
+
+/** Latest `limit` sales as full `SaleDto`s (dashboard recent sales). */
+async function loadRecentSales(db: DatabaseHandle, limit: number): Promise<SaleDto[]> {
+  const { results: saleRows } = await db
+    .prepare(
+      `SELECT id, receipt_no, shift_id, business_date, status,
+              subtotal_usd_cents, discount_usd_cents, net_usd_cents,
+              payment_method, payment_currency, rate_id, rate_units_per_usd,
+              converted_subtotal_minor, discount_payment_minor, discount_currency,
+              total_due_minor, tendered_minor, change_minor, shamcash_receipt_no,
+              duplicate_acknowledged, receipt_snapshot, client_request_id, created_at,
+              actor, customer_id, customer_name, note, tax_usd_cents,
+              tax_payment_minor, tax_inclusive, points_earned, points_redeemed,
+              points_paid_usd_cents
+         FROM sales
+        ORDER BY id DESC
+        LIMIT ?`,
+    )
+    .bind(limit)
+    .all<RecentSaleDbRow>();
+  if (saleRows.length === 0) return [];
+
+  const ids = saleRows.map((row) => row.id);
+  const placeholders = ids.map(() => '?').join(', ');
+
+  const [itemsResult, paymentsResult, refundedResult] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, sale_id, product_id, sku, name_en, name_ar, unit, unit_factor,
+                qty, base_qty, unit_price_usd_cents, unit_price_minor,
+                line_total_minor, net_line_total_minor, unit_cost_usd_cents,
+                gross_line_total_usd_cents, allocated_discount_usd_cents,
+                net_line_total_usd_cents, profit_usd_cents, tax_rate_bp,
+                tax_usd_cents, tax_payment_minor, net_ex_tax_usd_cents
+           FROM sale_items
+          WHERE sale_id IN (${placeholders})
+          ORDER BY id ASC`,
+      )
+      .bind(...ids)
+      .all<RecentSaleItemDbRow>(),
+    db
+      .prepare(
+        `SELECT id, sale_id, method, amount_payment_minor, tendered_payment_minor,
+                change_payment_minor, usd_cents, points, reference, shamcash_receipt_no
+           FROM sale_payments
+          WHERE sale_id IN (${placeholders})
+          ORDER BY id ASC`,
+      )
+      .bind(...ids)
+      .all<RecentSalePaymentDbRow>(),
+    db
+      .prepare(
+        `SELECT r.sale_id AS sale_id, COALESCE(SUM(ri.qty), 0) AS refunded_qty
+           FROM refund_items ri
+           JOIN refunds r ON r.id = ri.refund_id
+          WHERE r.sale_id IN (${placeholders})
+          GROUP BY r.sale_id`,
+      )
+      .bind(...ids)
+      .all<{ sale_id: number; refunded_qty: number }>(),
+  ]);
+
+  const itemsBySale = new Map<number, RecentSaleItemDbRow[]>();
+  for (const item of itemsResult.results) {
+    const list = itemsBySale.get(item.sale_id);
+    if (list) list.push(item);
+    else itemsBySale.set(item.sale_id, [item]);
+  }
+  const paymentsBySale = new Map<number, RecentSalePaymentDbRow[]>();
+  for (const payment of paymentsResult.results) {
+    const list = paymentsBySale.get(payment.sale_id);
+    if (list) list.push(payment);
+    else paymentsBySale.set(payment.sale_id, [payment]);
+  }
+  const refundedBySale = new Map<number, number>();
+  for (const row of refundedResult.results) {
+    refundedBySale.set(row.sale_id, row.refunded_qty);
+  }
+
+  return saleRows.map((row) =>
+    recentSaleDto(
+      row,
+      itemsBySale.get(row.id) ?? [],
+      paymentsBySale.get(row.id) ?? [],
+      refundedBySale.get(row.id) ?? 0,
+    ),
+  );
+}
+
+/** `GET /api/reports/dashboard` core (pure DB → DTO). */
+export async function fetchDashboardReport(
+  db: DatabaseHandle,
+  today: string,
+): Promise<DashboardDto> {
+  const monthStart = `${today.slice(0, 8)}01`;
+  const seriesFrom = addDays(today, -13);
+
+  const [todayData, monthData, seriesData, productResult, customerCountRow, recentSales] =
+    await Promise.all([
+      loadOverviewData(db, today, today),
+      loadOverviewData(db, monthStart, today),
+      loadOverviewData(db, seriesFrom, today),
+      db
+        .prepare(
+          `SELECT p.id, p.sku, p.name_en, p.name_ar, p.category_id, p.cost_usd_cents,
+                  p.on_hand, p.bin_label, p.reorder_point, p.unit, p.base_unit,
+                  p.weight_grams, p.active, p.sale_price_usd_cents, p.barcode,
+                  p.description, p.tax_rate_bp, p.is_favorite, p.low_stock_threshold,
+                  c.name_en AS category_name_en, c.name_ar AS category_name_ar,
+                  c.color AS category_color, c.icon AS category_icon
+             FROM products p
+             LEFT JOIN categories c ON c.id = p.category_id
+            WHERE p.active = 1
+            ORDER BY p.on_hand ASC, p.sku COLLATE NOCASE ASC, p.id ASC`,
+        )
+        .bind()
+        .all<DashboardProductRow>(),
+      db.prepare('SELECT COUNT(*) AS n FROM customers').bind().first<{ n: number }>(),
+      loadRecentSales(db, 6),
+    ]);
+
+  const globalThreshold = await globalLowStockThreshold(db);
+  const products = productResult.results;
+  let inventoryCostValueUsdCents = 0;
+  let inventoryRetailValueUsdCents = 0;
+  let lowStockCount = 0;
+  let outOfStockCount = 0;
+  const lowStockRows: DashboardProductRow[] = [];
+  for (const product of products) {
+    inventoryCostValueUsdCents += product.on_hand * product.cost_usd_cents;
+    inventoryRetailValueUsdCents += product.on_hand * (product.sale_price_usd_cents ?? 0);
+    if (product.on_hand <= 0) {
+      outOfStockCount += 1;
+      continue;
+    }
+    const threshold = effectiveLowStockThreshold(
+      product.low_stock_threshold,
+      product.reorder_point,
+      globalThreshold,
+    );
+    if (product.on_hand <= threshold) {
+      lowStockCount += 1;
+      lowStockRows.push(product);
+    }
+  }
+  const lowStockList = lowStockRows.slice(0, 8);
+  const { byProduct: factorsByProduct } = await loadProductFactors(
+    db,
+    lowStockList.map((row) => row.id),
+  );
+  const lowStock = lowStockList.map((row) =>
+    toDashboardProductDto(row, factorsByProduct.get(row.id) ?? {}),
+  );
+
+  const todayLedger = ledgerFor(todayData);
+  const monthLedger = ledgerFor(monthData);
+  const seriesLedger = ledgerFor(seriesData);
+
+  return {
+    today: summarizeLedger(todayLedger),
+    month: summarizeLedger(monthLedger),
+    salesSeries: buildSalesSeries(seriesFrom, today, seriesLedger),
+    lowStock,
+    topProducts: computeTopProducts(monthData.saleLines, monthData.refundItems, 5),
+    recentSales,
+    paymentBreakdown: computePaymentBreakdown(
+      todayData.sales,
+      todayData.salePayments,
+      todayData.refunds,
+    ),
+    inventoryCostValueUsdCents,
+    inventoryRetailValueUsdCents,
+    totalProducts: products.length,
+    totalCustomers: Number(customerCountRow?.n ?? 0),
+    lowStockCount,
+    outOfStockCount,
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* Helpers                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -1002,7 +2495,7 @@ function normalizeText(value: string | null | undefined): string | null {
 }
 
 /** Line cost columns for a set of sales, chunked under the 100-bind limit. */
-async function loadLineCosts(
+export async function loadLineCosts(
   db: DatabaseHandle,
   saleIds: number[],
 ): Promise<Map<number, SaleLineCostRow[]>> {
@@ -1027,7 +2520,7 @@ async function loadLineCosts(
 }
 
 /** Full snapshot line rows for a set of sales, chunked under the bind limit. */
-async function loadTopSellerLines(
+export async function loadTopSellerLines(
   db: DatabaseHandle,
   saleIds: number[],
 ): Promise<Map<number, TopSellerLineRow[]>> {
@@ -1112,6 +2605,27 @@ async function handlePurchases(db: DatabaseHandle, url: URL): Promise<Response> 
   return json(await fetchPurchases(db, range.range.from, range.range.to, timeZone));
 }
 
+async function handleOverview(db: DatabaseHandle, url: URL): Promise<Response> {
+  const raw = url.searchParams.get('days');
+  let days = 7;
+  if (raw !== null && raw.trim() !== '') {
+    const trimmed = raw.trim();
+    const value = Number(trimmed);
+    if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(value)) {
+      return fail('VALIDATION_ERROR', 400, 'days must be a non-negative integer');
+    }
+    days = value;
+  }
+  const timeZone = await storeTimezone(db);
+  const today = await storeToday(db);
+  return json(await fetchReportOverview(db, days, today, timeZone));
+}
+
+async function handleDashboard(db: DatabaseHandle): Promise<Response> {
+  const today = await storeToday(db);
+  return json(await fetchDashboardReport(db, today));
+}
+
 const EXPORT_TYPES = [
   'daily',
   'profit',
@@ -1120,6 +2634,12 @@ const EXPORT_TYPES = [
   'low-stock',
   'reconciliation',
   'purchases',
+  'products',
+  'customers',
+  'sales',
+  'inventory',
+  'returns',
+  'expenses',
 ] as const;
 
 type ExportType = (typeof EXPORT_TYPES)[number];
@@ -1132,6 +2652,62 @@ interface CsvPayload {
   headers: string[];
   rows: (string | number | null)[][];
   filenamePart: string;
+}
+
+/** Format integer USD cents as a plain major-unit decimal string (`12.34`). */
+function centsToDecimal(cents: number): string {
+  const value = Number.isFinite(cents) ? Math.trunc(cents) : 0;
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** Optional `from`/`to` range for list exports (absent = all rows). */
+function parseListRange(
+  url: URL,
+): { ok: true; from: string | null; to: string | null } | { ok: false; response: Response } {
+  const from = parseDateParam(url.searchParams.get('from'));
+  if (!from.ok) {
+    return { ok: false, response: fail('VALIDATION_ERROR', 400, 'from must be a YYYY-MM-DD date') };
+  }
+  const to = parseDateParam(url.searchParams.get('to'));
+  if (!to.ok) {
+    return { ok: false, response: fail('VALIDATION_ERROR', 400, 'to must be a YYYY-MM-DD date') };
+  }
+  if (from.value !== null && to.value !== null && from.value > to.value) {
+    return {
+      ok: false,
+      response: fail('VALIDATION_ERROR', 400, 'from must not be after to', {
+        from: from.value,
+        to: to.value,
+      }),
+    };
+  }
+  return { ok: true, from: from.value, to: to.value };
+}
+
+function listRangeWhere(
+  column: string,
+  from: string | null,
+  to: string | null,
+): { sql: string; binds: unknown[] } {
+  const conditions: string[] = [];
+  const binds: unknown[] = [];
+  if (from !== null) {
+    conditions.push(`${column} >= ?`);
+    binds.push(from);
+  }
+  if (to !== null) {
+    conditions.push(`${column} <= ?`);
+    binds.push(to);
+  }
+  return { sql: conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '', binds };
+}
+
+function refundStateOf(status: string, soldQty: number, refundedQty: number): SaleState {
+  if (status === 'refunded' || (soldQty > 0 && refundedQty >= soldQty)) return 'refunded';
+  if (refundedQty > 0) return 'partially_refunded';
+  return 'completed';
 }
 
 /** Flatten a report into one single-table CSV (same rows as the endpoint). */
@@ -1226,9 +2802,9 @@ async function exportCsv(db: DatabaseHandle, url: URL, type: ExportType): Promis
       ]),
       filenamePart: `${range.range.from}_${range.range.to}`,
     };
-  } else if (type === 'stock' || type === 'low-stock') {
+  } else if (type === 'stock' || type === 'inventory' || type === 'low-stock') {
     const rows: (StockReportRow | LowStockReportRow)[] =
-      type === 'stock' ? await fetchStock(db) : await fetchLowStock(db);
+      type === 'low-stock' ? await fetchLowStock(db) : await fetchStock(db);
     const withReorder = type === 'low-stock';
     payload = {
       headers: [
@@ -1309,6 +2885,326 @@ async function exportCsv(db: DatabaseHandle, url: URL, type: ExportType): Promis
       ]),
       filenamePart: `shift-${report.shiftId}`,
     };
+  } else if (type === 'products') {
+    const { results } = await db
+      .prepare(
+        `SELECT p.id, p.sku, p.barcode, p.name_en, p.name_ar,
+                c.name_en AS category_en, c.name_ar AS category_ar,
+                p.unit, p.base_unit, p.on_hand, p.cost_usd_cents,
+                p.sale_price_usd_cents, p.reorder_point, p.low_stock_threshold,
+                p.active
+           FROM products p
+           LEFT JOIN categories c ON c.id = p.category_id
+          ORDER BY p.id ASC`,
+      )
+      .bind()
+      .all<{
+        id: number;
+        sku: string;
+        barcode: string | null;
+        name_en: string | null;
+        name_ar: string | null;
+        category_en: string | null;
+        category_ar: string | null;
+        unit: string;
+        base_unit: string;
+        on_hand: number;
+        cost_usd_cents: number;
+        sale_price_usd_cents: number;
+        reorder_point: number;
+        low_stock_threshold: number | null;
+        active: number;
+      }>();
+    payload = {
+      headers: [
+        'id',
+        'sku',
+        'barcode',
+        'nameEn',
+        'nameAr',
+        'category',
+        'unit',
+        'baseUnit',
+        'onHand',
+        'costUsd',
+        'salePriceUsd',
+        'reorderPoint',
+        'lowStockThreshold',
+        'active',
+      ],
+      rows: results.map((row) => [
+        row.id,
+        row.sku,
+        row.barcode,
+        row.name_en,
+        row.name_ar,
+        row.category_en ?? row.category_ar,
+        row.unit,
+        row.base_unit,
+        row.on_hand,
+        centsToDecimal(row.cost_usd_cents),
+        centsToDecimal(row.sale_price_usd_cents),
+        row.reorder_point,
+        row.low_stock_threshold,
+        row.active === 1 ? 1 : 0,
+      ]),
+      filenamePart: await storeToday(db),
+    };
+  } else if (type === 'customers') {
+    const { results } = await db
+      .prepare(
+        `SELECT id, name, phone, email, address, notes, visits,
+                total_spent_usd_cents, loyalty_points, credit_balance_usd_cents
+           FROM customers
+          ORDER BY name COLLATE NOCASE ASC, id ASC`,
+      )
+      .bind()
+      .all<{
+        id: number;
+        name: string;
+        phone: string | null;
+        email: string | null;
+        address: string | null;
+        notes: string | null;
+        visits: number;
+        total_spent_usd_cents: number;
+        loyalty_points: number;
+        credit_balance_usd_cents: number;
+      }>();
+    payload = {
+      headers: [
+        'id',
+        'name',
+        'phone',
+        'email',
+        'address',
+        'notes',
+        'visits',
+        'totalSpentUsd',
+        'loyaltyPoints',
+        'creditBalanceUsd',
+      ],
+      rows: results.map((row) => [
+        row.id,
+        row.name,
+        row.phone,
+        row.email,
+        row.address,
+        row.notes,
+        row.visits,
+        centsToDecimal(row.total_spent_usd_cents),
+        row.loyalty_points,
+        centsToDecimal(row.credit_balance_usd_cents),
+      ]),
+      filenamePart: await storeToday(db),
+    };
+  } else if (type === 'sales') {
+    const range = parseListRange(url);
+    if (!range.ok) return range.response;
+    const where = listRangeWhere('s.business_date', range.from, range.to);
+    const { results } = await db
+      .prepare(
+        `SELECT s.id, s.receipt_no, s.business_date, s.created_at, s.status,
+                COALESCE(s.customer_name, c.name) AS customer_name,
+                s.actor, s.payment_method, s.payment_currency, s.net_usd_cents,
+                s.total_due_minor, s.tendered_minor, s.change_minor
+           FROM sales s
+           LEFT JOIN customers c ON c.id = s.customer_id${where.sql}
+          ORDER BY s.id DESC`,
+      )
+      .bind(...where.binds)
+      .all<{
+        id: number;
+        receipt_no: string;
+        business_date: string;
+        created_at: string;
+        status: string;
+        customer_name: string | null;
+        actor: string | null;
+        payment_method: string;
+        payment_currency: string;
+        net_usd_cents: number;
+        total_due_minor: number;
+        tendered_minor: number | null;
+        change_minor: number | null;
+      }>();
+
+    const [soldResult, refundedResult, paymentsResult] = await Promise.all([
+      db
+        .prepare('SELECT sale_id, COALESCE(SUM(base_qty), 0) AS qty FROM sale_items GROUP BY sale_id')
+        .bind()
+        .all<{ sale_id: number; qty: number }>(),
+      db
+        .prepare(
+          `SELECT r.sale_id AS sale_id, COALESCE(SUM(ri.qty), 0) AS qty
+             FROM refund_items ri
+             JOIN refunds r ON r.id = ri.refund_id
+            GROUP BY r.sale_id`,
+        )
+        .bind()
+        .all<{ sale_id: number; qty: number }>(),
+      db
+        .prepare('SELECT sale_id, method FROM sale_payments ORDER BY id ASC')
+        .bind()
+        .all<{ sale_id: number; method: string }>(),
+    ]);
+    const soldBySale = new Map(soldResult.results.map((row) => [row.sale_id, row.qty]));
+    const refundedBySale = new Map(refundedResult.results.map((row) => [row.sale_id, row.qty]));
+    const methodsBySale = new Map<number, string[]>();
+    for (const row of paymentsResult.results) {
+      const list = methodsBySale.get(row.sale_id);
+      if (list) list.push(row.method);
+      else methodsBySale.set(row.sale_id, [row.method]);
+    }
+
+    payload = {
+      headers: [
+        'id',
+        'receiptNo',
+        'businessDate',
+        'createdAt',
+        'status',
+        'refundState',
+        'customerName',
+        'cashier',
+        'paymentMethods',
+        'currency',
+        'netUsd',
+        'totalDueMinor',
+        'paid',
+        'tendered',
+        'change',
+      ],
+      rows: results.map((row) => {
+        const methods = methodsBySale.get(row.id);
+        const paymentMethods =
+          methods && methods.length > 0
+            ? [...new Set(methods)].join(',')
+            : row.payment_method;
+        return [
+          row.id,
+          row.receipt_no,
+          row.business_date,
+          row.created_at,
+          row.status,
+          refundStateOf(
+            row.status,
+            soldBySale.get(row.id) ?? 0,
+            refundedBySale.get(row.id) ?? 0,
+          ),
+          row.customer_name,
+          row.actor,
+          paymentMethods,
+          row.payment_currency,
+          centsToDecimal(row.net_usd_cents),
+          row.total_due_minor,
+          row.total_due_minor,
+          row.tendered_minor,
+          row.change_minor,
+        ];
+      }),
+      filenamePart: await storeToday(db),
+    };
+  } else if (type === 'returns') {
+    const range = parseListRange(url);
+    if (!range.ok) return range.response;
+    const where = listRangeWhere('r.business_date', range.from, range.to);
+    const { results } = await db
+      .prepare(
+        `SELECT r.id, r.sale_id, s.receipt_no, r.business_date,
+                COALESCE(r.refund_method, r.payment_method) AS refund_method,
+                r.net_usd_cents, r.total_due_minor, r.reason_text,
+                (SELECT COUNT(*) FROM refund_items ri
+                  WHERE ri.refund_id = r.id AND ri.restock = 1) AS restock_lines
+           FROM refunds r
+           JOIN sales s ON s.id = r.sale_id${where.sql}
+          ORDER BY r.id DESC`,
+      )
+      .bind(...where.binds)
+      .all<{
+        id: number;
+        sale_id: number;
+        receipt_no: string;
+        business_date: string;
+        refund_method: string;
+        net_usd_cents: number;
+        total_due_minor: number;
+        reason_text: string | null;
+        restock_lines: number;
+      }>();
+    payload = {
+      headers: [
+        'id',
+        'saleId',
+        'receiptNo',
+        'businessDate',
+        'refundMethod',
+        'netUsd',
+        'totalDueMinor',
+        'reasonText',
+        'restockLines',
+      ],
+      rows: results.map((row) => [
+        row.id,
+        row.sale_id,
+        row.receipt_no,
+        row.business_date,
+        row.refund_method,
+        centsToDecimal(row.net_usd_cents),
+        row.total_due_minor,
+        row.reason_text,
+        row.restock_lines,
+      ]),
+      filenamePart: await storeToday(db),
+    };
+  } else if (type === 'expenses') {
+    const range = parseListRange(url);
+    if (!range.ok) return range.response;
+    const where = listRangeWhere('business_date', range.from, range.to);
+    const { results } = await db
+      .prepare(
+        `SELECT id, business_date, category, note, currency, amount_minor,
+                amount_usd_cents, payment_method, voided_at
+           FROM expenses${where.sql}
+          ORDER BY business_date DESC, id DESC`,
+      )
+      .bind(...where.binds)
+      .all<{
+        id: number;
+        business_date: string;
+        category: string;
+        note: string | null;
+        currency: string;
+        amount_minor: number;
+        amount_usd_cents: number;
+        payment_method: string;
+        voided_at: string | null;
+      }>();
+    payload = {
+      headers: [
+        'id',
+        'businessDate',
+        'category',
+        'note',
+        'currency',
+        'amountMinor',
+        'amountUsdCents',
+        'paymentMethod',
+        'voided',
+      ],
+      rows: results.map((row) => [
+        row.id,
+        row.business_date,
+        row.category,
+        row.note,
+        row.currency,
+        row.amount_minor,
+        row.amount_usd_cents,
+        row.payment_method,
+        row.voided_at !== null ? 1 : 0,
+      ]),
+      filenamePart: await storeToday(db),
+    };
   } else {
     const range = await resolveRange(db, url);
     if (!range.ok) return range.response;
@@ -1383,6 +3279,10 @@ export async function onRequest(context: ReportsContext): Promise<Response> {
       return handleReconciliation(db, url);
     case '/api/reports/purchases':
       return handlePurchases(db, url);
+    case '/api/reports/overview':
+      return handleOverview(db, url);
+    case '/api/reports/dashboard':
+      return handleDashboard(db);
     case '/api/reports/export.csv': {
       const rawType = url.searchParams.get('type')?.trim() ?? '';
       if (!isExportType(rawType)) {

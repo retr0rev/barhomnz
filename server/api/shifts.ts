@@ -4,7 +4,9 @@
  *
  * Routes handled here (see `handleShifts`):
  *
- * - `GET /api/shifts/current` → `{ open: ShiftDto | null }`
+ * - `GET /api/shifts/current` → `{ open: ShiftDto | null, summary:
+ *   ShiftSummaryDto | null }` (v2 adds the live summary)
+ * - `GET /api/shifts/history` → `ShiftSummaryDto[]` newest first
  * - `POST /api/shifts/open` → `201 ShiftDto`; `409 SHIFT_ALREADY_OPEN`
  *   when a shift is already open (one open shift at a time — close before
  *   the next opens; several shifts per day are allowed sequentially).
@@ -22,7 +24,13 @@
  * `:id/close`) itself. All logic stays here.
  */
 import { parseBody, shiftClose, shiftOpen } from '../../shared/validation';
-import type { CurrencyCode, ShiftCurrencyTotalDto, ShiftDto } from '../../shared/types';
+import type {
+  CurrencyCode,
+  ShiftCurrencyTotalDto,
+  ShiftDto,
+  ShiftLiveExpected,
+  ShiftSummaryDto,
+} from '../../shared/types';
 import { fail, json } from './_lib/errors';
 import type { Actor } from './_lib/auth';
 import {
@@ -136,16 +144,119 @@ async function loadShiftDto(db: DatabaseHandle, shiftId: number): Promise<ShiftD
   };
 }
 
-/** `GET /api/shifts/current` → `{ open: ShiftDto | null }`. */
+function emptyLiveExpected(): ShiftLiveExpected {
+  return {
+    USD: { cash: 0, shamcash: 0 },
+    TL: { cash: 0, shamcash: 0 },
+    SYP: { cash: 0, shamcash: 0 },
+  };
+}
+
+/**
+ * Build one `ShiftSummaryDto` (docs/v2/API.md): aggregate totals plus the
+ * expected buckets — live-computed for an open shift, stored values for a
+ * closed one — and counted buckets only for closed shifts.
+ */
+async function loadShiftSummary(
+  db: DatabaseHandle,
+  shift: ShiftDto,
+): Promise<ShiftSummaryDto> {
+  const [salesRow, refundsRow, expensesRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(net_usd_cents), 0) AS total
+           FROM sales WHERE shift_id = ?`,
+      )
+      .bind(shift.id)
+      .first<{ n: number; total: number }>(),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(net_usd_cents), 0) AS total
+           FROM refunds WHERE shift_id = ?`,
+      )
+      .bind(shift.id)
+      .first<{ n: number; total: number }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount_usd_cents), 0) AS total
+           FROM expenses WHERE shift_id = ? AND voided_at IS NULL`,
+      )
+      .bind(shift.id)
+      .first<{ total: number }>(),
+  ]);
+
+  let expectedByCurrency: ShiftLiveExpected;
+  let countedByCurrency: ShiftLiveExpected | undefined;
+  if (shift.status === 'open') {
+    const buckets = await computeShiftTotals(db, shift.id);
+    expectedByCurrency = emptyLiveExpected();
+    for (const currency of CURRENCY_ORDER) {
+      expectedByCurrency[currency] = {
+        cash: buckets[currency].expectedCash,
+        shamcash: buckets[currency].expectedShamCash,
+      };
+    }
+  } else {
+    expectedByCurrency = emptyLiveExpected();
+    countedByCurrency = emptyLiveExpected();
+    for (const total of shift.currencyTotals) {
+      expectedByCurrency[total.currency] = {
+        cash: total.expectedCashMinor ?? 0,
+        shamcash: total.expectedShamCashMinor ?? 0,
+      };
+      countedByCurrency[total.currency] = {
+        cash: total.countedCashMinor ?? 0,
+        shamcash: total.countedShamCashMinor ?? 0,
+      };
+    }
+  }
+
+  const summary: ShiftSummaryDto = {
+    shift,
+    salesCount: Number(salesRow?.n ?? 0),
+    salesTotalUsdCents: Number(salesRow?.total ?? 0),
+    refundsCount: Number(refundsRow?.n ?? 0),
+    refundsTotalUsdCents: Number(refundsRow?.total ?? 0),
+    expensesTotalUsdCents: Number(expensesRow?.total ?? 0),
+    expectedByCurrency,
+  };
+  if (countedByCurrency !== undefined) {
+    summary.countedByCurrency = countedByCurrency;
+  }
+  return summary;
+}
+
+/**
+ * `GET /api/shifts/current` → `{ open: ShiftDto | null, summary:
+ * ShiftSummaryDto | null }` (the legacy `open` key is unchanged; `summary`
+ * is additive, live-computed for the open shift).
+ */
 async function getCurrentShift(context: ShiftsContext): Promise<Response> {
   const db = context.env.DB;
   const open = await db
     .prepare("SELECT id FROM shifts WHERE status = 'open' LIMIT 1")
     .first<{ id: number }>();
-  if (!open) return json({ open: null });
+  if (!open) return json({ open: null, summary: null });
 
   const dto = await loadShiftDto(db, open.id);
-  return json({ open: dto });
+  if (!dto) return json({ open: null, summary: null });
+  const summary = await loadShiftSummary(db, dto);
+  return json({ open: dto, summary });
+}
+
+/** `GET /api/shifts/history` → `ShiftSummaryDto[]` newest first. */
+async function getShiftHistory(context: ShiftsContext): Promise<Response> {
+  const db = context.env.DB;
+  const { results } = await db
+    .prepare('SELECT id FROM shifts ORDER BY opened_at DESC, id DESC')
+    .all<{ id: number }>();
+  const summaries: ShiftSummaryDto[] = [];
+  for (const row of results) {
+    const dto = await loadShiftDto(db, row.id);
+    if (!dto) continue;
+    summaries.push(await loadShiftSummary(db, dto));
+  }
+  return json(summaries);
 }
 
 /** `POST /api/shifts/open` — insert shift + 3 total rows in one batch. */
@@ -334,6 +445,11 @@ export async function handleShifts(context: ShiftsContext): Promise<Response> {
 
   if ((path === '/api/shifts' || path === '/api/shifts/current') && method === 'GET') {
     return getCurrentShift(context);
+  }
+
+  if (path === '/api/shifts/history') {
+    if (method === 'GET') return getShiftHistory(context);
+    return fail('METHOD_NOT_ALLOWED', 405, `Method ${method} not allowed`);
   }
 
   if (path === '/api/shifts/open') {

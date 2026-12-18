@@ -1,117 +1,422 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
-/*
- * Arabic face. Inter has no Arabic glyphs, so Arabic text was silently
- * rendered by whatever the OS fell back to — inconsistent weight and
- * spacing next to the Latin UI. The same Noto Sans Arabic file already
- * embedded in receipt PDFs is served here for the interface.
- */
-@font-face {
-  font-family: 'Noto Sans Arabic';
-  src: url('/fonts/NotoSansArabic-Regular.ttf') format('truetype');
-  /* The bundled file is the variable font: declare the full weight range so
-     headings and bold labels get real weights instead of synthesized ones. */
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --bg: #F8FAFC;
+  --surface: #FFFFFF;
+  --surface-2: #F1F5F9;
+  --ink: #0F172A;
+  --muted: #64748B;
+  --line: #E2E8F0;
+  --brand: #4F46E5;
+  --brand-strong: #4338CA;
+  --brand-soft: #EEF2FF;
+  --brand-ink: #FFFFFF;
+  --accent: #F59E0B;
+  --accent-soft: #FEF3C7;
+  --danger: #E11D48;
+  --danger-soft: #FFE4E6;
+  --success: #059669;
+  --success-soft: #D1FAE5;
+  --warning: #D97706;
+  --warning-soft: #FEF3C7;
+  --info: #2563EB;
+  --info-soft: #DBEAFE;
+  --sidebar: #1E1B4B;
+  --sidebar-ink: #EEF2FF;
+  --sidebar-muted: #A5B4FC;
+  --sidebar-active: #3730A3;
+  --ring: #6366F1;
+  --hero-from: #3730A3;
+  --hero-to: #6366F1;
+  --shadow-soft: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 28px -18px rgb(30 27 75 / 0.25);
+  --shadow-lift: 0 2px 4px rgb(15 23 42 / 0.05), 0 22px 48px -22px rgb(30 27 75 / 0.38);
+  --scroll-thumb: rgb(100 116 139 / 0.32);
 }
 
-/*
- * Unlayered overrides (must stay unlayered: utilities live in a cascade
+.dark {
+  color-scheme: dark;
+  --bg: #0B1020;
+  --surface: #111A2E;
+  --surface-2: #172238;
+  --ink: #E2E8F0;
+  --muted: #94A3B8;
+  --line: #24314B;
+  --brand: #818CF8;
+  --brand-strong: #A5B4FC;
+  --brand-soft: #1E1B4B;
+  --brand-ink: #0B1020;
+  --accent: #FBBF24;
+  --accent-soft: #3B2F12;
+  --danger: #FB7185;
+  --danger-soft: #3B1520;
+  --success: #34D399;
+  --success-soft: #10382C;
+  --warning: #FBBF24;
+  --warning-soft: #3A2D12;
+  --info: #60A5FA;
+  --info-soft: #162845;
+  --sidebar: #0F0C2A;
+  --sidebar-ink: #EEF2FF;
+  --sidebar-muted: #8B93C7;
+  --sidebar-active: #312E81;
+  --ring: #818CF8;
+  --hero-from: #312E81;
+  --hero-to: #4F46E5;
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.25), 0 14px 32px -20px rgb(0 0 0 / 0.6);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.3), 0 26px 54px -22px rgb(0 0 0 / 0.75);
+  --scroll-thumb: rgb(148 163 184 / 0.28);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-ink: var(--brand-ink);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-ink: var(--sidebar-ink);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-ring: var(--ring);
+  --color-hero-from: var(--hero-from);
+  --color-hero-to: var(--hero-to);
+
+  /* Legacy token aliases so kept legacy components still compile. */
+  --color-canvas: var(--bg);
+  --color-card: var(--surface);
+  --color-border: var(--line);
+  --color-primary: var(--brand);
+  --color-primary-foreground: var(--brand-ink);
+
+  --font-sans: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  --font-display: "Alexandria", "IBM Plex Sans Arabic", "Segoe UI", sans-serif;
+
+  --shadow-soft: var(--shadow-soft);
+  --shadow-lift: var(--shadow-lift);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-raised: 0 8px 24px -12px rgba(15, 23, 42, 0.18);
+  --shadow-pop: 0 24px 56px -28px rgba(15, 23, 42, 0.35);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+
+  --animate-fade-in: fade-in 0.2s ease-out both;
+  --animate-slide-up: slide-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-scale-in: scale-in 0.18s ease-out backwards;
+  --animate-slide-in-left: slide-in-left 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-shimmer: shimmer 1.5s linear infinite;
+  --animate-shake: shake 0.38s ease-in-out both;
+  --animate-pop: pop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-float: float 3.4s ease-in-out infinite;
+  --animate-pulse-dot: pulse-dot 1.8s ease-in-out infinite;
+
+  /* Legacy animations. */
+  --animate-fade-rise: fade-rise 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-dialog-in: dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes slide-in-left {
+  from { opacity: 0; transform: translateX(-32px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+@keyframes pop {
+  0% { transform: scale(0.8); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.82); }
+}
+@keyframes fade-rise {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes chart-draw {
+  from { stroke-dashoffset: var(--chart-length, 1); }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes donut-sweep {
+  from { opacity: 0; transform: rotate(-90deg) scale(0.92); }
+  to { opacity: 1; transform: rotate(0deg) scale(1); }
+}
+@keyframes bars-grow {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+/* Unlayered overrides (must stay unlayered: utilities live in a cascade
  * layer, so a layered rule would lose to `.tracking-wide` regardless of
- * specificity).
- * - Arabic is cursive: letter-spacing detaches glyphs, so tracking-wide
- *   must not apply under RTL (Impeccable P0-3).
- * - Theme browser surfaces (selection, caret) from the palette.
- */
+ * specificity). Arabic is cursive: letter-spacing detaches glyphs. */
 [dir='rtl'] .tracking-wide {
   letter-spacing: normal;
 }
 
-/* Arabic UI: the Arabic family first, Inter only for Latin runs. */
-[dir='rtl'] body {
-  font-family: 'Noto Sans Arabic', 'Inter', system-ui, sans-serif;
-}
-
-::selection {
-  background-color: rgb(79 70 229 / 0.18);
-}
-
-input,
-textarea,
-select {
-  caret-color: #4f46e5;
-}
-
-/* Thin, theme-coloured scrollbars instead of the Windows default. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 
 *::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
-
 *::-webkit-scrollbar-thumb {
-  background-color: #cbd5e1;
+  background-color: var(--scroll-thumb);
   border: 2px solid transparent;
   border-radius: 8px;
   background-clip: content-box;
 }
-
-*::-webkit-scrollbar-thumb:hover {
-  background-color: #94a3b8;
-}
-
 *::-webkit-scrollbar-track {
   background: transparent;
 }
 
-@layer base {
-  html,
-  body,
-  #root {
-    height: 100%;
-  }
-
-  body {
-    @apply bg-canvas text-ink antialiased;
-    text-rendering: optimizeLegibility;
-  }
-
-  /* Arabic sits higher on the line; give it a little more air. */
-  [dir='rtl'] body {
-    line-height: 1.65;
-  }
-
-  h1,
-  h2,
-  h3 {
-    text-wrap: balance;
-  }
-
-  button,
-  input,
-  select,
-  textarea {
-    font: inherit;
-  }
-
-  /* Numbers read as data everywhere: tabular by default in tables. */
-  table {
-    font-variant-numeric: tabular-nums;
-  }
+html,
+body,
+#root {
+  height: 100%;
 }
 
-@layer utilities {
-  /* The app's one authored entrance: a short rise when a view changes. */
-  .view-enter {
-    animation: fade-rise 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+button,
+[role="button"] {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+input,
+textarea,
+select {
+  caret-color: var(--brand);
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand) 22%, transparent);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: color-mix(in srgb, var(--muted) 65%, transparent);
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.bidi-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.hero-pattern {
+  background-color: var(--hero-from);
+  background-image:
+    radial-gradient(circle at 12% 18%, rgb(255 255 255 / 0.12) 0 1.5px, transparent 2px),
+    radial-gradient(circle at 82% 70%, rgb(255 255 255 / 0.09) 0 1.5px, transparent 2px),
+    radial-gradient(120% 150% at 90% 0%, rgb(245 158 11 / 0.30) 0%, transparent 55%),
+    linear-gradient(135deg, var(--hero-from), var(--hero-to));
+  background-size: 26px 26px, 34px 34px, auto, auto;
+}
+
+.sidebar-pattern {
+  background-color: var(--sidebar);
+  background-image:
+    radial-gradient(90% 55% at 50% 0%, rgb(255 255 255 / 0.06) 0%, transparent 70%),
+    radial-gradient(100% 45% at 50% 100%, rgb(245 158 11 / 0.10) 0%, transparent 70%);
+}
+
+.card-surface {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--shadow-soft);
+}
+
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 99px;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 25%,
+    color-mix(in srgb, var(--surface-2) 55%, var(--line)) 50%,
+    var(--surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s linear infinite;
+  border-radius: 12px;
+}
+
+.view-enter {
+  animation: fade-rise 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stagger-children > * {
+  animation: slide-up 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--stagger-i, 0) * 35ms);
+}
+.stagger-children > *:nth-child(1) { --stagger-i: 0; }
+.stagger-children > *:nth-child(2) { --stagger-i: 1; }
+.stagger-children > *:nth-child(3) { --stagger-i: 2; }
+.stagger-children > *:nth-child(4) { --stagger-i: 3; }
+.stagger-children > *:nth-child(5) { --stagger-i: 4; }
+.stagger-children > *:nth-child(6) { --stagger-i: 5; }
+.stagger-children > *:nth-child(7) { --stagger-i: 6; }
+.stagger-children > *:nth-child(8) { --stagger-i: 7; }
+.stagger-children > *:nth-child(9) { --stagger-i: 8; }
+.stagger-children > *:nth-child(10) { --stagger-i: 9; }
+.stagger-children > *:nth-child(11) { --stagger-i: 10; }
+.stagger-children > *:nth-child(12) { --stagger-i: 11; }
+
+/* Chart draw-in helpers */
+.chart-line-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: chart-draw 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.chart-area-fade {
+  animation: fade-in 0.7s ease-out 0.25s both;
+}
+.chart-donut-sweep {
+  animation: donut-sweep 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+.chart-bar-grow {
+  transform-origin: bottom;
+  animation: bars-grow 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Sonner toasts */
+.barhomnz-toaster [data-sonner-toast] {
+  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--line) !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  box-shadow: var(--shadow-lift) !important;
+  padding: 12px 14px !important;
+  font-size: 13px !important;
+}
+[dir="rtl"] .barhomnz-toaster [data-sonner-toast] {
+  direction: rtl;
+}
+.barhomnz-toaster [data-sonner-toast][data-type="success"] [data-icon] {
+  color: var(--success) !important;
+}
+.barhomnz-toaster [data-sonner-toast][data-type="error"] [data-icon] {
+  color: var(--danger) !important;
+}
+.barhomnz-toaster [data-sonner-toast][data-type="info"] [data-icon] {
+  color: var(--info) !important;
+}
+.barhomnz-toaster [data-sonner-toast][data-type="warning"] [data-icon] {
+  color: var(--warning) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -122,5 +427,60 @@ select {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .stagger-children > * {
+    animation: none !important;
+  }
+}
+
+@media print {
+  @page {
+    margin: 5mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  #receipt-print,
+  #receipt-print * {
+    visibility: visible !important;
+  }
+  #receipt-print {
+    position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    left: auto !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  #receipt-print * {
+    color: #111 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    border-color: #b9b9b9 !important;
+  }
+  #receipt-print .receipt-brand {
+    color: #3730a3 !important;
+  }
+  #receipt-print .receipt-barcode span {
+    background-color: #111 !important;
+  }
+  .no-print {
+    display: none !important;
   }
 }

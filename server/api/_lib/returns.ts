@@ -17,6 +17,9 @@ export interface ReturnSaleItem {
   netLineTotalUsdCents: number;
   /** Whole-line net share in payment-currency minor units. */
   netLineTotalMinor: number;
+  /** v2 tax snapshot of the line (USD cents / payment minor); default 0. */
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
 }
 
 export interface PriorReturnItem {
@@ -24,6 +27,9 @@ export interface PriorReturnItem {
   qty: number;
   refundUsdCents: number;
   refundPaymentMinor: number;
+  /** v2 tax already refunded on this line; default 0. */
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
 }
 
 export interface ReturnRequestLine {
@@ -43,6 +49,9 @@ export interface ComputedReturnLine {
   unitCostUsdCents: number;
   refundUsdCents: number;
   refundPaymentMinor: number;
+  /** v2 proportional tax refund for this line (0 on legacy untaxed sales). */
+  taxUsdCents: number;
+  taxPaymentMinor: number;
   costUsdCents: number;
   restock: boolean;
 }
@@ -51,6 +60,8 @@ export interface ComputedReturn {
   lines: ComputedReturnLine[];
   refundUsdCents: number;
   refundPaymentMinor: number;
+  taxUsdCents: number;
+  taxPaymentMinor: number;
   fullyReturned: boolean;
 }
 
@@ -117,6 +128,8 @@ interface Remaining {
   qty: number;
   usd: number;
   minor: number;
+  taxUsd: number;
+  taxMinor: number;
   priorQty: number;
 }
 
@@ -124,10 +137,14 @@ function remainingFor(item: ReturnSaleItem, prior: PriorReturnItem | undefined):
   const priorQty = prior?.qty ?? 0;
   const priorUsd = prior?.refundUsdCents ?? 0;
   const priorMinor = prior?.refundPaymentMinor ?? 0;
+  const priorTaxUsd = prior?.taxUsdCents ?? 0;
+  const priorTaxMinor = prior?.taxPaymentMinor ?? 0;
   return {
     qty: Math.max(item.qty - priorQty, 0),
     usd: Math.max(item.netLineTotalUsdCents - priorUsd, 0),
     minor: Math.max(item.netLineTotalMinor - priorMinor, 0),
+    taxUsd: Math.max((item.taxUsdCents ?? 0) - priorTaxUsd, 0),
+    taxMinor: Math.max((item.taxPaymentMinor ?? 0) - priorTaxMinor, 0),
     priorQty,
   };
 }
@@ -146,6 +163,8 @@ export function computeReturnLines(
   saleItems: ReturnSaleItem[],
   priorReturns: PriorReturnItem[],
   requested?: ReturnRequestLine[],
+  /** Restock default for auto-expanded / restock-omitted lines (v2). */
+  defaultRestock = true,
 ): ComputedReturn {
   const priorByItem = new Map<number, PriorReturnItem>();
   for (const entry of priorReturns) priorByItem.set(entry.saleItemId, entry);
@@ -174,6 +193,8 @@ export function computeReturnLines(
   const lines: ComputedReturnLine[] = [];
   let refundUsdCents = 0;
   let refundPaymentMinor = 0;
+  let taxUsdCents = 0;
+  let taxPaymentMinor = 0;
   let allReturned = saleItems.length > 0;
 
   for (const item of saleItems) {
@@ -205,6 +226,8 @@ export function computeReturnLines(
 
     const lineUsd = allocate(remaining.usd, takeQty, remaining.qty);
     const lineMinor = allocate(remaining.minor, takeQty, remaining.qty);
+    const lineTaxUsd = allocate(remaining.taxUsd, takeQty, remaining.qty);
+    const lineTaxMinor = allocate(remaining.taxMinor, takeQty, remaining.qty);
     const costUsdCents = takeQty * item.unitCostUsdCents;
     if (!Number.isSafeInteger(costUsdCents)) {
       throw new ReturnError('INVALID_RETURN_LINES', 'return cost exceeds the safe integer range', {
@@ -223,16 +246,32 @@ export function computeReturnLines(
       unitCostUsdCents: item.unitCostUsdCents,
       refundUsdCents: lineUsd,
       refundPaymentMinor: lineMinor,
+      taxUsdCents: lineTaxUsd,
+      taxPaymentMinor: lineTaxMinor,
       costUsdCents,
-      restock: request?.restock ?? true,
+      restock: request?.restock ?? defaultRestock,
     });
     refundUsdCents += lineUsd;
     refundPaymentMinor += lineMinor;
+    taxUsdCents += lineTaxUsd;
+    taxPaymentMinor += lineTaxMinor;
   }
 
-  if (!Number.isSafeInteger(refundUsdCents) || !Number.isSafeInteger(refundPaymentMinor)) {
+  if (
+    !Number.isSafeInteger(refundUsdCents) ||
+    !Number.isSafeInteger(refundPaymentMinor) ||
+    !Number.isSafeInteger(taxUsdCents) ||
+    !Number.isSafeInteger(taxPaymentMinor)
+  ) {
     throw new ReturnError('INVALID_RETURN_LINES', 'return total exceeds the safe integer range');
   }
 
-  return { lines, refundUsdCents, refundPaymentMinor, fullyReturned: allReturned };
+  return {
+    lines,
+    refundUsdCents,
+    refundPaymentMinor,
+    taxUsdCents,
+    taxPaymentMinor,
+    fullyReturned: allReturned,
+  };
 }

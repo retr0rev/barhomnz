@@ -67,3 +67,18 @@ export async function saveUrl(url: string, filename: string): Promise<boolean> {
   }
   return saveBlob(await response.blob(), filename)
 }
+
+/**
+ * Reveal a file in the OS file manager (desktop only: Rust `reveal_path`
+ * command opens Explorer with the file selected). Resolves `false` in a
+ * browser or when the command fails.
+ */
+export async function revealPath(path: string): Promise<boolean> {
+  if (!path || !isDesktop()) return false
+  try {
+    const result = await invoke<boolean>('reveal_path', { path })
+    return result !== false
+  } catch {
+    return false
+  }
+}

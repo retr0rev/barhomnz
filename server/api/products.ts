@@ -33,19 +33,23 @@
  *   DTO.
  *
  * DTO (camelCase): `{ id, sku, nameEn, nameAr, categoryId,
- * costUsdCents, onHand, binLabel, reorderPoint, unit,
- * active }`.
+ * costUsdCents, onHand, binLabel, reorderPoint, unit, baseUnit,
+ * unitFactors, weightGrams, active, salePriceUsdCents, barcode,
+ * description, taxRateBp, isFavorite, lowStockThreshold,
+ * categoryNameEn, categoryNameAr, categoryColor, categoryIcon }`.
+ *
+ * v2 additions: barcode uniqueness maps to `409 BARCODE_CONFLICT`;
+ * `POST /api/products/generate-barcode` returns a fresh unique EAN-13.
  */
-import { z } from 'zod';
 import type { ProductUnit, SecondaryUnit } from '../../shared/types';
 import {
-  PRODUCT_UNITS,
   adjustmentCreate,
   parseBody,
-  productCreate,
 } from '../../shared/validation';
+import { productCreateV2, productPatchV2 } from '../../shared/v2-catalog';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
+import { generateEan13Candidate } from './_lib/ean13';
 import { fail, json } from './_lib/errors';
 import { nextAutoSku } from './_lib/sku';
 import {
@@ -81,6 +85,16 @@ interface ProductRow {
   base_unit: string;
   weight_grams: number | null;
   active: number;
+  sale_price_usd_cents: number;
+  barcode: string | null;
+  description: string | null;
+  tax_rate_bp: number | null;
+  is_favorite: number;
+  low_stock_threshold: number | null;
+  category_name_en: string | null;
+  category_name_ar: string | null;
+  category_color: string | null;
+  category_icon: string | null;
 }
 
 interface ProductDto {
@@ -98,52 +112,27 @@ interface ProductDto {
   unitFactors: Partial<Record<SecondaryUnit, number>>;
   weightGrams: number | null;
   active: boolean;
+  salePriceUsdCents: number;
+  barcode: string | null;
+  description: string | null;
+  taxRateBp: number | null;
+  isFavorite: boolean;
+  lowStockThreshold: number | null;
+  categoryNameEn: string | null;
+  categoryNameAr: string | null;
+  categoryColor: string | null;
+  categoryIcon: string | null;
 }
 
 const PRODUCT_SELECT = `
-  SELECT id, sku, name_en, name_ar, category_id, cost_usd_cents,
-         on_hand, bin_label, reorder_point, unit, base_unit, weight_grams, active
-    FROM products`;
-
-/* Local patch primitives (mirroring shared/validation.ts internals,
-   which are not exported). `onHand` is intentionally NOT in the
-   schema — see the module doc: supplied values are stripped/ignored. */
-const nonNegativeInt = z
-  .number()
-  .int()
-  .nonnegative()
-  .refine((value) => Number.isSafeInteger(value), 'must be a safe integer');
-const positiveInt = z
-  .number()
-  .int()
-  .positive()
-  .refine((value) => Number.isSafeInteger(value), 'must be a safe integer');
-function optionalText(max: number) {
-  return z.string().trim().max(max).nullable().optional();
-}
-
-/** Partial update payload for `PATCH /api/products/:id` (no `onHand`). */
-const productPatch = z.object({
-  sku: z.string().trim().min(1).max(64).optional(),
-  nameEn: optionalText(200),
-  nameAr: optionalText(200),
-  categoryId: positiveInt.nullable().optional(),
-  costUsdCents: nonNegativeInt.optional(),
-  weightGrams: nonNegativeInt.nullable().optional(),
-  binLabel: optionalText(64),
-  reorderPoint: nonNegativeInt.optional(),
-  unit: z.enum(PRODUCT_UNITS).optional(),
-  unitFactors: z
-    .object({
-      dozen: positiveInt.optional(),
-      set: positiveInt.optional(),
-      pack: positiveInt.optional(),
-      carton: positiveInt.optional(),
-    })
-    .strict()
-    .optional(),
-  active: z.boolean().optional(),
-});
+  SELECT p.id, p.sku, p.name_en, p.name_ar, p.category_id, p.cost_usd_cents,
+         p.on_hand, p.bin_label, p.reorder_point, p.unit, p.base_unit,
+         p.weight_grams, p.active, p.sale_price_usd_cents, p.barcode,
+         p.description, p.tax_rate_bp, p.is_favorite, p.low_stock_threshold,
+         c.name_en AS category_name_en, c.name_ar AS category_name_ar,
+         c.color AS category_color, c.icon AS category_icon
+    FROM products p
+    LEFT JOIN categories c ON c.id = p.category_id`;
 
 /**
  * Weight invariant: only kilogram products may carry a reference weight.
@@ -192,6 +181,16 @@ function toDto(
     unitFactors: mergedFactors,
     weightGrams: row.weight_grams,
     active: row.active === 1,
+    salePriceUsdCents: row.sale_price_usd_cents,
+    barcode: row.barcode?.trim() ? row.barcode : null,
+    description: row.description?.trim() ? row.description : null,
+    taxRateBp: row.tax_rate_bp,
+    isFavorite: row.is_favorite === 1,
+    lowStockThreshold: row.low_stock_threshold,
+    categoryNameEn: row.category_name_en?.trim() ? row.category_name_en : null,
+    categoryNameAr: row.category_name_ar?.trim() ? row.category_name_ar : null,
+    categoryColor: row.category_color ?? null,
+    categoryIcon: row.category_icon ?? null,
   };
 }
 
@@ -269,7 +268,7 @@ function resourceId(context: ProductsContext): number | null {
 }
 
 async function fetchProduct(db: DatabaseHandle, id: number): Promise<ProductRow | null> {
-  return db.prepare(`${PRODUCT_SELECT} WHERE id = ?`).bind(id).first<ProductRow>();
+  return db.prepare(`${PRODUCT_SELECT} WHERE p.id = ?`).bind(id).first<ProductRow>();
 }
 
 async function categoryExists(db: DatabaseHandle, categoryId: number): Promise<boolean> {
@@ -280,10 +279,17 @@ async function categoryExists(db: DatabaseHandle, categoryId: number): Promise<b
   return row !== null;
 }
 
-/** The products table's only UNIQUE constraint is the SKU index. */
+/** Barcode unique index collision (`idx_products_barcode`). */
+function isBarcodeConflict(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /unique/i.test(message) && (/products\.barcode/i.test(message) || /idx_products_barcode/i.test(message));
+}
+
+/** SKU unique index collision (`idx_products_sku_nocase`). */
 function isSkuConflict(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
-  return /unique/i.test(message);
+  if (!/unique/i.test(message)) return false;
+  return !isBarcodeConflict(err);
 }
 
 /** Unique constraint violation (e.g. `inventory_movements.client_request_id`). */
@@ -378,24 +384,24 @@ export async function onRequestGet(context: ProductsContext): Promise<Response> 
   const conditions: string[] = [];
   const binds: unknown[] = [];
   if (activeFilter !== null) {
-    conditions.push('active = ?');
+    conditions.push('p.active = ?');
     binds.push(activeFilter);
   }
   if (categoryId !== null) {
-    conditions.push('category_id = ?');
+    conditions.push('p.category_id = ?');
     binds.push(categoryId);
   }
   if (q) {
     const like = `%${escapeLike(q)}%`;
     conditions.push(
-      `(sku LIKE ? ESCAPE '\\' OR name_en LIKE ? ESCAPE '\\' OR name_ar LIKE ? ESCAPE '\\')`,
+      `(p.sku LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.name_ar LIKE ? ESCAPE '\\')`,
     );
     binds.push(like, like, like);
   }
 
   const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
   const { results } = await db
-    .prepare(`${PRODUCT_SELECT}${where} ORDER BY id ASC`)
+    .prepare(`${PRODUCT_SELECT}${where} ORDER BY p.id ASC`)
     .bind(...binds)
     .all<ProductRow>();
 
@@ -407,7 +413,7 @@ export async function onRequestGet(context: ProductsContext): Promise<Response> 
 }
 
 export async function onRequestPost(context: ProductsContext): Promise<Response> {
-  const parsed = await parseBody(productCreate, context.request);
+  const parsed = await parseBody(productCreateV2, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -450,14 +456,18 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
   const autoCode = requestedSku === null;
   let sku = requestedSku ?? (await nextAutoSku(db));
 
+  const barcode = normalizeText(data.barcode);
+
   const buildStatements = (): PreparedStatement[] => {
     const statements: PreparedStatement[] = [
       db
         .prepare(
           `INSERT INTO products
              (sku, name_en, name_ar, category_id, cost_usd_cents,
-              on_hand, bin_label, reorder_point, unit, base_unit, weight_grams, active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              on_hand, bin_label, reorder_point, unit, base_unit, weight_grams, active,
+              sale_price_usd_cents, barcode, description, tax_rate_bp, is_favorite,
+              low_stock_threshold)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           sku,
@@ -472,6 +482,12 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
           baseUnit,
           resolveWeightGrams(creationUnit, false, data.weightGrams, null),
           data.active === false ? 0 : 1,
+          data.salePriceUsdCents ?? 0,
+          barcode,
+          normalizeText(data.description),
+          data.taxRateBp ?? null,
+          data.isFavorite === true ? 1 : 0,
+          data.lowStockThreshold ?? null,
         ),
     ];
 
@@ -522,6 +538,9 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
       }
       break;
     } catch (err) {
+      if (isBarcodeConflict(err)) {
+        return fail('BARCODE_CONFLICT', 409, 'A product with this barcode already exists');
+      }
       if (isSkuConflict(err)) {
         if (autoCode && attempt < 5) {
           sku = await nextAutoSku(db);
@@ -553,7 +572,7 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
     return fail('NOT_FOUND', 404, 'Product not found');
   }
 
-  const parsed = await parseBody(productPatch, context.request);
+  const parsed = await parseBody(productPatchV2, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -609,6 +628,8 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
               SET sku = ?, name_en = ?, name_ar = ?, category_id = ?,
                   cost_usd_cents = ?, weight_grams = ?, bin_label = ?,
                   reorder_point = ?, unit = ?, active = ?,
+                  sale_price_usd_cents = ?, barcode = ?, description = ?,
+                  tax_rate_bp = ?, is_favorite = ?, low_stock_threshold = ?,
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ?`,
         )
@@ -623,6 +644,16 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
           data.reorderPoint ?? existing.reorder_point,
           finalUnit,
           data.active === undefined ? existing.active : data.active ? 1 : 0,
+          data.salePriceUsdCents ?? existing.sale_price_usd_cents,
+          data.barcode === undefined ? normalizeText(existing.barcode) : normalizeText(data.barcode),
+          data.description === undefined
+            ? normalizeText(existing.description)
+            : normalizeText(data.description),
+          data.taxRateBp === undefined ? existing.tax_rate_bp : data.taxRateBp,
+          data.isFavorite === undefined ? existing.is_favorite : data.isFavorite ? 1 : 0,
+          data.lowStockThreshold === undefined
+            ? existing.low_stock_threshold
+            : data.lowStockThreshold,
           id,
         ),
     ];
@@ -639,6 +670,9 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
     await db.batch(statements);
     row = await fetchProduct(db, id);
   } catch (err) {
+    if (isBarcodeConflict(err)) {
+      return fail('BARCODE_CONFLICT', 409, 'A product with this barcode already exists');
+    }
     if (isSkuConflict(err)) {
       return fail('SKU_CONFLICT', 409, 'A product with this SKU already exists');
     }
@@ -794,4 +828,29 @@ export async function onRequestAdjust(context: ProductsContext): Promise<Respons
     return fail('NOT_FOUND', 404, 'Product not found');
   }
   return json(await productDto(db, row));
+}
+
+/**
+ * `POST /api/products/generate-barcode` — fresh unique EAN-13 (`200…`).
+ * Retries a few random candidates against `products.barcode` before giving
+ * up (the 10^9 code space makes exhaustion practically impossible).
+ */
+export async function onRequestGenerateBarcode(context: ProductsContext): Promise<Response> {
+  const db = dbFromEnv(context.env);
+  try {
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const candidate = generateEan13Candidate();
+      const taken = await db
+        .prepare('SELECT 1 AS taken FROM products WHERE barcode = ? COLLATE NOCASE')
+        .bind(candidate)
+        .first<{ taken: number }>();
+      if (!taken) {
+        return json({ barcode: candidate });
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to generate barcode');
+  }
+  return fail('INTERNAL_ERROR', 500, 'Could not generate a unique barcode');
 }

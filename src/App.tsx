@@ -1,39 +1,74 @@
 /**
- * App shell: view-state routing (no router library), collapsible sidebar and
- * top bar. All views are wired; Settings is reachable from the sidebar
- * footer.
+ * Barhomnz 2.0 app shell.
+ *
+ * Flow: session check → LoginPage → store boot (splash / boot error) →
+ * PIN lock screen when enabled → shell (Sidebar + Topbar + routed page +
+ * CommandPalette) with global shortcuts and sonner toasts.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Sidebar, SHORTCUT_ORDER, type View } from './components/Sidebar'
-import { TopBar } from './components/TopBar'
-import { useI18n } from './i18n'
-import { inventoryApi } from './lib/api'
+import { Toaster } from 'sonner'
+import { useAppStore } from './store/useAppStore'
+import { navigate, useRoute, type Route } from './lib/router'
 import { fetchSession, logout, type SessionUser } from './lib/auth'
-import { Inventory } from './pages/Inventory'
-import { LoginPage } from './pages/Login'
-import { Pos } from './pages/Pos'
-import { Purchases } from './pages/Purchases'
-import SettingsPage from './pages/Settings'
-import ReportsPage from './pages/Reports'
-import ExpensesPage from './pages/Expenses'
-import { Suppliers } from './pages/Suppliers'
+import { useI18n } from './i18n'
+import { Sidebar } from './components/Sidebar'
+import { Topbar } from './components/Topbar'
+import { CommandPalette } from './components/CommandPalette'
+import { LockScreen } from './components/LockScreen'
+import { BootErrorScreen, SplashScreen } from './components/Splash'
+import LoginPage from './pages/LoginPage'
+import DashboardPage from './pages/DashboardPage'
+import PosPage from './pages/PosPage'
+import ProductsPage from './pages/ProductsPage'
+import InventoryPage from './pages/InventoryPage'
+import CustomersPage from './pages/CustomersPage'
+import SalesPage from './pages/SalesPage'
+import PurchasesPage from './pages/PurchasesPage'
+import ReportsPage from './pages/ReportsPage'
+import ShiftsPage from './pages/ShiftsPage'
+import SettingsPage from './pages/SettingsPage'
 
-function PlaceholderPage({ title }: { title: string }) {
-  const { t } = useI18n()
-  return (
-    <div className="flex min-h-full flex-col items-center justify-center px-6 py-16 text-center">
-      <p className="text-xs font-semibold uppercase tracking-wide text-primary">{t.comingSoon}</p>
-      <h2 className="mt-2 text-lg font-semibold text-ink">{title}</h2>
-      <p className="mt-1 max-w-sm text-sm text-slate-500">{t.comingSoonHint}</p>
-    </div>
-  )
+function renderPage(route: Route, params: Record<string, string>) {
+  switch (route) {
+    case 'dashboard':
+      return <DashboardPage />
+    case 'pos':
+      return <PosPage />
+    case 'products':
+      return <ProductsPage params={params} />
+    case 'inventory':
+      return <InventoryPage params={params} />
+    case 'customers':
+      return <CustomersPage params={params} />
+    case 'sales':
+      return <SalesPage params={params} />
+    case 'purchases':
+      return <PurchasesPage params={params} />
+    case 'reports':
+      return <ReportsPage params={params} />
+    case 'shifts':
+      return <ShiftsPage />
+    case 'settings':
+      return <SettingsPage params={params} />
+    default:
+      return <DashboardPage />
+  }
 }
 
 export default function App() {
-  const { t } = useI18n()
-  const [view, setView] = useState<View>('pos')
-  const [query, setQuery] = useState('')
-  const [lowStockCount, setLowStockCount] = useState(0)
+  const { lang } = useI18n()
+  const boot = useAppStore((state) => state.boot)
+  const bootLoading = useAppStore((state) => state.bootLoading)
+  const bootError = useAppStore((state) => state.bootError)
+  const pinEnabled = useAppStore((state) => state.pinEnabled)
+  const unlocked = useAppStore((state) => state.unlocked)
+  const settings = useAppStore((state) => state.settings)
+  const theme = useAppStore((state) => state.theme)
+  const commandOpen = useAppStore((state) => state.commandOpen)
+  const setCommandOpen = useAppStore((state) => state.setCommandOpen)
+  const resetLockState = useAppStore((state) => state.unlock)
+  const { route, params } = useRoute()
+
   // `undefined` = still checking for a session; `null` = signed out.
   const [session, setSession] = useState<SessionUser | null | undefined>(undefined)
 
@@ -47,130 +82,100 @@ export default function App() {
     }
   }, [])
 
+  // Boot the store once a session exists (and again after a fresh sign-in).
+  useEffect(() => {
+    if (session) void boot()
+  }, [session, boot])
+
+  // Document title follows the shop name.
+  useEffect(() => {
+    if (settings) {
+      const shop = lang === 'ar' ? settings.shopNameAr : settings.shopNameEn
+      document.title = `${shop} — Barhomnz`
+    } else {
+      document.title = lang === 'ar' ? 'Barhomnz — نقطة البيع والمخزون' : 'Barhomnz — POS & Inventory'
+    }
+  }, [settings, lang])
+
   const handleSignOut = useCallback(async () => {
     await logout()
     setSession(null)
-    setView('pos')
-    setQuery('')
-  }, [])
+    resetLockState()
+    setCommandOpen(false)
+    navigate('dashboard')
+  }, [resetLockState, setCommandOpen])
 
-  // Sidebar low-stock badge: fetch KPIs on mount and refetch whenever the
-  // user navigates back to POS or Inventory (the Inventory page also
-  // pushes fresh KPIs up via `handleKpisChange` after its own loads).
-  useEffect(() => {
-    if (!session) return
-    if (view !== 'pos' && view !== 'inventory') return
-    let cancelled = false
-    inventoryApi
-      .kpis()
-      .then((kpis) => {
-        if (!cancelled) setLowStockCount(kpis.lowStockCount)
-      })
-      .catch(() => {
-        // Badge stays at its last value; the pages surface load errors.
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [view, session])
-
-  const handleKpisChange = useCallback((kpis: { lowStockCount: number }) => {
-    setLowStockCount(kpis.lowStockCount)
-  }, [])
-
-  // Global '/' shortcut: focus the top-bar product search (Task 16 a11y).
-  // Ctrl+1…7 jump straight to a section (1 = POS … 7 = Settings) — the
-  // cashier never has to aim at the sidebar. Both are skipped while typing
-  // (input/textarea/select/contentEditable), with a modifier held where the
-  // shortcut does not ask for one, and while a dialog or drawer is open so
-  // focus never escapes a modal.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      const tag = target?.tagName?.toLowerCase()
-      const typing =
-        tag === 'input' ||
-        tag === 'textarea' ||
-        tag === 'select' ||
-        target?.isContentEditable === true
-      const modalOpen = document.querySelector('[role="dialog"], [role="alertdialog"]')
-
-      if (event.ctrlKey || event.metaKey) {
-        if (event.altKey || event.shiftKey || modalOpen) return
-        const index = Number(event.key)
-        if (!Number.isInteger(index) || index < 1 || index > SHORTCUT_ORDER.length) return
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setView(SHORTCUT_ORDER[index - 1])
+        if (unlocked) setCommandOpen(!useAppStore.getState().commandOpen)
         return
       }
-
-      if (event.key !== '/' || event.altKey) return
-      if (typing) return
-      if (modalOpen) return
-      const search = document.getElementById('global-search')
-      if (!(search instanceof HTMLInputElement)) return
-      event.preventDefault()
-      search.focus()
+      if (!unlocked || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      const typing =
+        !!target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      if (event.key === 'F2') {
+        event.preventDefault()
+        navigate('pos')
+      } else if (event.key === 'F3' && !typing) {
+        event.preventDefault()
+        navigate('products')
+      } else if (event.key === 'F4' && !typing) {
+        event.preventDefault()
+        navigate('sales')
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [unlocked, setCommandOpen])
 
-  // Session still being checked: neutral splash, so an already-signed-in
-  // owner never sees the login form flash.
+  let content
   if (session === undefined) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas">
-        <p className="text-sm text-slate-500">{t.auth.signingIn}</p>
+    content = <SplashScreen />
+  } else if (session === null) {
+    content = <LoginPage onSignedIn={setSession} />
+  } else if (bootLoading || (!settings && !bootError)) {
+    content = <SplashScreen />
+  } else if (bootError) {
+    content = <BootErrorScreen message={bootError} onRetry={() => void boot()} />
+  } else if (pinEnabled && !unlocked) {
+    content = <LockScreen />
+  } else {
+    content = (
+      <div className="flex h-screen w-screen overflow-hidden bg-bg text-ink">
+        <Sidebar route={route} username={session.username} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Topbar
+            route={route}
+            username={session.username}
+            onSignOut={() => void handleSignOut()}
+          />
+          <main id="main-content" className="min-h-0 flex-1 overflow-hidden">
+            <div key={route} className="view-enter h-full">
+              {renderPage(route, params)}
+            </div>
+          </main>
+        </div>
+        <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
       </div>
     )
   }
 
-  // Signed out: the app shell is never mounted, so no page can fetch
-  // shop data before authentication.
-  if (session === null) {
-    return <LoginPage onSignedIn={setSession} />
-  }
-
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas text-ink">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:border focus:border-border focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-ink focus:shadow-lg"
-      >
-        {t.a11y.skipToContent}
-      </a>
-      <Sidebar view={view} onNavigate={setView} lowStockCount={lowStockCount} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
-          query={query}
-          onQueryChange={setQuery}
-          searchEnabled={view === 'pos'}
-          username={session.username}
-          onSignOut={() => void handleSignOut()}
-        />
-        <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus:outline-none">
-          <div key={view} className="view-enter min-h-full">
-            {view === 'pos' ? (
-              <Pos query={query} />
-            ) : view === 'inventory' ? (
-              <Inventory onKpisChange={handleKpisChange} />
-            ) : view === 'purchases' ? (
-              <Purchases />
-            ) : view === 'expenses' ? (
-              <ExpensesPage />
-            ) : view === 'suppliers' ? (
-              <Suppliers />
-            ) : view === 'settings' ? (
-              <SettingsPage />
-            ) : view === 'reports' ? (
-              <ReportsPage />
-            ) : (
-              <PlaceholderPage title={t.nav[view]} />
-            )}
-          </div>
-        </main>
-      </div>
-    </div>
+    <>
+      {content}
+      <Toaster
+        position="bottom-left"
+        theme={theme}
+        className="barhomnz-toaster"
+        toastOptions={{ duration: 3200 }}
+      />
+    </>
   )
 }

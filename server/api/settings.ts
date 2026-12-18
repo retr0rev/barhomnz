@@ -6,11 +6,10 @@
  * - `GET /api/settings` → `{ key: value }` with every row in `settings`
  *   (the table is a simple key/value store; see `migrations/0001_init.sql`).
  * - `PUT /api/settings` → `{ values: { key: string } }`. Only the shop
- *   profile keys the Settings UI owns may be written:
- *   `shop_name_en`, `shop_name_ar`, `shop_phone`, `shop_address_en`,
- *   `shop_address_ar`, `timezone`. Any other key is rejected with
- *   `400 VALIDATION_ERROR` listing the offenders under
- *   `details.unknownKeys`; nothing is written on rejection.
+ *   profile/settings keys the Settings UI owns may be written (see
+ *   {@link SETTINGS_WHITELIST}, including the v2 tax/loyalty/receipt keys).
+ *   Any other key is rejected with `400 VALIDATION_ERROR` listing the
+ *   offenders under `details.unknownKeys`; nothing is written on rejection.
  *
  * Writes are an upsert (`INSERT … ON CONFLICT(key) DO UPDATE`), so the
  * first save creates the row even though the migration only seeds
@@ -25,6 +24,7 @@ import { z } from 'zod';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { parseBody } from '../../shared/validation';
 
 interface SettingsEnv {
   DB: DatabaseHandle;
@@ -55,6 +55,16 @@ const SETTINGS_WHITELIST = [
   'unit_factor_set',
   'unit_factor_pack',
   'unit_factor_carton',
+  // v2 additions (API.md Settings)
+  'tax_rate_bp',
+  'tax_inclusive',
+  'low_stock_threshold',
+  'receipt_footer',
+  'loyalty_earn_rate',
+  'loyalty_point_value_usd_cents',
+  'cashier_name',
+  'default_currency',
+  'tax_number',
 ] as const;
 
 const WRITABLE_KEYS: ReadonlySet<string> = new Set(SETTINGS_WHITELIST);
@@ -92,19 +102,19 @@ export async function onRequestGet(context: SettingsContext): Promise<Response> 
   return json(await readSettings(db));
 }
 
+/** Parse a non-negative integer setting strictly (`/^\d+$/`). */
+function parseNonNegativeInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < 0) return null;
+  return value;
+}
+
 /** `PUT /api/settings` — whitelisted upsert; returns the refreshed map. */
 export async function onRequestPut(context: SettingsContext): Promise<Response> {
-  let body: unknown;
-  try {
-    body = await context.request.json();
-  } catch {
-    return fail('VALIDATION_ERROR', 400, 'Request body must be valid JSON');
-  }
-
-  const parsed = settingsPut.safeParse(body);
-  if (!parsed.success) {
-    return fail('VALIDATION_ERROR', 400, 'Validation failed', parsed.error.issues);
-  }
+  const parsed = await parseBody(settingsPut, context.request);
+  if (!parsed.ok) return parsed.response;
 
   const values = parsed.data.values;
   const unknownKeys = Object.keys(values).filter((key) => !WRITABLE_KEYS.has(key));
@@ -146,6 +156,58 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
       });
     }
     values[key] = String(value);
+  }
+
+  // v2 integer keys with explicit bounds.
+  const boundedIntKeys: ReadonlyArray<{ key: string; min: number; max: number }> = [
+    { key: 'tax_rate_bp', min: 0, max: 10_000 },
+    { key: 'low_stock_threshold', min: 0, max: Number.MAX_SAFE_INTEGER },
+    { key: 'loyalty_earn_rate', min: 0, max: 1_000 },
+    { key: 'loyalty_point_value_usd_cents', min: 0, max: 100_000 },
+  ];
+  for (const { key, min, max } of boundedIntKeys) {
+    if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
+    const parsedValue = parseNonNegativeInt(values[key]);
+    if (parsedValue === null || parsedValue < min || parsedValue > max) {
+      return fail('VALIDATION_ERROR', 422, `${key} must be an integer between ${min} and ${max}`, {
+        key,
+        value: values[key],
+      });
+    }
+    values[key] = String(parsedValue);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(values, 'tax_inclusive')) {
+    if (values.tax_inclusive !== '0' && values.tax_inclusive !== '1') {
+      return fail('VALIDATION_ERROR', 422, 'tax_inclusive must be "0" or "1"', {
+        key: 'tax_inclusive',
+        value: values.tax_inclusive,
+      });
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(values, 'default_currency')) {
+    if (values.default_currency !== 'USD' && values.default_currency !== 'TL' && values.default_currency !== 'SYP') {
+      return fail('VALIDATION_ERROR', 422, 'default_currency must be USD, TL or SYP', {
+        key: 'default_currency',
+        value: values.default_currency,
+      });
+    }
+  }
+
+  const textLimits: ReadonlyArray<{ key: string; max: number }> = [
+    { key: 'receipt_footer', max: 1000 },
+    { key: 'cashier_name', max: 120 },
+    { key: 'tax_number', max: 64 },
+  ];
+  for (const { key, max } of textLimits) {
+    if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
+    if (values[key].length > max) {
+      return fail('VALIDATION_ERROR', 422, `${key} must be at most ${max} characters`, {
+        key,
+        value: values[key],
+      });
+    }
   }
 
   const db = dbFromEnv(context.env);

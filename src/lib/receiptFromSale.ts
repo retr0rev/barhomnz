@@ -31,7 +31,51 @@ import type {
   SaleDto,
   SaleLineDto,
 } from '../../shared/types';
-import type { RefundDto } from './api';
+import type {
+  RefundDto,
+  RefundDtoV2,
+  RefundMethod,
+  SalePaymentMethod,
+} from './api';
+
+/** One payment row as rendered on a v2 receipt. */
+export interface ReceiptPaymentDto {
+  method: SalePaymentMethod;
+  amountMinor: number
+  points?: number
+  tenderedMinor?: number | null
+  changeMinor?: number | null
+  reference?: string | null
+  shamcashReceiptNo?: string | null
+}
+
+/** Receipt item with optional v2 pricing detail (only present on v2 sales). */
+export interface ReceiptItemDtoV2 extends ReceiptItemDto {
+  unitPriceMinor?: number
+  discountMinor?: number
+  taxRateBp?: number
+  taxPaymentMinor?: number
+  taxUsdCents?: number
+}
+
+/** Receipt DTO with the optional v2 fields (additive over `ReceiptDto`). */
+export interface ReceiptDtoV2 extends ReceiptDto {
+  items: ReceiptItemDtoV2[]
+  customerName?: string | null
+  cashier?: string | null
+  note?: string | null
+  taxUsdCents?: number
+  taxPaymentMinor?: number
+  taxInclusive?: boolean
+  payments?: ReceiptPaymentDto[]
+  pointsEarned?: number
+  pointsRedeemed?: number
+  pointsPaidUsdCents?: number
+  taxNumber?: string | null
+  receiptFooter?: string | null
+  refundMethod?: RefundMethod
+  discountUsdCents?: number
+}
 
 const DEFAULT_SHOP_NAME_EN = 'Barhomnz';
 const DEFAULT_SHOP_NAME_AR = 'برهومنز';
@@ -149,20 +193,83 @@ function lineTotalsFor(lines: SaleLineDto[], totalDueMinor: number): number[] {
 function receiptItemsFromLines(
   lines: SaleLineDto[],
   totalDueMinor: number,
-): ReceiptItemDto[] {
+): ReceiptItemDtoV2[] {
   const totals = lineTotalsFor(lines, totalDueMinor);
-  return lines.map((line, index) => ({
-    nameEn: text(line.nameEn),
-    nameAr: text(line.nameAr),
-    sku: text(line.sku) ?? '',
-    qty: Math.trunc(numberOr(line.qty, 0)),
-    unit: productUnitOf(line.unit),
-    lineTotalMinor: totals[index] ?? 0,
-  }));
+  return lines.map((line, index) => {
+    const rawLine = line as unknown as Record<string, unknown>;
+    const item: ReceiptItemDtoV2 = {
+      nameEn: text(line.nameEn),
+      nameAr: text(line.nameAr),
+      sku: text(line.sku) ?? '',
+      qty: Math.trunc(numberOr(line.qty, 0)),
+      unit: productUnitOf(line.unit),
+      lineTotalMinor: totals[index] ?? 0,
+    };
+    // Legacy lines keep the exact original item shape so old tests/prints
+    // stay identical; v2 detail is only attached when the line carries it.
+    const discountMinor = nullableNumber(line.allocatedDiscountPaymentMinor);
+    const taxRateBp = nullableNumber(rawLine['taxRateBp']);
+    const taxPaymentMinor = nullableNumber(rawLine['taxPaymentMinor']);
+    const unitPriceMinor = nullableNumber(line.unitPriceMinor);
+    const hasTax = (taxRateBp ?? 0) > 0 || (taxPaymentMinor ?? 0) > 0;
+    const hasDiscount = (discountMinor ?? 0) > 0;
+    if (hasTax || hasDiscount) {
+      if (unitPriceMinor !== null) item.unitPriceMinor = unitPriceMinor;
+      if (hasDiscount) item.discountMinor = discountMinor ?? 0;
+      if ((taxRateBp ?? 0) > 0) item.taxRateBp = taxRateBp ?? 0;
+      if ((taxPaymentMinor ?? 0) > 0) item.taxPaymentMinor = taxPaymentMinor ?? 0;
+      if (rawLine['taxUsdCents'] !== undefined) {
+        const taxUsd = nullableNumber(rawLine['taxUsdCents']);
+        if (taxUsd !== null) item.taxUsdCents = taxUsd;
+      }
+    }
+    return item;
+  });
+}
+
+function paymentMethodKindOf(value: unknown): SalePaymentMethod {
+  return value === 'shamcash' ||
+    value === 'card' ||
+    value === 'wallet' ||
+    value === 'credit' ||
+    value === 'points' ||
+    value === 'cash'
+    ? value
+    : 'cash';
+}
+
+/** Explicit v2 payment rows (legacy synthesized row has id 0 / no array). */
+function explicitPaymentsOf(raw: Record<string, unknown>): ReceiptPaymentDto[] | null {
+  if (!Array.isArray(raw['payments'])) return null;
+  const rows = raw['payments']
+    .map((entry) => asRecord(entry))
+    .filter((entry): entry is Record<string, unknown> => entry !== null);
+  if (rows.length === 0) return null;
+  const isLegacySynth =
+    rows.length === 1 &&
+    numberOr(rows[0]['id'], 0) === 0 &&
+    (rows[0]['method'] === 'cash' || rows[0]['method'] === 'shamcash' || rows[0]['method'] === undefined);
+  if (isLegacySynth) return null;
+  return rows.map((row) => {
+    const method = paymentMethodKindOf(row['method']);
+    const payment: ReceiptPaymentDto = {
+      method,
+      amountMinor: Math.trunc(numberOr(row['amountMinor'], 0)),
+    };
+    const points = nullableNumber(row['points']);
+    if (points !== null && points > 0) payment.points = Math.trunc(points);
+    if (hasOwn(row, 'tenderedMinor')) payment.tenderedMinor = nullableNumber(row['tenderedMinor']);
+    if (hasOwn(row, 'changeMinor')) payment.changeMinor = nullableNumber(row['changeMinor']);
+    const reference = text(row['reference']);
+    if (reference !== null) payment.reference = reference;
+    const receiptNo = text(row['shamcashReceiptNo']);
+    if (receiptNo !== null) payment.shamcashReceiptNo = receiptNo;
+    return payment;
+  });
 }
 
 /** Map the typed `SaleDto` alone (no runtime receipt snapshot). */
-function buildReceiptFromSale(sale: SaleDto): ReceiptDto {
+function buildReceiptFromSale(sale: SaleDto): ReceiptDtoV2 {
   const currency = currencyOf(sale.paymentCurrency, 'USD');
   const paymentMethod = methodOf(sale.paymentMethod, 'cash');
   const lines = Array.isArray(sale.lines) ? sale.lines : [];
@@ -172,7 +279,19 @@ function buildReceiptFromSale(sale: SaleDto): ReceiptDto {
   const raw = sale as unknown as Record<string, unknown>;
   const businessTime = text(raw['businessTime']);
   const timeZone = text(raw['timeZone']);
-  return {
+  const payments = explicitPaymentsOf(raw);
+  const cashPayments = payments?.filter((p) => p.method === 'cash') ?? [];
+  const tenderedFromPayments =
+    payments !== null && cashPayments.length > 0
+      ? cashPayments.reduce((sum, p) => sum + (p.tenderedMinor ?? p.amountMinor), 0)
+      : null;
+  const changeFromPayments =
+    payments !== null && cashPayments.length > 0
+      ? cashPayments.reduce((sum, p) => sum + (p.changeMinor ?? 0), 0)
+      : null;
+  const firstShamcashReceipt =
+    payments?.find((p) => p.method === 'shamcash' && p.shamcashReceiptNo)?.shamcashReceiptNo ?? null;
+  const base: ReceiptDtoV2 = {
     shopNameEn: shop.nameEn,
     shopNameAr: shop.nameAr,
     shopPhone: shop.phone,
@@ -194,11 +313,31 @@ function buildReceiptFromSale(sale: SaleDto): ReceiptDto {
     discountPaymentMinor,
     totalDueMinor,
     rateUnitsPerUsd: text(sale.rateUnitsPerUsd),
-    tenderedMinor: nullableNumber(sale.tenderedMinor),
-    changeMinor: nullableNumber(sale.changeMinor),
+    tenderedMinor:
+      tenderedFromPayments ?? nullableNumber(sale.tenderedMinor),
+    changeMinor: changeFromPayments ?? nullableNumber(sale.changeMinor),
     shamcashReceiptNo:
-      paymentMethod === 'shamcash' ? text(sale.shamcashReceiptNo) : null,
+      paymentMethod === 'shamcash' || firstShamcashReceipt !== null
+        ? (firstShamcashReceipt ?? text(sale.shamcashReceiptNo))
+        : null,
+    customerName: text(raw['customerName']),
+    cashier: text(raw['cashier']),
+    note: text(raw['note']),
+    taxUsdCents: Math.trunc(numberOr(raw['taxUsdCents'], 0)),
+    taxPaymentMinor: Math.trunc(numberOr(raw['taxPaymentMinor'], 0)),
+    taxInclusive: raw['taxInclusive'] === true,
+    pointsEarned: Math.trunc(numberOr(raw['pointsEarned'], 0)),
+    pointsRedeemed: Math.trunc(numberOr(raw['pointsRedeemed'], 0)),
+    pointsPaidUsdCents: Math.trunc(numberOr(raw['pointsPaidUsdCents'], 0)),
+    taxNumber:
+      text(raw['taxNumber']) ??
+      text(asRecord(raw['shop'])?.['tax_number']) ??
+      text(asRecord(raw['shop'])?.['taxNumber']),
+    receiptFooter: text(raw['receiptFooter']),
+    discountUsdCents: Math.trunc(numberOr(sale.discountUsdCents, 0)),
   };
+  if (payments !== null) base.payments = payments;
+  return base;
 }
 
 /** A frozen receipt object attached to the DTO at runtime, if any. */
@@ -213,12 +352,12 @@ function receiptSnapshotOf(sale: SaleDto): Record<string, unknown> | null {
   return null;
 }
 
-function snapshotItems(value: unknown): ReceiptItemDto[] | null {
+function snapshotItems(value: unknown): ReceiptItemDtoV2[] | null {
   if (!Array.isArray(value)) return null;
   return value.map((item) => {
     const row = asRecord(item) ?? {};
     const unit = productUnitOf(row['unit']);
-    return {
+    const out: ReceiptItemDtoV2 = {
       nameEn: text(row['nameEn']),
       nameAr: text(row['nameAr']),
       sku: text(row['sku']) ?? '',
@@ -226,6 +365,45 @@ function snapshotItems(value: unknown): ReceiptItemDto[] | null {
       ...(unit !== null ? { unit } : {}),
       lineTotalMinor: Math.trunc(numberOr(row['lineTotalMinor'], 0)),
     };
+    const unitPriceMinor = nullableNumber(row['unitPriceMinor']);
+    if (unitPriceMinor !== null && (row['discountMinor'] !== undefined || row['taxRateBp'] !== undefined || row['taxPaymentMinor'] !== undefined)) {
+      out.unitPriceMinor = Math.trunc(unitPriceMinor);
+    }
+    const discountMinor = nullableNumber(row['discountMinor']);
+    if (discountMinor !== null && discountMinor > 0) out.discountMinor = Math.trunc(discountMinor);
+    const taxRateBp = nullableNumber(row['taxRateBp']);
+    if (taxRateBp !== null && taxRateBp > 0) out.taxRateBp = Math.trunc(taxRateBp);
+    const taxPaymentMinor = nullableNumber(row['taxPaymentMinor']);
+    if (taxPaymentMinor !== null && taxPaymentMinor > 0) out.taxPaymentMinor = Math.trunc(taxPaymentMinor);
+    const taxUsdCents = nullableNumber(row['taxUsdCents']);
+    if (taxUsdCents !== null && taxUsdCents > 0) out.taxUsdCents = Math.trunc(taxUsdCents);
+    return out;
+  });
+}
+
+function paymentsFromSnapshot(
+  snapshot: Record<string, unknown>,
+): ReceiptPaymentDto[] | null {
+  if (!Array.isArray(snapshot['payments'])) return null;
+  const rows = (snapshot['payments'] as unknown[])
+    .map((entry) => asRecord(entry))
+    .filter((entry): entry is Record<string, unknown> => entry !== null);
+  if (rows.length === 0) return null;
+  return rows.map((row) => {
+    const method = paymentMethodKindOf(row['method']);
+    const payment: ReceiptPaymentDto = {
+      method,
+      amountMinor: Math.trunc(numberOr(row['amountMinor'], 0)),
+    };
+    const points = nullableNumber(row['points']);
+    if (points !== null && points > 0) payment.points = Math.trunc(points);
+    if (hasOwn(row, 'tenderedMinor')) payment.tenderedMinor = nullableNumber(row['tenderedMinor']);
+    if (hasOwn(row, 'changeMinor')) payment.changeMinor = nullableNumber(row['changeMinor']);
+    const reference = text(row['reference']);
+    if (reference !== null) payment.reference = reference;
+    const receiptNo = text(row['shamcashReceiptNo']);
+    if (receiptNo !== null) payment.shamcashReceiptNo = receiptNo;
+    return payment;
   });
 }
 
@@ -235,12 +413,14 @@ function snapshotItems(value: unknown): ReceiptItemDto[] | null {
  * receipt-number marker (`__BH_PENDING_RECEIPT_NO__`) is never shown.
  */
 function overlaySnapshot(
-  base: ReceiptDto,
+  base: ReceiptDtoV2,
   snapshot: Record<string, unknown>,
-): ReceiptDto {
+): ReceiptDtoV2 {
   const shop = asRecord(snapshot['shop']);
   const snapshotReceiptNo = text(snapshot['receiptNo']);
   const items = snapshotItems(snapshot['items']);
+  const snapshotPayments = paymentsFromSnapshot(snapshot);
+  const baseExtras = base as unknown as Record<string, unknown>;
   return {
     shopNameEn:
       text(snapshot['shopNameEn']) ??
@@ -295,11 +475,43 @@ function overlaySnapshot(
     shamcashReceiptNo: hasOwn(snapshot, 'shamcashReceiptNo')
       ? text(snapshot['shamcashReceiptNo'])
       : base.shamcashReceiptNo,
+    // v2 additions: snapshot wins when the key exists, else base mapping.
+    customerName: hasOwn(snapshot, 'customerName')
+      ? text(snapshot['customerName'])
+      : base.customerName,
+    cashier: hasOwn(snapshot, 'cashier') ? text(snapshot['cashier']) : base.cashier,
+    note: hasOwn(snapshot, 'note') ? text(snapshot['note']) : base.note,
+    taxUsdCents: hasOwn(snapshot, 'taxUsdCents')
+      ? Math.trunc(numberOr(snapshot['taxUsdCents'], 0))
+      : base.taxUsdCents,
+    taxPaymentMinor: hasOwn(snapshot, 'taxPaymentMinor')
+      ? Math.trunc(numberOr(snapshot['taxPaymentMinor'], 0))
+      : base.taxPaymentMinor,
+    taxInclusive: hasOwn(snapshot, 'taxInclusive')
+      ? snapshot['taxInclusive'] === true
+      : base.taxInclusive,
+    payments: snapshotPayments ?? base.payments,
+    pointsEarned: hasOwn(snapshot, 'pointsEarned')
+      ? Math.trunc(numberOr(snapshot['pointsEarned'], 0))
+      : base.pointsEarned,
+    pointsRedeemed: hasOwn(snapshot, 'pointsRedeemed')
+      ? Math.trunc(numberOr(snapshot['pointsRedeemed'], 0))
+      : base.pointsRedeemed,
+    pointsPaidUsdCents: hasOwn(snapshot, 'pointsPaidUsdCents')
+      ? Math.trunc(numberOr(snapshot['pointsPaidUsdCents'], 0))
+      : ((baseExtras['pointsPaidUsdCents'] as number | undefined) ?? 0),
+    taxNumber: hasOwn(snapshot, 'taxNumber') ? text(snapshot['taxNumber']) : base.taxNumber,
+    receiptFooter: hasOwn(snapshot, 'receiptFooter')
+      ? text(snapshot['receiptFooter'])
+      : base.receiptFooter,
+    discountUsdCents: hasOwn(snapshot, 'discountUsdCents')
+      ? Math.trunc(numberOr(snapshot['discountUsdCents'], 0))
+      : base.discountUsdCents,
   };
 }
 
 /** Map one completed sale to the receipt DTO the renderers consume. */
-export function saleToReceiptDto(sale: SaleDto): ReceiptDto {
+export function saleToReceiptDto(sale: SaleDto): ReceiptDtoV2 {
   const base = buildReceiptFromSale(sale);
   const snapshot = receiptSnapshotOf(sale);
   return snapshot !== null ? overlaySnapshot(base, snapshot) : base;
@@ -350,13 +562,24 @@ export function refundToReceiptDto(
   refund: RefundDto,
   sale: SaleDto,
   shop?: ReceiptShopInfo,
-): ReceiptDto {
+): ReceiptDtoV2 {
   const snapshot = asRecord(refund.receiptSnapshot);
   const enriched =
     snapshot !== null
       ? overlaySnapshot(saleToReceiptDto(sale), snapshot)
       : saleToReceiptDto(sale);
   const base = shop ? withShopOverride(enriched, shop) : enriched;
+  const refundExtras = refund as unknown as RefundDtoV2;
+  const effectiveMethod = refundExtras.refundMethod ?? refund.paymentMethod;
+  const totalDueMinor = nullableNumber(refund.totalDueMinor) ?? base.totalDueMinor;
+  const refundPayment: ReceiptPaymentDto = {
+    method: effectiveMethod,
+    amountMinor: totalDueMinor,
+  };
+  const hasRefundTax =
+    (refundExtras.taxPaymentMinor ?? 0) > 0 || (refundExtras.taxUsdCents ?? 0) > 0;
+  const wasExplicitRefundMethod =
+    effectiveMethod !== 'cash' && effectiveMethod !== 'shamcash';
   return {
     ...base,
     receiptNo: refund.receiptSnapshot?.receiptNo ?? base.receiptNo,
@@ -364,9 +587,27 @@ export function refundToReceiptDto(
     createdAt: text(refund.createdAt) ?? base.createdAt,
     currency: currencyOf(refund.paymentCurrency, base.currency),
     paymentMethod: methodOf(refund.paymentMethod, base.paymentMethod),
-    totalDueMinor: nullableNumber(refund.totalDueMinor) ?? base.totalDueMinor,
+    totalDueMinor,
     tenderedMinor: null,
     changeMinor: null,
     isRefund: true,
+    refundMethod: effectiveMethod,
+    ...(wasExplicitRefundMethod ? { payments: [refundPayment] } : {}),
+    ...(hasRefundTax
+      ? {
+          taxPaymentMinor: Math.trunc(refundExtras.taxPaymentMinor ?? 0),
+          taxUsdCents: Math.trunc(refundExtras.taxUsdCents ?? 0),
+        }
+      : {}),
+    customerName:
+      text((refund as unknown as Record<string, unknown>)['customerName']) ??
+      base.customerName,
+    cashier:
+      text(refundExtras.actor) ?? base.cashier,
+    ...(refundExtras.reasonText !== null && refundExtras.reasonText !== undefined
+      ? { note: refundExtras.reasonText }
+      : refund.note !== null
+        ? { note: refund.note }
+        : {}),
   };
 }

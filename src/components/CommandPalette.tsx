@@ -1,0 +1,339 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  Database,
+  Lock,
+  Moon,
+  Package,
+  Plus,
+  ReceiptText,
+  Search,
+  ShoppingCart,
+  Sun,
+  UserPlus,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import { NAV_ITEMS } from '../lib/nav'
+import { navigate } from '../lib/router'
+import { useAppStore } from '../store/useAppStore'
+import { cn } from '../lib/cn'
+import { useI18n } from '../i18n'
+import { tr } from '../i18n/v2/tr'
+import shell from '../i18n/v2/shell'
+
+interface Command {
+  id: string
+  label: string
+  hint: string
+  icon: LucideIcon
+  keywords: string
+  shortcut?: string
+  group: 'quick' | 'nav'
+  run: () => void
+}
+
+export function CommandPalette({
+  open,
+  onClose,
+}: {
+  open: boolean
+  onClose: () => void
+}) {
+  const { lang, dir } = useI18n()
+  const s = tr(shell, lang)
+  const [query, setQuery] = useState('')
+  const [index, setIndex] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const toggleTheme = useAppStore((state) => state.toggleTheme)
+  const theme = useAppStore((state) => state.theme)
+  const pinEnabled = useAppStore((state) => state.pinEnabled)
+  const lock = useAppStore((state) => state.lock)
+
+  const commands = useMemo<Command[]>(() => {
+    const c = s.command.commands
+    const actions: Command[] = [
+      {
+        id: 'new-sale',
+        label: c.newSale.label,
+        hint: c.newSale.hint,
+        icon: ShoppingCart,
+        keywords: c.newSale.keywords,
+        shortcut: 'F2',
+        group: 'quick',
+        run: () => navigate('pos'),
+      },
+      {
+        id: 'add-product',
+        label: c.addProduct.label,
+        hint: c.addProduct.hint,
+        icon: Package,
+        keywords: c.addProduct.keywords,
+        shortcut: 'F3',
+        group: 'quick',
+        run: () => navigate('products', { action: 'new' }),
+      },
+      {
+        id: 'add-customer',
+        label: c.addCustomer.label,
+        hint: c.addCustomer.hint,
+        icon: UserPlus,
+        keywords: c.addCustomer.keywords,
+        group: 'quick',
+        run: () => navigate('customers', { action: 'new' }),
+      },
+      {
+        id: 'add-expense',
+        label: c.addExpense.label,
+        hint: c.addExpense.hint,
+        icon: ReceiptText,
+        keywords: c.addExpense.keywords,
+        group: 'quick',
+        run: () => navigate('reports', { action: 'expense' }),
+      },
+      {
+        id: 'shift',
+        label: c.shifts.label,
+        hint: c.shifts.hint,
+        icon: Wallet,
+        keywords: c.shifts.keywords,
+        group: 'quick',
+        run: () => navigate('shifts'),
+      },
+      {
+        id: 'theme',
+        label: theme === 'dark' ? c.themeLight.label : c.themeDark.label,
+        hint: theme === 'dark' ? c.themeLight.hint : c.themeDark.hint,
+        icon: theme === 'dark' ? Sun : Moon,
+        keywords:
+          theme === 'dark'
+            ? `${c.themeLight.keywords} ${c.themeDark.keywords}`
+            : `${c.themeDark.keywords} ${c.themeLight.keywords}`,
+        group: 'quick',
+        run: () => toggleTheme(),
+      },
+      {
+        id: 'backup',
+        label: c.backup.label,
+        hint: c.backup.hint,
+        icon: Database,
+        keywords: c.backup.keywords,
+        group: 'quick',
+        run: () => navigate('settings', { section: 'data' }),
+      },
+      {
+        id: 'lock',
+        label: pinEnabled ? c.lock.label : c.lockPinHint.label,
+        hint: pinEnabled ? c.lock.hint : c.lockPinHint.hint,
+        icon: Lock,
+        keywords: `${c.lock.keywords} ${c.lockPinHint.keywords}`,
+        group: 'quick',
+        run: () => {
+          if (pinEnabled) {
+            lock()
+            toast.success(s.sidebar.lockedToast)
+          } else {
+            toast.info(s.sidebar.pinRequiredToast)
+            navigate('settings', { section: 'security' })
+          }
+        },
+      },
+    ]
+    const navs: Command[] = NAV_ITEMS.map((item) => {
+      const localized = s.nav.items[item.route]
+      return {
+        id: `nav-${item.route}`,
+        label: localized.label,
+        hint: localized.description,
+        icon: item.icon,
+        keywords: `${item.keywords} ${item.label} ${item.labelEn} ${item.description} ${item.descriptionEn} ${localized.label} ${localized.description}`,
+        shortcut: item.shortcut,
+        group: 'nav',
+        run: () => navigate(item.route),
+      }
+    })
+    return [...actions, ...navs]
+  }, [theme, pinEnabled, toggleTheme, lock, s])
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return commands
+    return commands.filter((command) =>
+      `${command.label} ${command.hint} ${command.keywords}`.toLowerCase().includes(q),
+    )
+  }, [commands, query])
+
+  useEffect(() => {
+    if (!open) return
+    setQuery('')
+    setIndex(0)
+    const raf = requestAnimationFrame(() => inputRef.current?.focus())
+    return () => cancelAnimationFrame(raf)
+  }, [open])
+
+  useEffect(() => {
+    setIndex(0)
+  }, [query])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        setIndex((current) =>
+          filtered.length ? Math.min(current + 1, filtered.length - 1) : 0,
+        )
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        setIndex((current) => Math.max(current - 1, 0))
+      } else if (event.key === 'Enter') {
+        event.preventDefault()
+        const command = filtered[index]
+        if (command) {
+          onClose()
+          command.run()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open, filtered, index, onClose])
+
+  useEffect(() => {
+    const current = filtered[index]
+    if (current) {
+      document.getElementById(`cmd-${current.id}`)?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [index, filtered])
+
+  if (!open) return null
+
+  const groups: Array<{ key: 'quick' | 'nav'; label: string }> = [
+    { key: 'quick', label: s.command.quickGroup },
+    { key: 'nav', label: s.command.navGroup },
+  ]
+  const indexById = new Map(filtered.map((command, i) => [command.id, i]))
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-start justify-center px-4 pt-[11vh]"
+      dir={dir}
+    >
+      <div
+        className="absolute inset-0 animate-fade-in bg-[#0B1020]/55 backdrop-blur-[3px]"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={s.command.title}
+        className="relative w-full max-w-[590px] animate-scale-in overflow-hidden rounded-[22px] border border-line bg-surface text-ink shadow-lift"
+      >
+        <div className="flex items-center gap-3 border-b border-line px-4">
+          <Search className="size-[18px] shrink-0 text-muted" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={s.command.placeholder}
+            aria-label={s.command.searchAria}
+            className="h-14 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted/60"
+          />
+          <kbd className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
+            {s.command.escHint}
+          </kbd>
+        </div>
+        <div className="thin-scroll max-h-[min(440px,52vh)] overflow-y-auto p-2">
+          {filtered.length === 0 ? (
+            <div className="px-4 py-12 text-center">
+              <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-muted">
+                <Search className="size-5" />
+              </div>
+              <p className="text-sm font-medium text-ink">{s.command.noResults}</p>
+              <p className="mt-1 text-[12px] text-muted">{s.command.noResultsHint}</p>
+            </div>
+          ) : (
+            groups.map((group) => {
+              const items = filtered.filter((command) => command.group === group.key)
+              if (items.length === 0) return null
+              return (
+                <div key={group.key} className="mb-1.5">
+                  <p className="px-3 pb-1 pt-2 text-[10.5px] font-medium text-muted">
+                    {group.label}
+                  </p>
+                  <div className="space-y-0.5">
+                    {items.map((command) => {
+                      const Icon = command.icon
+                      const flatIndex = indexById.get(command.id) ?? 0
+                      const active = flatIndex === index
+                      return (
+                        <button
+                          key={command.id}
+                          id={`cmd-${command.id}`}
+                          type="button"
+                          onMouseMove={() => setIndex(flatIndex)}
+                          onClick={() => {
+                            onClose()
+                            command.run()
+                          }}
+                          className={cn(
+                            'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start transition',
+                            active ? 'bg-brand-soft' : 'hover:bg-surface-2',
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'flex size-9 shrink-0 items-center justify-center rounded-xl',
+                              active
+                                ? 'bg-brand text-[color:var(--brand-ink)]'
+                                : 'bg-surface-2 text-muted',
+                            )}
+                          >
+                            <Icon className="size-[17px]" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-medium text-ink">
+                              {command.label}
+                            </span>
+                            <span className="block truncate text-[11.5px] text-muted">
+                              {command.hint}
+                            </span>
+                          </span>
+                          {command.shortcut ? (
+                            <kbd className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-[10px] text-muted">
+                              {command.shortcut}
+                            </kbd>
+                          ) : null}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-line bg-surface-2 px-4 py-2.5 text-[11px] text-muted">
+          <span className="flex items-center gap-1.5">
+            <kbd className="rounded border border-line bg-surface px-1 py-0.5">↑</kbd>
+            <kbd className="rounded border border-line bg-surface px-1 py-0.5">↓</kbd>
+            {s.command.navigateHint}
+            <kbd className="rounded border border-line bg-surface px-1 py-0.5">Enter</kbd>
+            {s.command.selectHint}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Plus className="size-3" />
+            {s.command.footerBrand}
+          </span>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}

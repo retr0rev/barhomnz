@@ -44,6 +44,8 @@ import type {
   FxRate,
   PaymentMethod,
   ProductUnit,
+  RefundMethod,
+  SalePaymentMethod,
 } from './types';
 
 /* ------------------------------------------------------------------ */
@@ -52,12 +54,29 @@ import type {
 
 export const CURRENCY_CODES = ['USD', 'TL', 'SYP'] as const satisfies readonly CurrencyCode[];
 export const PAYMENT_METHODS = ['cash', 'shamcash'] as const satisfies readonly PaymentMethod[];
+export const SALE_PAYMENT_METHODS = [
+  'cash',
+  'shamcash',
+  'card',
+  'wallet',
+  'credit',
+  'points',
+] as const satisfies readonly SalePaymentMethod[];
+export const REFUND_METHODS = [
+  'cash',
+  'shamcash',
+  'card',
+  'wallet',
+  'credit',
+] as const satisfies readonly RefundMethod[];
 export const ADJUSTMENT_REASONS = [
   'count_correction',
   'damage',
   'loss',
   'return_to_supplier',
-] as const satisfies readonly AdjustmentReason[];
+  'opening',
+  'other',
+] as const satisfies readonly (AdjustmentReason | 'opening' | 'other')[];
 export const PRODUCT_UNITS = ['piece', 'dozen', 'set', 'pack', 'kg', 'carton'] as const satisfies readonly ProductUnit[];
 export const SECONDARY_UNITS = ['dozen', 'set', 'pack', 'carton'] as const;
 export const EXPENSE_CATEGORIES = [

@@ -1,23 +1,22 @@
 // @vitest-environment jsdom
+/**
+ * Inventory page (v2) smoke test: renders the movement ledger + alert list
+ * from the API and opens the stock-adjust modal from the header action.
+ *
+ * Replaces the legacy "silent refresh" UI test that was coupled to the
+ * pre-2.0 Inventory screen.
+ */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import type { ProductSummary } from '../../src/lib/api'
+import type { ProductSummary, StockMovementDto } from '../../src/lib/api'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
-  list: vi.fn(),
-  update: vi.fn(),
-  create: vi.fn(),
-  archive: vi.fn(),
-  remove: vi.fn(),
-  adjust: vi.fn(),
-  categoriesList: vi.fn(),
-  categoriesCreate: vi.fn(),
-  categoriesUpdate: vi.fn(),
-  categoriesRemove: vi.fn(),
+  productsList: vi.fn(),
   kpis: vi.fn(),
+  movements: vi.fn(),
 }))
 
 vi.mock('../../src/lib/api', async (importOriginal) => {
@@ -25,24 +24,18 @@ vi.mock('../../src/lib/api', async (importOriginal) => {
   return {
     ...actual,
     productsApi: {
-      list: mocks.list,
-      update: mocks.update,
-      create: mocks.create,
-      archive: mocks.archive,
-      remove: mocks.remove,
-      adjust: mocks.adjust,
+      ...actual.productsApi,
+      list: mocks.productsList,
     },
-    categoriesApi: {
-      list: mocks.categoriesList,
-      create: mocks.categoriesCreate,
-      update: mocks.categoriesUpdate,
-      remove: mocks.categoriesRemove,
+    inventoryApi: {
+      ...actual.inventoryApi,
+      kpis: mocks.kpis,
+      movements: mocks.movements,
     },
-    inventoryApi: { kpis: mocks.kpis },
   }
 })
 
-import { Inventory } from '../../src/pages/Inventory'
+import InventoryPage from '../../src/pages/InventoryPage'
 import { I18nProvider } from '../../src/i18n'
 
 const product: ProductSummary = {
@@ -51,13 +44,36 @@ const product: ProductSummary = {
   nameEn: 'Kettle',
   nameAr: 'غلاية',
   costUsdCents: 1200,
+  salePriceUsdCents: 2000,
   weightGrams: null,
   onHand: 3,
-  reorderPoint: 1,
+  reorderPoint: 5,
   unit: 'piece',
   categoryId: null,
   binLabel: null,
   active: true,
+}
+
+const movement: StockMovementDto = {
+  id: 1,
+  productId: 7,
+  productNameEn: 'Kettle',
+  productNameAr: 'غلاية',
+  sku: 'A-0007',
+  categoryColor: null,
+  categoryIcon: null,
+  kind: 'opening',
+  rawType: 'adjustment',
+  qtyChange: 3,
+  qtyBefore: 0,
+  qtyAfter: 3,
+  unitCostUsdCents: 1200,
+  referenceType: 'product/7',
+  referenceId: null,
+  note: 'رصيد افتتاحي',
+  reason: 'opening',
+  actor: 'Ahmad',
+  createdAt: '2026-12-18T09:00:00Z',
 }
 
 let root: Root | null = null
@@ -71,60 +87,48 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('Inventory refresh after edit', () => {
-  it('keeps the table rendered while the post-save refresh is in flight', async () => {
-    let resolveRefresh: ((rows: ProductSummary[]) => void) | null = null
-    mocks.list
-      .mockResolvedValueOnce([product])
-      .mockImplementationOnce(
-        () =>
-          new Promise<ProductSummary[]>((resolve) => {
-            resolveRefresh = resolve
-          }),
-      )
-    mocks.categoriesList.mockResolvedValue([])
+describe('Inventory page (v2)', () => {
+  it('renders alerts + movement ledger and opens the adjust modal', async () => {
+    mocks.productsList.mockResolvedValue([product])
     mocks.kpis.mockResolvedValue({
       totalSkus: 1,
-      lowStockCount: 0,
+      lowStockCount: 1,
       binsInUse: 0,
       totalUnits: 3,
       stockValueUsdCents: 3600,
+      outOfStockCount: 0,
+      activeProducts: 1,
+      retailStockValueUsdCents: 6000,
     })
-    mocks.update.mockResolvedValue(product)
+    mocks.movements.mockResolvedValue([movement])
 
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
 
     await act(async () => {
-      root?.render(createElement(I18nProvider, null, createElement(Inventory)))
+      root?.render(createElement(I18nProvider, null, createElement(InventoryPage)))
     })
-    expect(container.textContent).toContain('غلاية')
+    await act(async () => {
+      await Promise.resolve()
+    })
 
-    const editButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === 'تعديل',
+    expect(mocks.productsList).toHaveBeenCalled()
+    expect(mocks.movements).toHaveBeenCalled()
+    const text = container.textContent ?? ''
+    expect(text).toContain('المخزون')
+    expect(text).toContain('غلاية')
+    expect(text).toContain('A-0007')
+    expect(text).toContain('رصيد افتتاحي')
+
+    // Header primary action opens the adjust-stock modal.
+    const adjustButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('تسوية مخزون'),
     )
-    expect(editButton).toBeTruthy()
+    expect(adjustButton).toBeTruthy()
     await act(async () => {
-      editButton?.click()
+      adjustButton?.click()
     })
-
-    const saveButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === 'حفظ',
-    )
-    expect(saveButton).toBeTruthy()
-    await act(async () => {
-      saveButton?.click()
-    })
-
-    expect(mocks.update).toHaveBeenCalledTimes(1)
-    // The refresh is still pending, yet the table must remain visible so the
-    // page height does not collapse and clamp the scroll position to the top.
-    expect(resolveRefresh).not.toBeNull()
-    expect(container.textContent).toContain('غلاية')
-
-    await act(async () => {
-      resolveRefresh?.([product])
-    })
+    expect(document.body.querySelector('[role="dialog"]')).toBeTruthy()
   })
 })

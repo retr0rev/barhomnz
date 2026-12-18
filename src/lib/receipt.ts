@@ -184,6 +184,20 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
           receipt: 'إيصال رقم',
           refund: 'استرداد',
           original: 'الإيصال الأصلي',
+          tax: 'الضريبة',
+          customer: 'العميل',
+          cashier: 'الكاشير',
+          taxNumber: 'الرقم الضريبي',
+          note: 'ملاحظة',
+          pointsEarned: 'نقاط مكتسبة',
+          pointsRedeemed: 'نقاط مستخدمة',
+          pointsUnit: 'نقطة',
+          itemDiscount: 'خصم',
+          itemTax: 'ضريبة',
+          card: 'بطاقة',
+          wallet: 'محفظة',
+          credit: 'آجل',
+          points: 'نقاط',
         }
       : {
           items: 'ITEMS',
@@ -200,6 +214,20 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
           receipt: 'Receipt',
           refund: 'REFUND',
           original: 'Original receipt',
+          tax: 'Tax',
+          customer: 'Customer',
+          cashier: 'Cashier',
+          taxNumber: 'Tax no.',
+          note: 'Note',
+          pointsEarned: 'Points earned',
+          pointsRedeemed: 'Points redeemed',
+          pointsUnit: 'pts',
+          itemDiscount: 'discount',
+          itemTax: 'tax',
+          card: 'Card',
+          wallet: 'Wallet',
+          credit: 'Credit',
+          points: 'Points',
         };
   const raw = dto as unknown as Record<string, unknown>;
   const shop = resolveShop(dto);
@@ -224,7 +252,7 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     nonEmpty(opts.originalReceiptNo) ??
     nonEmpty(raw['originalReceiptNo']) ??
     nonEmpty(raw['refundForReceiptNo']);
-  const footerOverride = nonEmpty(opts.footerText);
+  const footerOverride = nonEmpty(opts.footerText) ?? nonEmpty(raw['receiptFooter']);
   const footerHtml =
     footerOverride !== null
       ? `<div class="footer">${escapeHtml(footerOverride)}</div>`
@@ -252,9 +280,30 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
       `<div class="item-row"><span class="sku-qty" dir="auto">${escapeHtml(quantityText)}</span>` +
         `<span class="amount" dir="ltr">${escapeHtml(formatMoneyMinor(item.lineTotalMinor ?? 0, currency, lang))}</span></div>`,
     );
+    // v2 per-line detail (only when present on the item).
+    const rawItem = item as unknown as Record<string, unknown>;
+    const detailParts: string[] = [];
+    const itemUnitPrice = finiteNumber(rawItem['unitPriceMinor']);
+    if (itemUnitPrice !== null && (finiteNumber(rawItem['discountMinor']) ?? 0) > 0) {
+      detailParts.push(`@ ${formatMoneyMinor(itemUnitPrice, currency, lang)}`);
+    }
+    const itemDiscount = finiteNumber(rawItem['discountMinor']);
+    if (itemDiscount !== null && itemDiscount > 0) {
+      detailParts.push(`${L.itemDiscount} ${formatMoneyMinor(-itemDiscount, currency, lang)}`);
+    }
+    const itemTax = finiteNumber(rawItem['taxPaymentMinor']);
+    if (itemTax !== null && itemTax > 0) {
+      detailParts.push(`${L.itemTax} ${formatMoneyMinor(itemTax, currency, lang)}`);
+    }
+    if (detailParts.length > 0) {
+      lines.push(
+        `<div class="item-secondary" dir="ltr">${escapeHtml(detailParts.join(' · '))}</div>`,
+      );
+    }
     return `<div class="item">${lines.join('\n')}</div>`;
   });
 
+  const taxPaymentMinor = finiteNumber(raw['taxPaymentMinor']) ?? 0;
   const totalBlocks: string[] = [
     `<div class="row"><span class="label">${L.subtotal}</span>` +
       `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(convertedSubtotalMinor, currency, lang))}</span></div>`,
@@ -265,6 +314,12 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
         `<span class="value" dir="ltr">${escapeHtml(
           formatMoneyMinor(-discountMinor, currency, lang),
         )}</span></div>`,
+    );
+  }
+  if (taxPaymentMinor > 0) {
+    totalBlocks.push(
+      `<div class="row"><span class="label">${L.tax}</span>` +
+        `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(taxPaymentMinor, currency, lang))}</span></div>`,
     );
   }
   totalBlocks.push(
@@ -287,8 +342,59 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     }
   }
 
+  const paymentLabel = (method: string): string => {
+    switch (method) {
+      case 'shamcash':
+        return L.shamcash;
+      case 'card':
+        return L.card;
+      case 'wallet':
+        return L.wallet;
+      case 'credit':
+        return L.credit;
+      case 'points':
+        return L.points;
+      default:
+        return L.cash;
+    }
+  };
   const paymentBlocks: string[] = [];
-  if (dto.paymentMethod === 'shamcash') {
+  const paymentRows = Array.isArray(raw['payments'])
+    ? (raw['payments'] as unknown[])
+        .map((entry) => (entry !== null && typeof entry === 'object' ? (entry as Record<string, unknown>) : null))
+        .filter((entry): entry is Record<string, unknown> => entry !== null)
+    : [];
+  const changeMinor = finiteNumber(raw['changeMinor']);
+  if (paymentRows.length > 0) {
+    for (const payment of paymentRows) {
+      const method = typeof payment['method'] === 'string' ? payment['method'] : 'cash';
+      if (method === 'points') {
+        const points = finiteNumber(payment['points']) ?? 0;
+        paymentBlocks.push(
+          `<div class="row"><span class="label">${L.points} (${points} ${L.pointsUnit})</span>` +
+            `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(finiteNumber(payment['amountMinor']) ?? 0, currency, lang))}</span></div>`,
+        );
+      } else {
+        paymentBlocks.push(
+          `<div class="row"><span class="label">${paymentLabel(method)}</span>` +
+            `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(finiteNumber(payment['amountMinor']) ?? 0, currency, lang))}</span></div>`,
+        );
+      }
+      const shamNo = nonEmpty(payment['shamcashReceiptNo']);
+      if (method === 'shamcash' && shamNo !== null) {
+        paymentBlocks.push(
+          `<div class="row"><span class="label">${L.shamNo}</span>` +
+            `<span class="value" dir="ltr">${escapeHtml(shamNo)}</span></div>`,
+        );
+      }
+    }
+    if (changeMinor !== null && changeMinor > 0) {
+      paymentBlocks.push(
+        `<div class="row"><span class="label">${L.change}</span>` +
+          `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(changeMinor, currency, lang))}</span></div>`,
+      );
+    }
+  } else if (dto.paymentMethod === 'shamcash') {
     paymentBlocks.push(`<div class="payment-method">${L.shamcash}</div>`);
     const shamcashNo = nonEmpty(raw['shamcashReceiptNo']);
     if (shamcashNo !== null) {
@@ -306,7 +412,6 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
           `<span class="value" dir="ltr">${escapeHtml(formatMoneyMinor(tenderedMinor, currency, lang))}</span></div>`,
       );
     }
-    const changeMinor = finiteNumber(raw['changeMinor']);
     if (changeMinor !== null) {
       paymentBlocks.push(
         `<div class="row"><span class="label">${L.change}</span>` +
@@ -315,6 +420,27 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     }
   }
 
+  // v2 loyalty / note rows (only rendered when present).
+  const pointsEarned = finiteNumber(raw['pointsEarned']) ?? 0;
+  const pointsRedeemed = finiteNumber(raw['pointsRedeemed']) ?? 0;
+  if (pointsEarned > 0) {
+    paymentBlocks.push(
+      `<div class="row"><span class="label">${L.pointsEarned}</span>` +
+        `<span class="value" dir="ltr">+${pointsEarned}</span></div>`,
+    );
+  }
+  if (pointsRedeemed > 0) {
+    paymentBlocks.push(
+      `<div class="row"><span class="label">${L.pointsRedeemed}</span>` +
+        `<span class="value" dir="ltr">${pointsRedeemed}</span></div>`,
+    );
+  }
+  const noteText = nonEmpty(raw['note']);
+  const noteBlock =
+    noteText !== null
+      ? `<div class="meta" dir="auto">${L.note}: ${escapeHtml(noteText)}</div>`
+      : '';
+
   const headerBlocks: string[] = [
     `<div class="shop-name-ar" dir="auto">${escapeHtml(shop.nameAr)}</div>`,
     `<div class="shop-name-en" dir="auto">${escapeHtml(shop.nameEn)}</div>`,
@@ -322,6 +448,12 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
   if (shop.phone !== null) {
     headerBlocks.push(
       `<div class="shop-contact" dir="ltr">${escapeHtml(shop.phone)}</div>`,
+    );
+  }
+  const taxNumber = nonEmpty(raw['taxNumber']);
+  if (taxNumber !== null) {
+    headerBlocks.push(
+      `<div class="shop-contact" dir="auto">${L.taxNumber}: <bdi dir="ltr">${escapeHtml(taxNumber)}</bdi></div>`,
     );
   }
   for (const address of shop.addresses) {
@@ -348,6 +480,18 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
           ? ` <span class="tz">(${escapeHtml(metaDate.timeZone)})</span>`
           : ''
       }</div>`,
+    );
+  }
+  const cashierName = nonEmpty(raw['cashier']);
+  if (cashierName !== null) {
+    metaBlocks.push(
+      `<div dir="auto">${L.cashier}: ${escapeHtml(cashierName)}</div>`,
+    );
+  }
+  const customerName = nonEmpty(raw['customerName']);
+  if (customerName !== null) {
+    metaBlocks.push(
+      `<div dir="auto">${L.customer}: ${escapeHtml(customerName)}</div>`,
     );
   }
 
@@ -404,6 +548,7 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     `<div class="rows">${totalBlocks.join('\n')}</div>`,
     '<hr class="sep">',
     `<div class="payment">${paymentBlocks.join('\n')}</div>`,
+    ...(noteBlock !== '' ? ['<hr class="sep">', noteBlock] : []),
     '<hr class="sep">',
     `<div class="footer-wrap">${footerHtml}</div>`,
     '</div>',

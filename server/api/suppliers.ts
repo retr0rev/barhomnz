@@ -9,11 +9,15 @@
  *   update. Archiving is `active: false`; there is deliberately no DELETE
  *   handler (purchases reference suppliers forever).
  *
- * DTO (camelCase): `{ id, name, phone, notes, active }` with empty
- * phone/notes normalized to `null` and `active` as a boolean.
+ * - `DELETE /api/suppliers/:id` — hard delete when the supplier is not
+ *   referenced by any purchase or purchase order; otherwise
+ *   `409 SUPPLIER_IN_USE`.
+ *
+ * DTO (camelCase): `{ id, name, phone, notes, active, email, address }`
+ * with empty free text normalized to `null` and `active` as a boolean.
  */
-import { z } from 'zod';
-import { parseBody, supplierCreate } from '../../shared/validation';
+import { parseBody } from '../../shared/validation';
+import { supplierCreateV2, supplierPatchV2 } from '../../shared/v2-catalog';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
@@ -35,6 +39,8 @@ interface SupplierRow {
   phone: string | null;
   notes: string | null;
   active: number;
+  email: string | null;
+  address: string | null;
 }
 
 export interface SupplierDto {
@@ -43,17 +49,12 @@ export interface SupplierDto {
   phone: string | null;
   notes: string | null;
   active: boolean;
+  email: string | null;
+  address: string | null;
 }
 
-/** Partial update payload for `PATCH /api/suppliers/:id`. */
-const supplierPatch = z.object({
-  name: z.string().trim().min(1).max(200).optional(),
-  phone: z.string().trim().max(50).nullable().optional(),
-  notes: z.string().trim().max(1000).nullable().optional(),
-  active: z.boolean().optional(),
-});
-
-const SUPPLIER_SELECT = 'SELECT id, name, phone, notes, active FROM suppliers';
+const SUPPLIER_SELECT =
+  'SELECT id, name, phone, notes, active, email, address FROM suppliers';
 
 function toDto(row: SupplierRow): SupplierDto {
   return {
@@ -62,6 +63,8 @@ function toDto(row: SupplierRow): SupplierDto {
     phone: row.phone?.trim() ? row.phone : null,
     notes: row.notes?.trim() ? row.notes : null,
     active: row.active === 1,
+    email: row.email?.trim() ? row.email : null,
+    address: row.address?.trim() ? row.address : null,
   };
 }
 
@@ -104,7 +107,7 @@ export async function onRequestGet(context: SuppliersContext): Promise<Response>
 }
 
 export async function onRequestPost(context: SuppliersContext): Promise<Response> {
-  const parsed = await parseBody(supplierCreate, context.request);
+  const parsed = await parseBody(supplierCreateV2, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -112,12 +115,16 @@ export async function onRequestPost(context: SuppliersContext): Promise<Response
   let id: number;
   try {
     const result = await db
-      .prepare('INSERT INTO suppliers (name, phone, notes, active) VALUES (?, ?, ?, ?)')
+      .prepare(
+        'INSERT INTO suppliers (name, phone, notes, active, email, address) VALUES (?, ?, ?, ?, ?, ?)',
+      )
       .bind(
         data.name.trim(),
         normalizeText(data.phone),
         normalizeText(data.notes),
         data.active === false ? 0 : 1,
+        normalizeText(data.email),
+        normalizeText(data.address),
       )
       .run();
     id = Number(result.meta.last_row_id);
@@ -145,7 +152,7 @@ export async function onRequestPatch(context: SuppliersContext): Promise<Respons
     return fail('NOT_FOUND', 404, 'Supplier not found');
   }
 
-  const parsed = await parseBody(supplierPatch, context.request);
+  const parsed = await parseBody(supplierPatchV2, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -155,6 +162,9 @@ export async function onRequestPatch(context: SuppliersContext): Promise<Respons
   }
   const phone = data.phone === undefined ? normalizeText(existing.phone) : normalizeText(data.phone);
   const notes = data.notes === undefined ? normalizeText(existing.notes) : normalizeText(data.notes);
+  const email = data.email === undefined ? normalizeText(existing.email) : normalizeText(data.email);
+  const address =
+    data.address === undefined ? normalizeText(existing.address) : normalizeText(data.address);
   const active = data.active === undefined ? existing.active : data.active ? 1 : 0;
 
   let row: SupplierRow | null;
@@ -162,11 +172,11 @@ export async function onRequestPatch(context: SuppliersContext): Promise<Respons
     await db
       .prepare(
         `UPDATE suppliers
-            SET name = ?, phone = ?, notes = ?, active = ?,
+            SET name = ?, phone = ?, notes = ?, active = ?, email = ?, address = ?,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
           WHERE id = ?`,
       )
-      .bind(name, phone, notes, active, id)
+      .bind(name, phone, notes, active, email, address, id)
       .run();
     row = await fetchSupplier(db, id);
   } catch (err) {
@@ -178,4 +188,51 @@ export async function onRequestPatch(context: SuppliersContext): Promise<Respons
     return fail('NOT_FOUND', 404, 'Supplier not found');
   }
   return json(toDto(row));
+}
+
+/**
+ * `DELETE /api/suppliers/:id` — hard delete only when no purchase or
+ * purchase order references the supplier. Purchases keep the supplier FK
+ * forever, so referenced suppliers must be archived (`active: false`).
+ */
+export async function onRequestDelete(context: SuppliersContext): Promise<Response> {
+  const id = resourceId(context);
+  if (id === null) {
+    return fail('NOT_FOUND', 404, 'Supplier not found');
+  }
+
+  const db = dbFromEnv(context.env);
+  const existing = await fetchSupplier(db, id);
+  if (!existing) {
+    return fail('NOT_FOUND', 404, 'Supplier not found');
+  }
+
+  const purchaseCountRow = await db
+    .prepare('SELECT COUNT(*) AS n FROM purchases WHERE supplier_id = ?')
+    .bind(id)
+    .first<{ n: number }>();
+  const orderCountRow = await db
+    .prepare('SELECT COUNT(*) AS n FROM purchase_orders WHERE supplier_id = ?')
+    .bind(id)
+    .first<{ n: number }>();
+
+  const purchases = Number(purchaseCountRow?.n ?? 0);
+  const purchaseOrders = Number(orderCountRow?.n ?? 0);
+  if (purchases > 0 || purchaseOrders > 0) {
+    return fail(
+      'SUPPLIER_IN_USE',
+      409,
+      'This supplier is referenced by purchases or purchase orders, so it cannot be deleted. Archive it instead.',
+      { purchases, purchaseOrders },
+    );
+  }
+
+  try {
+    await db.prepare('DELETE FROM suppliers WHERE id = ?').bind(id).run();
+  } catch (err) {
+    console.error(err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to delete supplier');
+  }
+
+  return json({ deleted: id });
 }

@@ -26,6 +26,18 @@ export const MINOR_DIGITS: Record<CurrencyCode, number> = {
 /** Payment methods accepted at checkout (C6: no split tenders in v1). */
 export type PaymentMethod = 'cash' | 'shamcash';
 
+/** v2 sale payment methods (split tenders, store credit, loyalty points). */
+export type SalePaymentMethod = 'cash' | 'shamcash' | 'card' | 'wallet' | 'credit' | 'points';
+
+/** v2 refund methods. */
+export type RefundMethod = 'cash' | 'shamcash' | 'card' | 'wallet' | 'credit';
+
+/** Methods accepted when collecting a customer debt. */
+export type DebtPaymentMethod = 'cash' | 'shamcash' | 'card' | 'wallet';
+
+/** Computed refund lifecycle of a sale (`refundState` on reads). */
+export type SaleState = 'completed' | 'partially_refunded' | 'refunded';
+
 /** Customer return reasons stored on a sales return (1.4). */
 export const RETURN_REASONS = ['defective', 'wrong_item', 'changed_mind', 'other'] as const;
 export type ReturnReason = (typeof RETURN_REASONS)[number];
@@ -81,6 +93,8 @@ export interface FxRate {
   effectiveDate: string;
   /** Units of `currency` per 1 USD, canonical decimal TEXT. */
   unitsPerUsd: string;
+  /** UTC ISO creation timestamp of the revision (v2; optional on legacy mocks). */
+  createdAt?: string | null;
 }
 
 /** One cart line as sent by the client in a sale request. */
@@ -156,6 +170,12 @@ export interface SaleLineDto {
   profitUsdCents: number;
   allocatedDiscountPaymentMinor: number;
   netLineTotalMinor: number;
+  /** v2 tax snapshot (optional so legacy fixtures keep compiling). */
+  taxRateBp?: number;
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
+  /** Net line USD total excluding tax (legacy backfill = netLineTotalUsdCents). */
+  netExTaxUsdCents?: number | null;
 }
 
 /**
@@ -212,6 +232,21 @@ export interface SaleDto {
   /** Shop header frozen into the receipt snapshot at sale time (Task 11). */
   shop?: ShopSnapshot;
   lines: SaleLineDto[];
+  /** v2 customer / cashier / note snapshot (optional on legacy rows). */
+  customerId?: number | null;
+  customerName?: string | null;
+  note?: string | null;
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
+  taxInclusive?: boolean;
+  pointsEarned?: number;
+  pointsRedeemed?: number;
+  pointsPaidUsdCents?: number;
+  /** Computed refund state on reads (`status` stays the DB value). */
+  refundState?: SaleState;
+  cashier?: string | null;
+  /** Effective payments; legacy rows synthesize a single payment from legacy columns. */
+  payments?: SalePaymentDto[];
 }
 
 /** One receipt line for print/PDF rendering (Task 4/13 shape). */
@@ -227,6 +262,9 @@ export interface ReceiptItemDto {
    * share of the ticket discount); sums to `ReceiptDto.totalDueMinor`.
    */
   lineTotalMinor: number;
+  /** v2 optional per-line tax amounts (undefined on legacy receipts). */
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
 }
 
 /**
@@ -269,6 +307,20 @@ export interface ReceiptDto {
   businessTime?: string;
   /** Store timezone the `businessTime`/`businessDate` are in, when frozen. */
   timeZone?: string;
+  /** v2 optional snapshot additions (undefined on legacy receipts). */
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
+  taxInclusive?: boolean;
+  customerName?: string | null;
+  note?: string | null;
+  pointsEarned?: number;
+  pointsRedeemed?: number;
+  payments?: ReceiptPaymentDto[];
+  taxNumber?: string | null;
+  receiptFooter?: string | null;
+  cashier?: string | null;
+  /** Effective refund method on refund receipts (absent on sale receipts). */
+  refundMethod?: RefundMethod;
 }
 
 /** Per-currency drawer/ShamCash buckets of a shift (spec §6/§8.2). */
@@ -324,6 +376,11 @@ export interface KpiDto {
   totalUnits: number;
   /** `Σ on_hand × current cost`, USD cents. */
   stockValueUsdCents: number;
+  /** v2 additive KPI fields (optional on legacy responses). */
+  outOfStockCount?: number;
+  activeProducts?: number;
+  /** `Σ on_hand × sale_price_usd_cents`, USD cents (v2). */
+  retailStockValueUsdCents?: number;
 }
 
 /** Immutable refund receipt snapshot stored in `refunds.receipt_snapshot`. */
@@ -351,6 +408,19 @@ export interface RefundReceiptSnapshot {
   changeMinor: null;
   shamcashReceiptNo: string | null;
   externalRef: string | null;
+  /** v2 optional snapshot additions (absent on legacy snapshots). */
+  refundMethod?: RefundMethod;
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
+  taxInclusive?: boolean;
+  customerName?: string | null;
+  note?: string | null;
+  pointsEarned?: number;
+  pointsRedeemed?: number;
+  payments?: ReceiptPaymentDto[];
+  taxNumber?: string | null;
+  receiptFooter?: string | null;
+  cashier?: string | null;
 }
 
 /**
@@ -372,6 +442,9 @@ export interface RefundItemDto {
   costUsdCents: number;
   restock: boolean;
   reason: string | null;
+  /** v2 per-line tax refund amounts (optional on legacy rows). */
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
 }
 
 export interface RefundDto {
@@ -398,6 +471,13 @@ export interface RefundDto {
   clientRequestId: string;
   receiptSnapshot: RefundReceiptSnapshot | null;
   items: RefundItemDto[];
+  /** v2 additions; legacy rows report effective refundMethod = paymentMethod and zeros. */
+  refundMethod?: RefundMethod;
+  reasonText?: string | null;
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
+  pointsReversed?: number;
+  creditUsdCents?: number;
 }
 
 /**
@@ -424,6 +504,337 @@ export interface ExpenseDto {
   voidedBy: string | null;
   voidReason: string | null;
   createdAt: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Barhomnz 2.0 additive DTOs                                          */
+/* ------------------------------------------------------------------ */
+
+/** One tender line of a v2 sale (split payments, credit and points). */
+export interface SalePaymentDto {
+  id: number;
+  saleId: number;
+  method: SalePaymentMethod;
+  /** Applied share in the payment currency. */
+  amountMinor: number;
+  tenderedMinor: number | null;
+  changeMinor: number | null;
+  /** Applied value in USD cents. */
+  usdCents: number;
+  points: number;
+  reference: string | null;
+  shamcashReceiptNo: string | null;
+}
+
+/** Payment row embedded in receipt snapshots (subset of SalePaymentDto). */
+export interface ReceiptPaymentDto {
+  method: SalePaymentMethod;
+  amountMinor: number;
+  tenderedMinor?: number | null;
+  changeMinor?: number | null;
+  usdCents?: number;
+  points?: number;
+  reference?: string | null;
+  shamcashReceiptNo?: string | null;
+}
+
+/** A customer with loyalty and store-credit balances. */
+export interface CustomerDto {
+  id: number;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  notes: string | null;
+  loyaltyPoints: number;
+  creditBalanceUsdCents: number;
+  totalSpentUsdCents: number;
+  visits: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One debt-collection payment against a customer's credit balance. */
+export interface DebtPaymentDto {
+  id: number;
+  customerId: number;
+  amountUsdCents: number;
+  method: DebtPaymentMethod;
+  note: string | null;
+  actor: string | null;
+  clientRequestId: string | null;
+  createdAt: string;
+}
+
+/** A parked POS cart (`GET /api/held-carts`). */
+export interface HeldCartDto {
+  id: number;
+  label: string;
+  customerId: number | null;
+  customerName: string | null;
+  payload: string;
+  totalMinor: number;
+  currency: CurrencyCode;
+  itemCount: number;
+  createdAt: string;
+}
+
+/**
+ * Product DTO additions (v2). The legacy shape lives in `src/lib/api.ts`
+ * (`ProductSummary`) and `server/api/products.ts`; new columns are optional
+ * here so older fixtures keep compiling.
+ */
+export interface ProductDto {
+  id: number;
+  sku: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  categoryId: number | null;
+  costUsdCents: number;
+  onHand: number;
+  binLabel: string | null;
+  reorderPoint: number;
+  unit: ProductUnit;
+  baseUnit: BaseUnit;
+  unitFactors: Partial<Record<SecondaryUnit, number>>;
+  weightGrams: number | null;
+  active: boolean;
+  salePriceUsdCents?: number;
+  barcode?: string | null;
+  description?: string | null;
+  taxRateBp?: number | null;
+  isFavorite?: boolean;
+  lowStockThreshold?: number | null;
+  categoryNameEn?: string | null;
+  categoryNameAr?: string | null;
+  categoryColor?: string | null;
+  categoryIcon?: string | null;
+}
+
+/** Category DTO additions (v2). */
+export interface CategoryDto {
+  id: number;
+  nameEn: string | null;
+  nameAr: string | null;
+  active: boolean;
+  color?: string;
+  icon?: string;
+  sortOrder?: number;
+}
+
+/** Supplier DTO additions (v2). */
+export interface SupplierDto {
+  id: number;
+  name: string;
+  phone: string | null;
+  notes: string | null;
+  active: boolean;
+  email?: string | null;
+  address?: string | null;
+}
+
+/** Purchase-order lifecycle. */
+export type PurchaseOrderStatus = 'ordered' | 'partial' | 'received' | 'cancelled';
+
+/** A purchase order header (`GET /api/purchase-orders`). */
+export interface PurchaseOrderDto {
+  id: number;
+  poNo: string;
+  supplierId: number;
+  supplierName: string | null;
+  status: PurchaseOrderStatus;
+  expectedAt: string | null;
+  notes: string | null;
+  subtotalUsdCents: number;
+  totalUsdCents: number;
+  itemCount: number;
+  createdAt: string;
+  receivedAt: string | null;
+}
+
+/** One purchase-order line. */
+export interface PurchaseOrderItemDto {
+  id: number;
+  purchaseOrderId: number;
+  productId: number;
+  sku: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  unit: ProductUnit;
+  unitFactor: number;
+  qty: number;
+  qtyReceived: number;
+  unitCostUsdCents: number;
+  totalUsdCents: number;
+}
+
+/** Purchase-order detail with received purchase invoices. */
+export interface PurchaseOrderDetailDto {
+  purchaseOrder: PurchaseOrderDto;
+  items: PurchaseOrderItemDto[];
+  purchases: Array<{
+    id: number;
+    invoiceRef: string | null;
+    totalCostUsdCents: number;
+    receivedAt: string;
+  }>;
+}
+
+/** Aggregated stats for a report period (all USD cents except counts). */
+export interface PeriodStatsDto {
+  revenue: number;
+  grossSales: number;
+  refunds: number;
+  orders: number;
+  avgOrder: number;
+  profit: number;
+  cogs: number;
+  tax: number;
+  expenses: number;
+  discounts: number;
+  itemsSold: number;
+  marginBp: number;
+  subtotal: number;
+}
+
+/** One calendar-day point of the sales series. */
+export interface DayPointDto {
+  date: string;
+  revenue: number;
+  profit: number;
+  orders: number;
+}
+
+/** Top-selling product row. */
+export interface TopProductDto {
+  productId: number | null;
+  nameEn: string | null;
+  nameAr: string | null;
+  sku: string;
+  qty: number;
+  revenue: number;
+}
+
+/** Category revenue slice of the report overview. */
+export interface CategorySliceDto {
+  categoryId: number | null;
+  nameEn: string;
+  nameAr: string;
+  color: string;
+  revenue: number;
+  share: number;
+}
+
+/** Payment-method breakdown slice. */
+export interface PaymentSliceDto {
+  method: string;
+  amount: number;
+  count: number;
+}
+
+/** One local-hour bucket of the report overview. */
+export interface HourPointDto {
+  hour: number;
+  orders: number;
+  revenue: number;
+}
+
+/** `GET /api/reports/overview` response. */
+export interface ReportOverviewDto {
+  rangeDays: number;
+  from: string;
+  to: string;
+  summary: PeriodStatsDto;
+  salesSeries: DayPointDto[];
+  topProducts: TopProductDto[];
+  categoryBreakdown: CategorySliceDto[];
+  paymentBreakdown: PaymentSliceDto[];
+  hourly: HourPointDto[];
+  expenses: ExpenseDto[];
+}
+
+/** `GET /api/reports/dashboard` response. */
+export interface DashboardDto {
+  today: PeriodStatsDto;
+  month: PeriodStatsDto;
+  salesSeries: DayPointDto[];
+  lowStock: ProductDto[];
+  topProducts: TopProductDto[];
+  recentSales: SaleDto[];
+  paymentBreakdown: PaymentSliceDto[];
+  inventoryCostValueUsdCents: number;
+  inventoryRetailValueUsdCents: number;
+  totalProducts: number;
+  totalCustomers: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+}
+
+/** Stock-movement kinds exposed by `GET /api/inventory/movements`. */
+export type StockMovementKind =
+  | 'sale'
+  | 'return'
+  | 'purchase'
+  | 'adjustment'
+  | 'damage'
+  | 'opening'
+  | 'other';
+
+/** One stock movement row with running before/after quantities. */
+export interface StockMovementDto {
+  id: number;
+  productId: number;
+  productNameEn: string | null;
+  productNameAr: string | null;
+  sku: string;
+  categoryColor: string | null;
+  categoryIcon: string | null;
+  kind: StockMovementKind;
+  rawType: string;
+  qtyChange: number;
+  qtyBefore: number;
+  qtyAfter: number;
+  unitCostUsdCents: number;
+  referenceType: string | null;
+  referenceId: number | null;
+  note: string | null;
+  reason: string | null;
+  actor: string | null;
+  createdAt: string;
+}
+
+/** `GET /api/system/db-info` response. */
+export interface DbInfoDto {
+  path: string;
+  sizeBytes: number;
+  productCount: number;
+  salesCount: number;
+  customerCount: number;
+}
+
+/** Expected drawer buckets for one currency. */
+export interface ShiftExpectedBucketDto {
+  cash: number;
+  shamcash: number;
+}
+
+/** Expected drawer buckets per currency (live for open shifts, stored for closed). */
+export interface ShiftLiveExpected {
+  USD: ShiftExpectedBucketDto;
+  TL: ShiftExpectedBucketDto;
+  SYP: ShiftExpectedBucketDto;
+}
+
+/** One shift-history summary row (`GET /api/shifts/history`). */
+export interface ShiftSummaryDto {
+  shift: ShiftDto;
+  salesCount: number;
+  salesTotalUsdCents: number;
+  refundsCount: number;
+  refundsTotalUsdCents: number;
+  expensesTotalUsdCents: number;
+  expectedByCurrency: ShiftLiveExpected;
+  countedByCurrency?: ShiftLiveExpected;
 }
 
 /** Error envelope returned by every API failure (Task 3 helpers). */

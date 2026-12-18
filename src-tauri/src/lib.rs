@@ -193,6 +193,49 @@ fn save_window_state(window: &tauri::Window) {
     }
 }
 
+/// Reveal a file or folder in the OS file manager.
+///
+/// On Windows this spawns `explorer.exe /select,<path>` so the target is
+/// highlighted; macOS uses Finder's `open -R`; elsewhere `xdg-open` opens
+/// the parent folder. Returns `true` when the file manager process spawned
+/// and `false` for a missing path or a spawn failure.
+#[tauri::command]
+fn reveal_path(path: String) -> bool {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || !std::path::Path::new(trimmed).exists() {
+        return false;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = Command::new("explorer.exe");
+        cmd.raw_arg(format!("/select,\"{trimmed}\""));
+        return cmd.spawn().is_ok();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return Command::new("open")
+            .arg("-R")
+            .arg(trimmed)
+            .spawn()
+            .is_ok();
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let target = std::path::Path::new(trimmed);
+        let dir = if target.is_dir() {
+            target.to_path_buf()
+        } else {
+            target
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| PathBuf::from("."))
+        };
+        return Command::new("xdg-open").arg(dir).spawn().is_ok();
+    }
+}
+
 /// Save bytes to a path chosen by the user in a native dialog.
 ///
 /// The webview cannot perform `anchor.download` blob downloads, so the UI
@@ -212,7 +255,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![save_file, app_ping, quit_app])
+        .invoke_handler(tauri::generate_handler![save_file, app_ping, quit_app, reveal_path])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 save_window_state(window);

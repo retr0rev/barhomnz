@@ -79,10 +79,12 @@ import type {
   CurrencyCode,
   PaymentMethod,
   ReceiptItemDto,
+  RefundMethod,
   ReturnReason,
   SaleStatus,
 } from '../../shared/types';
-import { parseBody, refundCreate } from '../../shared/validation';
+import { refundCreateV2 } from '../../shared/v2-sales';
+import { parseBody } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
@@ -125,6 +127,8 @@ interface SaleRow {
   discount_payment_minor: number;
   total_due_minor: number;
   shamcash_receipt_no: string | null;
+  customer_id: number | null;
+  points_earned: number;
 }
 
 interface SaleItemRow {
@@ -144,6 +148,9 @@ interface SaleItemRow {
   gross_line_total_usd_cents: number;
   allocated_discount_usd_cents: number;
   net_line_total_usd_cents: number;
+  net_ex_tax_usd_cents: number | null;
+  tax_usd_cents: number;
+  tax_payment_minor: number;
 }
 
 interface RefundRow {
@@ -169,6 +176,12 @@ interface RefundRow {
   client_request_id: string;
   actor: string | null;
   created_at: string;
+  refund_method: RefundMethod | null;
+  reason_text: string | null;
+  tax_usd_cents: number;
+  tax_payment_minor: number;
+  points_reversed: number;
+  credit_usd_cents: number;
 }
 
 interface RefundItemRow {
@@ -186,6 +199,8 @@ interface RefundItemRow {
   cost_usd_cents: number;
   restock: number;
   reason: string | null;
+  tax_usd_cents: number;
+  tax_payment_minor: number;
 }
 
 /** One returned line as exposed to the client. */
@@ -203,6 +218,8 @@ export interface RefundItemDto {
   costUsdCents: number;
   restock: boolean;
   reason: string | null;
+  taxUsdCents: number;
+  taxPaymentMinor: number;
 }
 
 /** Shop header frozen into the refund receipt snapshot (settings keys). */
@@ -251,6 +268,11 @@ export interface RefundReceiptSnapshot {
   changeMinor: null;
   shamcashReceiptNo: string | null;
   externalRef: string | null;
+  /** v2 additions (absent on legacy snapshots). */
+  refundMethod?: RefundMethod;
+  taxUsdCents?: number;
+  taxPaymentMinor?: number;
+  cashier?: string | null;
 }
 
 /**
@@ -286,6 +308,13 @@ export interface RefundDto {
   clientRequestId: string;
   receiptSnapshot: RefundReceiptSnapshot | null;
   items: RefundItemDto[];
+  /** v2 additions (legacy rows report effective refundMethod + zeros). */
+  refundMethod: RefundMethod;
+  reasonText: string | null;
+  taxUsdCents: number;
+  taxPaymentMinor: number;
+  pointsReversed: number;
+  creditUsdCents: number;
 }
 
 const SALE_SELECT = `
@@ -293,14 +322,15 @@ const SALE_SELECT = `
          subtotal_usd_cents, discount_usd_cents, net_usd_cents,
          payment_method, payment_currency, rate_id, rate_units_per_usd,
          converted_subtotal_minor, discount_payment_minor, total_due_minor,
-         shamcash_receipt_no
+         shamcash_receipt_no, customer_id, points_earned
     FROM sales`;
 
 const SALE_ITEM_SELECT = `
   SELECT id, product_id, sku, name_en, name_ar, unit, qty, base_qty,
          unit_price_usd_cents, unit_price_minor, line_total_minor,
          net_line_total_minor, unit_cost_usd_cents, gross_line_total_usd_cents,
-         allocated_discount_usd_cents, net_line_total_usd_cents
+         allocated_discount_usd_cents, net_line_total_usd_cents,
+         net_ex_tax_usd_cents, tax_usd_cents, tax_payment_minor
     FROM sale_items`;
 
 const REFUND_SELECT = `
@@ -309,13 +339,16 @@ const REFUND_SELECT = `
          rate_id, rate_units_per_usd, converted_subtotal_minor,
          discount_payment_minor, total_due_minor, external_ref,
          shamcash_sent_confirmed, reason, note, receipt_snapshot,
-         client_request_id, actor, created_at
+         client_request_id, actor, created_at,
+         refund_method, reason_text, tax_usd_cents, tax_payment_minor,
+         points_reversed, credit_usd_cents
     FROM refunds`;
 
 const REFUND_ITEM_SELECT = `
   SELECT refund_id, sale_item_id, product_id, sku, name_en, name_ar, qty,
          unit_price_usd_cents, unit_cost_usd_cents, refund_usd_cents,
-         refund_payment_minor, cost_usd_cents, restock, reason
+         refund_payment_minor, cost_usd_cents, restock, reason,
+         tax_usd_cents, tax_payment_minor
     FROM refund_items`;
 
 /** UTC ISO timestamp with second precision (`YYYY-MM-DDTHH:MM:SSZ`). */
@@ -332,6 +365,12 @@ function normalizeText(value: string | null | undefined): string | null {
 function isUniqueConstraintError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /UNIQUE constraint failed/i.test(message);
+}
+
+/** Half-up `round(numerator / denominator)` for non-negative BigInts. */
+function roundDivHalfUp(numerator: bigint, denominator: bigint): number {
+  if (denominator <= 0n) return 0;
+  return Number((numerator * 2n + denominator) / (2n * denominator));
 }
 
 /**
@@ -372,21 +411,6 @@ function paymentAllocations(
   }));
 }
 
-function refundReceiptItems(items: SaleItemRow[], sale: SaleRow): ReceiptItemDto[] {
-  const allocations = paymentAllocations(
-    items.map((item) => item.gross_line_total_usd_cents),
-    sale.converted_subtotal_minor,
-    sale.discount_payment_minor,
-  );
-  return items.map((item, index) => ({
-    nameEn: normalizeText(item.name_en),
-    nameAr: normalizeText(item.name_ar),
-    sku: item.sku,
-    qty: item.qty,
-    lineTotalMinor: allocations[index].netLineTotalMinor,
-  }));
-}
-
 /**
  * Shop header lines for the receipt snapshot, read directly from the
  * `settings` table. Mirrors the sales route resolution: dedicated
@@ -416,49 +440,6 @@ async function loadShopSettings(db: DatabaseHandle): Promise<ShopSettings> {
   };
 }
 
-function buildReceiptSnapshot(input: {
-  sale: SaleRow;
-  shop: ShopSettings;
-  items: ReceiptItemDto[];
-  businessDate: string;
-  createdAt: string;
-  externalRef: string | null;
-}): RefundReceiptSnapshot {
-  const { sale, shop, items, businessDate, createdAt, externalRef } = input;
-  return {
-    kind: 'refund',
-    isRefund: true,
-    originalReceiptNo: sale.receipt_no,
-    receiptNo: sale.receipt_no,
-    businessDate,
-    createdAt,
-    currency: sale.payment_currency,
-    paymentMethod: sale.payment_method,
-    shopNameEn: shop.shopNameEn,
-    shopNameAr: shop.shopNameAr,
-    shopPhone: shop.shopPhone,
-    shopAddress: shop.shopAddress,
-    shop: {
-      shop_name_en: shop.shopNameEn,
-      shop_name_ar: shop.shopNameAr,
-      shop_phone: shop.shopPhone,
-      shop_address_en: shop.shopAddressEn,
-      shop_address_ar: shop.shopAddressAr,
-    },
-    items,
-    subtotalUsdCents: sale.subtotal_usd_cents,
-    convertedSubtotalMinor: sale.converted_subtotal_minor,
-    discountPaymentMinor: sale.discount_payment_minor,
-    totalDueMinor: sale.total_due_minor,
-    rateUnitsPerUsd: sale.rate_units_per_usd,
-    tenderedMinor: null,
-    changeMinor: null,
-    shamcashReceiptNo:
-      sale.payment_method === 'shamcash' ? sale.shamcash_receipt_no : null,
-    externalRef,
-  };
-}
-
 function parseRefundSnapshot(raw: string): RefundReceiptSnapshot | null {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -477,13 +458,6 @@ async function fetchRefundRowByKey(
     .prepare(`${REFUND_SELECT} WHERE client_request_id = ?`)
     .bind(clientRequestId)
     .first<RefundRow>();
-}
-
-async function fetchRefundRowBySaleId(
-  db: DatabaseHandle,
-  saleId: number,
-): Promise<RefundRow | null> {
-  return db.prepare(`${REFUND_SELECT} WHERE sale_id = ?`).bind(saleId).first<RefundRow>();
 }
 
 async function loadRefundItems(
@@ -522,6 +496,8 @@ function toRefundItemDto(row: RefundItemRow): RefundItemDto {
     costUsdCents: row.cost_usd_cents,
     restock: row.restock === 1,
     reason: normalizeText(row.reason),
+    taxUsdCents: row.tax_usd_cents ?? 0,
+    taxPaymentMinor: row.tax_payment_minor ?? 0,
   };
 }
 
@@ -559,6 +535,12 @@ function refundDtoFrom(
     clientRequestId: row.client_request_id,
     receiptSnapshot: snapshot,
     items: items.map(toRefundItemDto),
+    refundMethod: (row.refund_method ?? row.payment_method) as RefundMethod,
+    reasonText: normalizeText(row.reason_text),
+    taxUsdCents: row.tax_usd_cents ?? 0,
+    taxPaymentMinor: row.tax_payment_minor ?? 0,
+    pointsReversed: row.points_reversed ?? 0,
+    creditUsdCents: row.credit_usd_cents ?? 0,
   };
 }
 
@@ -589,7 +571,9 @@ async function loadPriorReturns(
         `SELECT sale_item_id,
                 COALESCE(SUM(qty), 0) AS qty,
                 COALESCE(SUM(refund_usd_cents), 0) AS refund_usd_cents,
-                COALESCE(SUM(refund_payment_minor), 0) AS refund_payment_minor
+                COALESCE(SUM(refund_payment_minor), 0) AS refund_payment_minor,
+                COALESCE(SUM(tax_usd_cents), 0) AS tax_usd_cents,
+                COALESCE(SUM(tax_payment_minor), 0) AS tax_payment_minor
            FROM refund_items
           WHERE sale_item_id IN (${placeholders})
           GROUP BY sale_item_id`,
@@ -600,6 +584,8 @@ async function loadPriorReturns(
         qty: number;
         refund_usd_cents: number;
         refund_payment_minor: number;
+        tax_usd_cents: number;
+        tax_payment_minor: number;
       }>();
     for (const row of results) {
       result.push({
@@ -607,6 +593,8 @@ async function loadPriorReturns(
         qty: row.qty,
         refundUsdCents: row.refund_usd_cents,
         refundPaymentMinor: row.refund_payment_minor,
+        taxUsdCents: row.tax_usd_cents,
+        taxPaymentMinor: row.tax_payment_minor,
       });
     }
   }
@@ -618,7 +606,7 @@ async function loadPriorReturns(
  * Lines default to every remaining returnable unit for legacy callers.
  */
 export async function onRequestPost(context: RefundsContext): Promise<Response> {
-  const parsed = await parseBody(refundCreate, context.request);
+  const parsed = await parseBody(refundCreateV2, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -681,8 +669,29 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     return fail('NO_OPEN_SHIFT', 422, 'No shift is open');
   }
 
-  // 5. ShamCash refunds need the owner's transfer confirmation.
-  if (sale.payment_method === 'shamcash' && data.shamcashSentConfirmed !== true) {
+  // 5. Effective refund method: explicit refundMethod ?? legacy sale
+  //    method. Store credit needs a customer; ShamCash needs the owner's
+  //    transfer confirmation.
+  const effectiveMethod: RefundMethod = data.refundMethod ?? sale.payment_method;
+  const storedPaymentMethod: PaymentMethod =
+    effectiveMethod === 'cash' || effectiveMethod === 'shamcash'
+      ? effectiveMethod
+      : sale.payment_method;
+
+  let customerId: number | null = sale.customer_id;
+  if (customerId !== null) {
+    const customerRow = await db
+      .prepare('SELECT id FROM customers WHERE id = ?')
+      .bind(customerId)
+      .first<{ id: number }>();
+    if (!customerRow) customerId = null;
+  }
+  if (effectiveMethod === 'credit' && customerId === null) {
+    return fail('CUSTOMER_REQUIRED', 422, 'A customer is required for a store credit refund', {
+      saleId,
+    });
+  }
+  if (effectiveMethod === 'shamcash' && data.shamcashSentConfirmed !== true) {
     return fail(
       'SHAMCASH_REFUND_NOT_CONFIRMED',
       422,
@@ -709,14 +718,21 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     qty: item.base_qty,
     unitPriceUsdCents: item.unit_price_usd_cents,
     unitCostUsdCents: item.unit_cost_usd_cents,
-    netLineTotalUsdCents: item.net_line_total_usd_cents,
+    // Refund USD amounts are tax-inclusive (reports subtract the tax share):
+    // ex-tax net + tax, which equals the legacy net when tax is zero.
+    netLineTotalUsdCents:
+      (item.net_ex_tax_usd_cents ?? item.net_line_total_usd_cents) +
+      (item.tax_usd_cents ?? 0),
     netLineTotalMinor:
       item.net_line_total_minor ?? itemAllocations[index]?.netLineTotalMinor ?? 0,
+    taxUsdCents: item.tax_usd_cents ?? 0,
+    taxPaymentMinor: item.tax_payment_minor ?? 0,
   }));
   const prior = await loadPriorReturns(
     db,
     returnSaleItems.map((item) => item.id),
   );
+  const defaultRestock = data.restock ?? true;
   let requestedLines: Array<{ saleItemId: number; qty: number; restock: boolean }> | undefined;
   if (data.lines) {
     requestedLines = [];
@@ -740,14 +756,14 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
       requestedLines.push({
         saleItemId,
         qty: line.qty,
-        restock: line.restock ?? true,
+        restock: line.restock ?? defaultRestock,
       });
     }
   }
 
   let computed: ReturnType<typeof computeReturnLines>;
   try {
-    computed = computeReturnLines(returnSaleItems, prior, requestedLines);
+    computed = computeReturnLines(returnSaleItems, prior, requestedLines, defaultRestock);
   } catch (error) {
     if (error instanceof ReturnError) {
       const status = error.code === 'ALREADY_REFUNDED' ? 409 : 422;
@@ -759,14 +775,41 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     return fail('ALREADY_REFUNDED', 409, 'There is nothing left to return', { saleId });
   }
 
+  // 7. Points reversal and store-credit refund bookkeeping.
+  let pointsReversed = 0;
+  if (sale.points_earned > 0 && customerId !== null && sale.net_usd_cents > 0) {
+    const priorTotals = await db
+      .prepare(
+        `SELECT COALESCE(SUM(net_usd_cents), 0) AS net_usd_cents,
+                COALESCE(SUM(points_reversed), 0) AS points_reversed
+           FROM refunds WHERE sale_id = ?`,
+      )
+      .bind(sale.id)
+      .first<{ net_usd_cents: number; points_reversed: number }>();
+    const cumRefundUsd =
+      Number(priorTotals?.net_usd_cents ?? 0) + computed.refundUsdCents;
+    const priorPointsReversed = Number(priorTotals?.points_reversed ?? 0);
+    const targetCum = roundDivHalfUp(
+      BigInt(sale.points_earned) * BigInt(cumRefundUsd),
+      BigInt(sale.net_usd_cents),
+    );
+    pointsReversed = Math.max(0, targetCum - priorPointsReversed);
+    if (!Number.isSafeInteger(pointsReversed)) {
+      return fail('INTERNAL_ERROR', 500, 'Failed to compute points reversal');
+    }
+  }
+  const creditUsdCents = effectiveMethod === 'credit' ? computed.refundUsdCents : 0;
+
   const createdAt = utcTimestamp(now);
   const shop = await loadShopSettings(db);
   const externalRef = normalizeText(data.externalRef);
   const reason = data.reason ?? null;
+  const reasonText = normalizeText(data.reasonText);
   const note = normalizeText(data.note);
   const shamcashSentConfirmed =
-    sale.payment_method === 'shamcash' && data.shamcashSentConfirmed === true;
+    effectiveMethod === 'shamcash' && data.shamcashSentConfirmed === true;
   const actorEmail = context.data?.actor?.email ?? null;
+  const cashier = normalizeText(data.cashier) ?? actorEmail;
   const requestId = data.clientRequestId;
 
   const receiptSnapshot: RefundReceiptSnapshot = {
@@ -777,7 +820,7 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     businessDate,
     createdAt,
     currency: sale.payment_currency,
-    paymentMethod: sale.payment_method,
+    paymentMethod: storedPaymentMethod,
     shopNameEn: shop.shopNameEn,
     shopNameAr: shop.shopNameAr,
     shopPhone: shop.shopPhone,
@@ -799,6 +842,8 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
           ? ('kg' as const)
           : ('piece' as const),
       lineTotalMinor: line.refundPaymentMinor,
+      taxUsdCents: line.taxUsdCents,
+      taxPaymentMinor: line.taxPaymentMinor,
     })),
     subtotalUsdCents: computed.refundUsdCents,
     convertedSubtotalMinor: computed.refundPaymentMinor,
@@ -808,12 +853,17 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     tenderedMinor: null,
     changeMinor: null,
     shamcashReceiptNo:
-      sale.payment_method === 'shamcash' ? sale.shamcash_receipt_no : null,
+      storedPaymentMethod === 'shamcash' ? sale.shamcash_receipt_no : null,
     externalRef,
+    refundMethod: effectiveMethod,
+    taxUsdCents: computed.taxUsdCents,
+    taxPaymentMinor: computed.taxPaymentMinor,
+    cashier,
   };
 
-  // 7. One transaction: refund header + line details + optional restock
-  //    ledger + sale status (only when every unit has been returned).
+  // 8. One transaction: refund header + line details + optional restock
+  //    ledger + customer points/credit + sale status (only when every
+  //    unit has been returned).
   const statements: PreparedStatement[] = [
     db
       .prepare(
@@ -823,8 +873,11 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
             rate_id, rate_units_per_usd, converted_subtotal_minor,
             discount_payment_minor, total_due_minor, external_ref,
             shamcash_sent_confirmed, reason, note, receipt_snapshot,
-            client_request_id, actor, created_at)
-         VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            client_request_id, actor, created_at,
+            refund_method, reason_text, tax_usd_cents, tax_payment_minor,
+            points_reversed, credit_usd_cents)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         sale.id,
@@ -832,7 +885,7 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
         businessDate,
         computed.refundUsdCents,
         computed.refundUsdCents,
-        sale.payment_method,
+        storedPaymentMethod,
         sale.payment_currency,
         sale.rate_id,
         sale.rate_units_per_usd,
@@ -846,6 +899,12 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
         requestId,
         actorEmail,
         createdAt,
+        effectiveMethod,
+        reasonText,
+        computed.taxUsdCents,
+        computed.taxPaymentMinor,
+        pointsReversed,
+        creditUsdCents,
       ),
   ];
 
@@ -856,9 +915,10 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
           `INSERT INTO refund_items
              (refund_id, sale_item_id, product_id, sku, name_en, name_ar, qty,
               unit_price_usd_cents, unit_cost_usd_cents, refund_usd_cents,
-              refund_payment_minor, cost_usd_cents, restock, reason)
+              refund_payment_minor, cost_usd_cents, restock, reason,
+              tax_usd_cents, tax_payment_minor)
            VALUES ((SELECT id FROM refunds WHERE client_request_id = ?),
-                   ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                   ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           requestId,
@@ -875,7 +935,34 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
           line.costUsdCents,
           line.restock ? 1 : 0,
           reason,
+          line.taxUsdCents,
+          line.taxPaymentMinor,
         ),
+    );
+  }
+
+  if (customerId !== null && pointsReversed > 0) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE customers
+              SET loyalty_points = MAX(0, loyalty_points - ?),
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(pointsReversed, customerId),
+    );
+  }
+  if (customerId !== null && creditUsdCents > 0) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE customers
+              SET credit_balance_usd_cents = credit_balance_usd_cents + ?,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(creditUsdCents, customerId),
     );
   }
 

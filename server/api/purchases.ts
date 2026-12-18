@@ -33,6 +33,7 @@
  *    lines: [{ productId, sku, nameEn, nameAr, qty,
  *              unitCostUsdCents, lineTotalUsdCents }] }`
  */
+import type { ProductUnit } from '../../shared/types';
 import { parseBody, purchaseCreate, purchaseDelete, purchaseUpdate } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
@@ -581,11 +582,14 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
     note,
     receivedAt,
     totalCostUsdCents,
-    lines: data.lines.map((line, index) => ({
+    lines: resolvedLines.map((line) => ({
       productId: line.productId,
+      unit: line.unit,
+      unitFactor: line.unitFactor,
       qty: line.qty,
+      baseQty: line.baseQty,
       unitCostUsdCents: line.unitCostUsdCents,
-      lineTotalUsdCents: lineTotals[index],
+      lineTotalUsdCents: line.lineTotalUsdCents,
     })),
   };
   statements.push(

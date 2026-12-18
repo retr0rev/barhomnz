@@ -101,3 +101,62 @@ export async function changePassword(
     throw authErrorFrom(response.status, body);
   }
 }
+
+async function pinRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api/auth/pin${path}`, {
+    ...init,
+    credentials: 'same-origin',
+    headers:
+      init?.body === undefined
+        ? { accept: 'application/json' }
+        : { 'content-type': 'application/json', accept: 'application/json' },
+  });
+  const body = await readJson<T | null>(response).catch(() => null);
+  if (!response.ok) throw authErrorFrom(response.status, body);
+  return body as T;
+}
+
+/** `GET /api/auth/pin` → whether an app-lock PIN is configured. */
+export async function pinStatus(): Promise<boolean> {
+  try {
+    const response = await fetch('/api/auth/pin', {
+      credentials: 'same-origin',
+      headers: { accept: 'application/json' },
+    });
+    if (response.status === 404) return false;
+    const body = await readJson<{ enabled?: boolean } | null>(response).catch(() => null);
+    if (!response.ok) throw authErrorFrom(response.status, body);
+    return body?.enabled === true;
+  } catch (err) {
+    if (err instanceof AuthError) throw err;
+    throw new AuthError('NETWORK_ERROR', 0, 'Network request failed');
+  }
+}
+
+/** `POST /api/auth/pin/verify` → `true`/`false` (wrong PIN is a 200 `{ok:false}`). */
+export async function verifyPin(pin: string): Promise<boolean> {
+  const body = await pinRequest<{ ok?: boolean }>('/verify', {
+    method: 'POST',
+    body: JSON.stringify({ pin }),
+  });
+  return body?.ok === true;
+}
+
+/**
+ * `POST /api/auth/pin/set` — set or change the 4–8 digit PIN.
+ * `currentPin` is required when a PIN already exists (401 `INVALID_CURRENT_PIN`).
+ */
+export async function setPin(newPin: string, currentPin?: string | null): Promise<void> {
+  await pinRequest<{ enabled?: boolean }>('/set', {
+    method: 'POST',
+    body: JSON.stringify({ currentPin: currentPin ?? null, newPin }),
+  });
+}
+
+/** `POST /api/auth/pin/remove` — disable the PIN (needs the current PIN). */
+export async function removePin(currentPin: string): Promise<void> {
+  await pinRequest<{ enabled?: boolean }>('/remove', {
+    method: 'POST',
+    body: JSON.stringify({ currentPin }),
+  });
+}

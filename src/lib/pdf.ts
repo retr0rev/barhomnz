@@ -70,6 +70,17 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
+function finiteNumberOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+interface PdfPaymentRow {
+  method: string
+  amountMinor: number
+  points: number
+  shamcashReceiptNo: string | null
+}
+
 /**
  * Resolve shop-header fields from the typed, snake_case `ReceiptDto.shop`
  * snapshot frozen at sale time (review M5), falling back to the flat
@@ -285,14 +296,26 @@ export async function generateReceiptPdf(
           items: 'الأصناف',
           subtotal: 'المجموع الفرعي',
           discount: 'الخصم',
+          tax: 'الضريبة',
           usdSubtotal: 'المجموع الفرعي بالدولار',
           rate: 'سعر الصرف',
           total: 'الإجمالي',
           cash: 'نقداً',
           shamcash: 'شام كاش',
+          card: 'بطاقة',
+          wallet: 'محفظة',
+          credit: 'آجل',
+          points: 'نقاط',
           shamNo: 'رقم إيصال شام كاش',
           tendered: 'المبلغ المدفوع',
           change: 'الباقي',
+          cashier: 'الكاشير',
+          customer: 'العميل',
+          note: 'ملاحظة',
+          taxNumber: 'الرقم الضريبي',
+          pointsEarned: 'نقاط مكتسبة',
+          pointsRedeemed: 'نقاط مستخدمة',
+          pointsUnit: 'نقطة',
         }
       : {
           receipt: 'Receipt',
@@ -301,14 +324,26 @@ export async function generateReceiptPdf(
           items: 'ITEMS',
           subtotal: 'Subtotal',
           discount: 'Discount',
+          tax: 'Tax',
           usdSubtotal: 'Subtotal (USD)',
           rate: 'Rate',
           total: 'TOTAL',
           cash: 'CASH',
           shamcash: 'ShamCash',
+          card: 'Card',
+          wallet: 'Wallet',
+          credit: 'Credit',
+          points: 'Points',
           shamNo: 'ShamCash receipt no.',
           tendered: 'Tendered',
           change: 'Change',
+          cashier: 'Cashier',
+          customer: 'Customer',
+          note: 'Note',
+          taxNumber: 'Tax no.',
+          pointsEarned: 'Points earned',
+          pointsRedeemed: 'Points redeemed',
+          pointsUnit: 'pts',
         };
   const xFor = (align: TextAlign): number =>
     align === 'left' ? MARGIN_MM : align === 'right' ? PAGE_WIDTH_MM - MARGIN_MM : PAGE_WIDTH_MM / 2;
@@ -440,6 +475,9 @@ export async function generateReceiptPdf(
     if (dto.discountPaymentMinor > 0) {
       lines += 1;
     }
+    if ((finiteNumberOr(raw['taxPaymentMinor'], 0)) > 0) {
+      lines += 1;
+    }
     if (dto.currency !== 'USD' && dto.rateUnitsPerUsd !== null) {
       lines += 1; // rate line
     }
@@ -475,18 +513,19 @@ export async function generateReceiptPdf(
   /* Colour theme                                                        */
   /* ------------------------------------------------------------------ */
   type Rgb = [number, number, number];
+  // Barhomnz 2.0 palette: indigo brand + amber accent (DESIGN.md).
   const C: Record<string, Rgb> = {
-    navy: [30, 41, 59],
-    navySoft: [51, 65, 85],
-    gold: [176, 132, 58],
-    ink: [17, 24, 39],
+    navy: [79, 70, 229],
+    navySoft: [49, 46, 129],
+    gold: [245, 158, 11],
+    ink: [15, 23, 42],
     slate: [71, 85, 105],
     muted: [100, 116, 139],
     line: [226, 232, 240],
     tint: [248, 250, 252],
-    tintNavy: [241, 245, 249],
+    tintNavy: [238, 242, 255],
     white: [255, 255, 255],
-    band1: [226, 232, 240],
+    band1: [224, 231, 255],
   };
 
   /** Run `draw` with a text colour, then restore ink. */
@@ -677,6 +716,24 @@ export async function generateReceiptPdf(
       drawLine(`(${dto.timeZone})`, { size: 6.5, align: 'center', gapAfter: 2 });
     });
   }
+  const taxNumberPdf = nonEmptyString(raw['taxNumber']);
+  if (taxNumberPdf !== null) {
+    withColor(C.muted!, () => {
+      drawLine(`${L.taxNumber}: ${taxNumberPdf}`, { size: 6.8, align: 'center', gapAfter: 0.5 });
+    });
+  }
+  const cashierPdf = nonEmptyString(raw['cashier']);
+  if (cashierPdf !== null) {
+    withColor(C.slate!, () => {
+      drawLine(`${L.cashier}: ${cashierPdf}`, { size: 7.4, align: 'center', gapAfter: 0.5 });
+    });
+  }
+  const customerPdf = nonEmptyString(raw['customerName']);
+  if (customerPdf !== null) {
+    withColor(C.slate!, () => {
+      drawLine(`${L.customer}: ${customerPdf}`, { size: 7.4, align: 'center', gapAfter: 0.5 });
+    });
+  }
 
   if (isRefund) {
     y += 1;
@@ -789,6 +846,13 @@ export async function generateReceiptPdf(
       `-${formatMinorAmount(dto.discountPaymentMinor, dto.currency)} ${dto.currency}`,
     ]);
   }
+  const taxPaymentMinorPdf = finiteNumberOr(raw['taxPaymentMinor'], 0);
+  if (taxPaymentMinorPdf > 0) {
+    summaryRows.push([
+      L.tax,
+      `${formatMinorAmount(taxPaymentMinorPdf, dto.currency)} ${dto.currency}`,
+    ]);
+  }
   if (dto.currency !== 'USD') {
     summaryRows.push([
       L.usdSubtotal,
@@ -851,7 +915,73 @@ export async function generateReceiptPdf(
   /* ------------------------------------------------------------------ */
   /* Payment                                                             */
   /* ------------------------------------------------------------------ */
-  if (dto.paymentMethod === 'shamcash') {
+  const paymentRows: PdfPaymentRow[] = Array.isArray(raw['payments'])
+    ? (raw['payments'] as unknown[])
+        .map((entry) =>
+          entry !== null && typeof entry === 'object'
+            ? (entry as Record<string, unknown>)
+            : null,
+        )
+        .filter((entry): entry is Record<string, unknown> => entry !== null)
+        .map((entry) => ({
+          method: typeof entry['method'] === 'string' ? entry['method'] : 'cash',
+          amountMinor: finiteNumberOr(entry['amountMinor'], 0),
+          points: finiteNumberOr(entry['points'], 0),
+          shamcashReceiptNo: nonEmptyString(entry['shamcashReceiptNo']),
+        }))
+    : [];
+  const paymentLabelPdf = (method: string): string => {
+    switch (method) {
+      case 'shamcash':
+        return L.shamcash;
+      case 'card':
+        return L.card;
+      case 'wallet':
+        return L.wallet;
+      case 'credit':
+        return L.credit;
+      case 'points':
+        return L.points;
+      default:
+        return L.cash;
+    }
+  };
+  if (paymentRows.length > 0) {
+    for (const payment of paymentRows) {
+      ensureSpace(9);
+      const label =
+        payment.method === 'points'
+          ? `${L.points} (${payment.points} ${L.pointsUnit})`
+          : paymentLabelPdf(payment.method);
+      drawRowAt(
+        label,
+        `${formatMinorAmount(payment.amountMinor, dto.currency)} ${dto.currency}`,
+        y,
+        C.slate!,
+        C.ink!,
+        7.8,
+        true,
+      );
+      y += 4.9;
+      if (payment.method === 'shamcash' && payment.shamcashReceiptNo !== null) {
+        withColor(C.muted!, () => {
+          drawLine(`${L.shamNo}: ${payment.shamcashReceiptNo}`, { size: 7, gapAfter: 1.5 });
+        });
+      }
+    }
+    if (dto.changeMinor !== null && dto.changeMinor > 0) {
+      drawRowAt(
+        L.change,
+        `${formatMinorAmount(dto.changeMinor, dto.currency)} ${dto.currency}`,
+        y,
+        C.slate!,
+        C.slate!,
+        8.4,
+        true,
+      );
+      y += 4.9;
+    }
+  } else if (dto.paymentMethod === 'shamcash') {
     drawPill(L.shamcash, y, 7.2, C.navySoft!, C.white!, 8.4);
     y += 9.4;
     if (dto.shamcashReceiptNo) {
@@ -887,6 +1017,27 @@ export async function generateReceiptPdf(
     }
   }
 
+  // v2 loyalty / note rows (only when present).
+  const pointsEarnedPdf = finiteNumberOr(raw['pointsEarned'], 0);
+  const pointsRedeemedPdf = finiteNumberOr(raw['pointsRedeemed'], 0);
+  if (pointsEarnedPdf > 0) {
+    y += 1;
+    withColor(C.navy!, () => {
+      drawLine(`${L.pointsEarned}: +${pointsEarnedPdf}`, { size: 7.4, gapAfter: 0.5 });
+    });
+  }
+  if (pointsRedeemedPdf > 0) {
+    withColor(C.slate!, () => {
+      drawLine(`${L.pointsRedeemed}: ${pointsRedeemedPdf}`, { size: 7.4, gapAfter: 0.5 });
+    });
+  }
+  const notePdf = nonEmptyString(raw['note']);
+  if (notePdf !== null) {
+    withColor(C.slate!, () => {
+      drawLine(`${L.note}: ${notePdf}`, { size: 7.2, gapAfter: 1 });
+    });
+  }
+
   /* ------------------------------------------------------------------ */
   /* Footer                                                              */
   /* ------------------------------------------------------------------ */
@@ -898,7 +1049,8 @@ export async function generateReceiptPdf(
   doc.roundedRect(MARGIN_MM, y, MAX_TEXT_WIDTH_MM, 13.5, 2.2, 2.2, 'F');
   y += 5.6;
 
-  const footerText = nonEmptyString(opts.footerText);
+  const footerText =
+    nonEmptyString(opts.footerText) ?? nonEmptyString(raw['receiptFooter']);
   if (footerText !== null) {
     withColor(C.ink!, () => {
       drawLine(footerText, { size: 8.8, gapAfter: 1 });

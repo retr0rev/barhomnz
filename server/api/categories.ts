@@ -10,11 +10,14 @@
  *   DELETE handler (referenced rows are archived, never deleted).
  *   After merging the patch at least one name must remain, else 422.
  *
- * DTO (camelCase): `{ id, nameEn, nameAr, active }` where names are
- * `null` when unset and `active` is a boolean.
+ * DTO (camelCase): `{ id, nameEn, nameAr, active, color, icon, sortOrder }`
+ * where names are `null` when unset and `active` is a boolean.
+ *
+ * v2 additions: `color` (`#RRGGBB`, default `#4F46E5`), `icon`
+ * (string <= 40, default `package`), `sortOrder` (int, default 0).
  */
-import { z } from 'zod';
-import { categoryCreate, parseBody } from '../../shared/validation';
+import { parseBody } from '../../shared/validation';
+import { categoryCreateV2, categoryPatchV2 } from '../../shared/v2-catalog';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
@@ -35,6 +38,9 @@ interface CategoryRow {
   name_en: string | null;
   name_ar: string | null;
   active: number;
+  color: string | null;
+  icon: string | null;
+  sort_order: number;
 }
 
 interface CategoryDto {
@@ -42,14 +48,20 @@ interface CategoryDto {
   nameEn: string | null;
   nameAr: string | null;
   active: boolean;
+  color: string;
+  icon: string;
+  sortOrder: number;
 }
 
-/** Partial update payload for `PATCH /api/categories/:id`. */
-const categoryPatch = z.object({
-  nameEn: z.string().trim().max(120).nullable().optional(),
-  nameAr: z.string().trim().max(120).nullable().optional(),
-  active: z.boolean().optional(),
-});
+const CATEGORY_SELECT = 'SELECT id, name_en, name_ar, active, color, icon, sort_order FROM categories';
+
+const DEFAULT_CATEGORY_COLOR = '#4F46E5';
+const DEFAULT_CATEGORY_ICON = 'package';
+
+function normalizeIcon(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? '';
+  return trimmed || DEFAULT_CATEGORY_ICON;
+}
 
 function toDto(row: CategoryRow): CategoryDto {
   return {
@@ -57,6 +69,9 @@ function toDto(row: CategoryRow): CategoryDto {
     nameEn: row.name_en?.trim() ? row.name_en : null,
     nameAr: row.name_ar?.trim() ? row.name_ar : null,
     active: row.active === 1,
+    color: row.color?.trim() ? row.color : DEFAULT_CATEGORY_COLOR,
+    icon: row.icon?.trim() ? row.icon : DEFAULT_CATEGORY_ICON,
+    sortOrder: row.sort_order ?? 0,
   };
 }
 
@@ -83,7 +98,7 @@ function resourceId(context: CategoriesContext): number | null {
 
 async function fetchCategory(db: DatabaseHandle, id: number): Promise<CategoryRow | null> {
   return db
-    .prepare('SELECT id, name_en, name_ar, active FROM categories WHERE id = ?')
+    .prepare(`${CATEGORY_SELECT} WHERE id = ?`)
     .bind(id)
     .first<CategoryRow>();
 }
@@ -139,20 +154,16 @@ export async function onRequestGet(context: CategoriesContext): Promise<Response
   const includeInactive = url.searchParams.get('includeInactive') === '1';
 
   const { results } = includeInactive
-    ? await db
-        .prepare('SELECT id, name_en, name_ar, active FROM categories ORDER BY id ASC')
-        .all<CategoryRow>()
+    ? await db.prepare(`${CATEGORY_SELECT} ORDER BY id ASC`).all<CategoryRow>()
     : await db
-        .prepare(
-          'SELECT id, name_en, name_ar, active FROM categories WHERE active = 1 ORDER BY id ASC',
-        )
+        .prepare(`${CATEGORY_SELECT} WHERE active = 1 ORDER BY id ASC`)
         .all<CategoryRow>();
 
   return json(results.map(toDto));
 }
 
 export async function onRequestPost(context: CategoriesContext): Promise<Response> {
-  const parsed = await parseBody(categoryCreate, context.request);
+  const parsed = await parseBody(categoryCreateV2, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -168,8 +179,18 @@ export async function onRequestPost(context: CategoriesContext): Promise<Respons
   let id: number;
   try {
     const result = await db
-      .prepare('INSERT INTO categories (name_en, name_ar, active) VALUES (?, ?, ?)')
-      .bind(nameEn, nameAr, data.active === false ? 0 : 1)
+      .prepare(
+        `INSERT INTO categories (name_en, name_ar, active, color, icon, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        nameEn,
+        nameAr,
+        data.active === false ? 0 : 1,
+        data.color ?? DEFAULT_CATEGORY_COLOR,
+        normalizeIcon(data.icon),
+        data.sortOrder ?? 0,
+      )
       .run();
     id = Number(result.meta.last_row_id);
   } catch (err) {
@@ -200,7 +221,7 @@ export async function onRequestPatch(context: CategoriesContext): Promise<Respon
     return fail('NOT_FOUND', 404, 'Category not found');
   }
 
-  const parsed = await parseBody(categoryPatch, context.request);
+  const parsed = await parseBody(categoryPatchV2, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -211,17 +232,23 @@ export async function onRequestPatch(context: CategoriesContext): Promise<Respon
   }
 
   const active = data.active === undefined ? existing.active : data.active ? 1 : 0;
+  const color =
+    data.color === undefined ? existing.color ?? DEFAULT_CATEGORY_COLOR : data.color;
+  const icon =
+    data.icon === undefined ? normalizeIcon(existing.icon) : normalizeIcon(data.icon);
+  const sortOrder =
+    data.sortOrder === undefined ? existing.sort_order ?? 0 : data.sortOrder;
 
   let row: CategoryRow | null;
   try {
     await db
       .prepare(
         `UPDATE categories
-            SET name_en = ?, name_ar = ?, active = ?,
-                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            SET name_en = ?, name_ar = ?, active = ?, color = ?, icon = ?,
+                sort_order = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
           WHERE id = ?`,
       )
-      .bind(nameEn, nameAr, active, id)
+      .bind(nameEn, nameAr, active, color, icon, sortOrder, id)
       .run();
     row = await fetchCategory(db, id);
   } catch (err) {

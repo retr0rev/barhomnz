@@ -217,3 +217,72 @@ export function allocateByLargestRemainder(lineTotals: number[], total: number):
   }
   return result;
 }
+
+/**
+ * Allocate an invoice-level discount across sale lines (Raseed rule).
+ *
+ * - The discount is clamped to `[0, sum(lineGrossTotals)]`, so a line never
+ *   receives more discount than its own gross.
+ * - Every line except the last gets `roundHalfUp(d × gross_i / sumGross)`
+ *   (BigInt half-up, capped at its own gross and at what is left to assign).
+ * - The last line absorbs the remainder; if capping the last line at its own
+ *   gross still leaves a remainder, it is passed back to earlier lines with
+ *   headroom.
+ *
+ * The returned shares are exact non-negative integers that sum to the clamped
+ * discount. Throws on non-integers or negative inputs (and on a nonzero
+ * discount with no lines).
+ */
+export function allocateDiscountByLine(
+  lineGrossTotals: number[],
+  discountTotal: number,
+): number[] {
+  assertSafeInteger(discountTotal, 'discountTotal');
+  if (discountTotal < 0) {
+    throw new RangeError(`discountTotal must be non-negative, got ${discountTotal}`);
+  }
+  lineGrossTotals.forEach((lineTotal, index) => {
+    assertSafeInteger(lineTotal, `lineGrossTotals[${index}]`);
+    if (lineTotal < 0) {
+      throw new RangeError(`lineGrossTotals[${index}] must be non-negative, got ${lineTotal}`);
+    }
+  });
+
+  const lineCount = lineGrossTotals.length;
+  if (lineCount === 0) {
+    if (discountTotal !== 0) {
+      throw new RangeError('cannot allocate a nonzero discount over zero lines');
+    }
+    return [];
+  }
+
+  const grossBig = lineGrossTotals.map((lineTotal) => BigInt(lineTotal));
+  const sumGross = grossBig.reduce((sum, lineTotal) => sum + lineTotal, 0n);
+  if (sumGross === 0n) {
+    return lineGrossTotals.map(() => 0);
+  }
+
+  const requested = BigInt(discountTotal);
+  const discount = requested > sumGross ? sumGross : requested;
+  const result = lineGrossTotals.map(() => 0);
+  let remaining = discount;
+
+  for (let index = 0; index < lineCount - 1; index += 1) {
+    let share = roundHalfUpDiv(discount * grossBig[index], sumGross);
+    if (share > grossBig[index]) share = grossBig[index];
+    if (share > remaining) share = remaining;
+    result[index] = Number(share);
+    remaining -= share;
+  }
+
+  const last = remaining > grossBig[lineCount - 1] ? grossBig[lineCount - 1] : remaining;
+  remaining -= last;
+  for (let index = lineCount - 2; index >= 0 && remaining > 0n; index -= 1) {
+    const headroom = grossBig[index] - BigInt(result[index]);
+    const add = remaining < headroom ? remaining : headroom;
+    result[index] += Number(add);
+    remaining -= add;
+  }
+  result[lineCount - 1] = Number(last);
+  return result;
+}

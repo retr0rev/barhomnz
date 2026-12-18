@@ -1,5 +1,7 @@
 /**
- * Server-authoritative sale pricing core (Task 11, 1.5 dual currency + units).
+ * Server-authoritative sale pricing core (Task 11, 1.5 dual currency +
+ * units; 2.0 discount allocation + tax inclusive/exclusive + USD
+ * accounting per docs/v2/API.md).
  *
  * The client sends product ids, quantities, selected units and a manually
  * entered unit price in the chosen payment currency. The server reloads
@@ -10,12 +12,27 @@
  *   the converted cost of one full selected unit (base cost × factor).
  * - Payment-currency line total = qty × unitPriceMinor (no conversion of the
  *   entered price; the invoice is issued in the selected currency).
- * - USD accounting amounts: each line total is converted back to USD cents
- *   at the pinned rate for profit/reporting/reconciliation in USD.
+ * - Invoice-level discount `d = clamp(discountTotalMinor, 0, Σ gross)` is
+ *   allocated across lines with `allocateDiscountByLine` (half-up BigInt,
+ *   last line absorbs the remainder, leftovers pass back on clamp).
+ * - Tax per line: rate = product override ?? ticket default (basis points);
+ *   inclusive → `tax = roundDiv(net × bp, 10000 + bp)`, charged = net;
+ *   exclusive → `tax = roundDiv(net × bp, 10000)`, charged = net + tax.
+ *   `convertedSubtotalMinor = Σ gross + (inclusive ? 0 : Σ tax)` and
+ *   `totalDueMinor = Σ charged` so `total_due = converted_subtotal - discount`
+ *   (DB CHECK).
+ * - USD accounting amounts: `unitPriceUsdCents = netUsd(unitPriceMinor)`,
+ *   `grossUsd = qty × unitPriceUsdCents`, the USD discount allocated by
+ *   largest remainder, `net_ex_tax_usd_cents` and legacy profit CHECK
+ *   (`profit = net − baseQty × cost`).
  *
  * Money math lives in `shared/money.ts`: exact BigInt/rational arithmetic.
+ * With `discountTotalMinor = 0`, `taxRateBp = 0` and `taxInclusive = false`
+ * every legacy vector produces the exact pre-2.0 values.
  */
 import {
+  allocateByLargestRemainder,
+  allocateDiscountByLine,
   convertUsdCentsToPaymentMinor,
   netUsdCentsFromPaymentMinor,
 } from '../../../shared/money';
@@ -36,6 +53,8 @@ export interface PriceLineInput {
   /** Product cost per base unit in USD cents. */
   unitCostUsdCents: number;
   onHand: number;
+  /** Per-product tax override in basis points; null/undefined → ticket default. */
+  taxRateBp?: number | null;
 }
 
 /** One priced line in both payment-currency minor and USD cents. */
@@ -49,26 +68,49 @@ export interface PricedLine {
   qty: number;
   baseQty: number;
   unitPriceMinor: number;
+  /** `qty × unitPriceMinor` (gross pre-discount; `sale_items.line_total_minor`). */
   lineTotalMinor: number;
   /** Derived reference price per selected unit in USD cents. */
   unitPriceUsdCents: number;
   unitCostUsdCents: number;
+  /** `qty × unitPriceUsdCents` (legacy CHECK basis). */
   grossUsdCents: number;
+  /** Allocated share of the invoice discount in USD cents. */
   discountUsdCents: number;
+  /** `grossUsdCents - discountUsdCents` (`sale_items.net_line_total_usd_cents`). */
   netUsdCents: number;
+  /** Net line USD total excluding tax. */
+  netExTaxUsdCents: number;
+  /** `netUsdCents - baseQty × unitCostUsdCents` (legacy profit CHECK). */
   profitUsdCents: number;
+  /** Allocated discount share in payment-currency minor units. */
+  allocatedDiscountPaymentMinor: number;
+  /** `lineTotalMinor - allocatedDiscountPaymentMinor`. */
+  lineNetMinor: number;
+  taxRateBp: number;
+  /** Tax in payment-currency minor units. */
+  taxPaymentMinor: number;
+  /** Net charged line total (`lineNetMinor` inclusive, `lineNetMinor + tax` exclusive). */
+  chargedMinor: number;
+  /** Alias of `chargedMinor` (`sale_items.net_line_total_minor`). */
+  netLineTotalMinor: number;
+  /** Tax converted back to USD cents. */
+  taxUsdCents: number;
 }
 
 /** The full priced ticket (USD accounting values + payment-currency due). */
 export interface PricedSale {
   lines: PricedLine[];
   subtotalUsdCents: number;
-  /** Payment-currency subtotal (sum of entered line totals). */
+  /** Payment-currency subtotal (gross + exclusive tax). */
   convertedSubtotalMinor: number;
   discountPaymentMinor: number;
   totalDueMinor: number;
   netUsdCents: number;
   discountUsdCents: number;
+  taxUsdCents: number;
+  taxPaymentMinor: number;
+  taxInclusive: boolean;
   warnings: string[];
 }
 
@@ -103,11 +145,32 @@ function assertNonNegativeInt(value: number, name: string, productId: number): v
   }
 }
 
+/** Half-up `round(numerator / denominator)` for non-negative integers. */
+function roundDivHalfUp(numerator: bigint, denominator: bigint): bigint {
+  return (numerator * 2n + denominator) / (2n * denominator);
+}
+
+function assertTaxRateBp(value: number, productId?: number): number {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 10000) {
+    throw new PricingError('INVALID_LINE', 'taxRateBp must be an integer between 0 and 10000', {
+      ...(productId === undefined ? {} : { productId }),
+      taxRateBp: value,
+    });
+  }
+  return value;
+}
+
 /** Price one ticket from DB snapshots (see module doc for the rules). */
 export function priceSale(input: {
   lines: PriceLineInput[];
   paymentCurrency: CurrencyCode;
   rate: FxRate | null;
+  /** Invoice-level discount in payment currency, clamped to `[0, Σ gross]`. */
+  discountTotalMinor?: number;
+  /** Default tax rate in basis points (settings.tax_rate_bp). */
+  taxRateBp?: number;
+  /** Whether entered prices include tax (settings.tax_inclusive === '1'). */
+  taxInclusive?: boolean;
 }): PricedSale {
   const { lines, paymentCurrency: currency, rate } = input;
 
@@ -122,10 +185,30 @@ export function priceSale(input: {
     });
   }
 
-  const pricedLines: PricedLine[] = [];
+  const taxInclusive = input.taxInclusive === true;
+  const defaultTaxBp = assertTaxRateBp(input.taxRateBp ?? 0);
+
+  interface IntermediateLine {
+    productId: number;
+    sku: string;
+    nameEn: string | null;
+    nameAr: string | null;
+    unit: string;
+    unitFactor: number;
+    qty: number;
+    baseQty: number;
+    unitPriceMinor: number;
+    lineTotalMinor: number;
+    unitPriceUsdCents: number;
+    unitCostUsdCents: number;
+    grossUsdCents: number;
+    baseCostUsdCents: number;
+    taxRateBp: number;
+  }
+
+  const intermediate: IntermediateLine[] = [];
   const cumulativeByProduct = new Map<number, number>();
-  let subtotalUsdCents = 0;
-  let subtotalMinor = 0;
+  let grossTotalMinor = 0;
 
   for (const line of lines) {
     if (!Number.isSafeInteger(line.qty) || line.qty < 1) {
@@ -142,6 +225,10 @@ export function priceSale(input: {
     assertNonNegativeInt(line.unitPriceMinor, 'unitPriceMinor', line.productId);
     assertNonNegativeInt(line.unitCostUsdCents, 'unitCostUsdCents', line.productId);
     assertNonNegativeInt(line.onHand, 'onHand', line.productId);
+    const taxRateBp =
+      line.taxRateBp === null || line.taxRateBp === undefined
+        ? defaultTaxBp
+        : assertTaxRateBp(line.taxRateBp, line.productId);
 
     const baseQty = line.qty * unitFactor;
     if (!Number.isSafeInteger(baseQty)) {
@@ -190,26 +277,29 @@ export function priceSale(input: {
         productId: line.productId,
       });
     }
-    const grossUsdCents = netUsdCentsFromPaymentMinor(lineTotalMinor, rate, currency);
     const unitPriceUsdCents = netUsdCentsFromPaymentMinor(
       line.unitPriceMinor,
       rate,
       currency,
     );
-    const lineCostUsd = baseQty * line.unitCostUsdCents;
-    const profitUsdCents = grossUsdCents - lineCostUsd;
+    const grossUsdCents = line.qty * unitPriceUsdCents;
+    const baseCostUsdCents = baseQty * line.unitCostUsdCents;
     if (
       !Number.isSafeInteger(grossUsdCents) ||
       !Number.isSafeInteger(unitPriceUsdCents) ||
-      !Number.isSafeInteger(lineCostUsd) ||
-      !Number.isSafeInteger(profitUsdCents)
+      !Number.isSafeInteger(baseCostUsdCents)
     ) {
       throw new PricingError('INVALID_LINE', 'line accounting total exceeds the safe integer range', {
         productId: line.productId,
       });
     }
 
-    pricedLines.push({
+    grossTotalMinor += lineTotalMinor;
+    if (!Number.isSafeInteger(grossTotalMinor)) {
+      throw new PricingError('INVALID_LINE', 'subtotal exceeds the safe integer range');
+    }
+
+    intermediate.push({
       productId: line.productId,
       sku: line.sku,
       nameEn: line.nameEn,
@@ -223,25 +313,147 @@ export function priceSale(input: {
       unitPriceUsdCents,
       unitCostUsdCents: line.unitCostUsdCents,
       grossUsdCents,
-      discountUsdCents: 0,
-      netUsdCents: grossUsdCents,
-      profitUsdCents,
+      baseCostUsdCents,
+      taxRateBp,
     });
-    subtotalUsdCents += grossUsdCents;
-    subtotalMinor += lineTotalMinor;
-    if (!Number.isSafeInteger(subtotalUsdCents) || !Number.isSafeInteger(subtotalMinor)) {
-      throw new PricingError('INVALID_LINE', 'subtotal exceeds the safe integer range');
+  }
+
+  const rawDiscount = input.discountTotalMinor ?? 0;
+  if (!Number.isSafeInteger(rawDiscount)) {
+    throw new PricingError('INVALID_LINE', 'discountTotalMinor must be a safe integer');
+  }
+  const appliedDiscount = Math.min(Math.max(rawDiscount, 0), grossTotalMinor);
+
+  const discountAllocations = allocateDiscountByLine(
+    intermediate.map((line) => line.lineTotalMinor),
+    appliedDiscount,
+  );
+
+  const discountUsdCentsTotal = netUsdCentsFromPaymentMinor(appliedDiscount, rate, currency);
+  const lineGrossUsd = intermediate.map((line) => line.grossUsdCents);
+  const weightSum = lineGrossUsd.reduce((sum, value) => sum + value, 0);
+  const discountUsdAllocations =
+    discountUsdCentsTotal === 0 || weightSum === 0
+      ? lineGrossUsd.map(() => 0)
+      : allocateByLargestRemainder(lineGrossUsd, discountUsdCentsTotal);
+
+  const pricedLines: PricedLine[] = [];
+  let taxPaymentMinorTotal = 0;
+  let taxUsdCentsTotal = 0;
+  let totalDueMinor = 0;
+
+  intermediate.forEach((line, index) => {
+    const allocatedDiscountPaymentMinor = discountAllocations[index];
+    const lineNetMinor = line.lineTotalMinor - allocatedDiscountPaymentMinor;
+    const taxPaymentMinor = Number(
+      taxInclusive
+        ? roundDivHalfUp(
+            BigInt(lineNetMinor) * BigInt(line.taxRateBp),
+            BigInt(10000 + line.taxRateBp),
+          )
+        : roundDivHalfUp(
+            BigInt(lineNetMinor) * BigInt(line.taxRateBp),
+            10000n,
+          ),
+    );
+    const chargedMinor = taxInclusive ? lineNetMinor : lineNetMinor + taxPaymentMinor;
+    const discountUsdCents = discountUsdAllocations[index];
+    const netUsdCents = line.grossUsdCents - discountUsdCents;
+    const taxUsdCents = netUsdCentsFromPaymentMinor(taxPaymentMinor, rate, currency);
+    const netExTaxUsdCents = taxInclusive
+      ? Math.max(0, netUsdCents - taxUsdCents)
+      : netUsdCents;
+    const profitUsdCents = netUsdCents - line.baseCostUsdCents;
+    if (
+      !Number.isSafeInteger(lineNetMinor) ||
+      !Number.isSafeInteger(taxPaymentMinor) ||
+      !Number.isSafeInteger(chargedMinor) ||
+      !Number.isSafeInteger(netUsdCents) ||
+      !Number.isSafeInteger(taxUsdCents) ||
+      !Number.isSafeInteger(netExTaxUsdCents) ||
+      !Number.isSafeInteger(profitUsdCents)
+    ) {
+      throw new PricingError('INVALID_LINE', 'line accounting total exceeds the safe integer range', {
+        productId: line.productId,
+      });
     }
+
+    pricedLines.push({
+      productId: line.productId,
+      sku: line.sku,
+      nameEn: line.nameEn,
+      nameAr: line.nameAr,
+      unit: line.unit,
+      unitFactor: line.unitFactor,
+      qty: line.qty,
+      baseQty: line.baseQty,
+      unitPriceMinor: line.unitPriceMinor,
+      lineTotalMinor: line.lineTotalMinor,
+      unitPriceUsdCents: line.unitPriceUsdCents,
+      unitCostUsdCents: line.unitCostUsdCents,
+      grossUsdCents: line.grossUsdCents,
+      discountUsdCents,
+      netUsdCents,
+      netExTaxUsdCents,
+      profitUsdCents,
+      allocatedDiscountPaymentMinor,
+      lineNetMinor,
+      taxRateBp: line.taxRateBp,
+      taxPaymentMinor,
+      chargedMinor,
+      netLineTotalMinor: chargedMinor,
+      taxUsdCents,
+    });
+    taxPaymentMinorTotal += taxPaymentMinor;
+    taxUsdCentsTotal += taxUsdCents;
+    totalDueMinor += chargedMinor;
+  });
+
+  if (
+    !Number.isSafeInteger(taxPaymentMinorTotal) ||
+    !Number.isSafeInteger(taxUsdCentsTotal) ||
+    !Number.isSafeInteger(totalDueMinor)
+  ) {
+    throw new PricingError('INVALID_LINE', 'ticket total exceeds the safe integer range');
+  }
+
+  const convertedSubtotalMinor =
+    grossTotalMinor + (taxInclusive ? 0 : taxPaymentMinorTotal);
+  if (!Number.isSafeInteger(convertedSubtotalMinor)) {
+    throw new PricingError('INVALID_LINE', 'subtotal exceeds the safe integer range');
+  }
+  // The DB CHECK requires total_due = converted_subtotal − discount; both
+  // sides are derived from the per-line allocations so they agree exactly.
+  const dueFromSubtotal = convertedSubtotalMinor - appliedDiscount;
+  if (dueFromSubtotal !== totalDueMinor) {
+    throw new PricingError('INVALID_LINE', 'discount allocation did not reconcile');
+  }
+
+  const subtotalUsdCents = netUsdCentsFromPaymentMinor(
+    convertedSubtotalMinor,
+    rate,
+    currency,
+  );
+  const discountUsdCents = discountUsdCentsTotal;
+  const netUsdCents = subtotalUsdCents - discountUsdCents;
+  if (
+    !Number.isSafeInteger(subtotalUsdCents) ||
+    !Number.isSafeInteger(netUsdCents)
+  ) {
+    throw new PricingError('INVALID_LINE', 'subtotal exceeds the safe integer range');
   }
 
   return {
     lines: pricedLines,
     subtotalUsdCents,
-    convertedSubtotalMinor: subtotalMinor,
-    discountPaymentMinor: 0,
-    totalDueMinor: subtotalMinor,
-    netUsdCents: subtotalUsdCents,
-    discountUsdCents: 0,
+    convertedSubtotalMinor,
+    discountPaymentMinor: appliedDiscount,
+    totalDueMinor,
+    netUsdCents,
+    discountUsdCents,
+    taxUsdCents: taxUsdCentsTotal,
+    taxPaymentMinor: taxPaymentMinorTotal,
+    taxInclusive,
     warnings: [],
   };
 }

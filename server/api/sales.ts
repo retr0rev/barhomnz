@@ -52,17 +52,26 @@
  *   filters on `business_date`.
  * - `GET /api/sales/:id` — one `SaleDto`, or `404 SALE_NOT_FOUND`.
  */
-import { allocateByLargestRemainder, convertUsdCentsToPaymentMinor } from '../../shared/money';
+import {
+  allocateByLargestRemainder,
+  convertUsdCentsToPaymentMinor,
+  netUsdCentsFromPaymentMinor,
+} from '../../shared/money';
 import type {
   CurrencyCode,
   FxRate,
   PaymentMethod,
   ReceiptDto,
+  ReceiptPaymentDto,
   SaleDto,
   SaleLineDto,
+  SalePaymentDto,
+  SalePaymentMethod,
+  SaleState,
   SaleStatus,
 } from '../../shared/types';
-import { parseBody, saleCreate } from '../../shared/validation';
+import { saleCreateV2 } from '../../shared/v2-sales';
+import { parseBody } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
@@ -106,7 +115,19 @@ interface SaleRow {
   duplicate_acknowledged: number;
   receipt_snapshot: string;
   client_request_id: string;
+  actor: string | null;
   created_at: string;
+  customer_id: number | null;
+  customer_name: string | null;
+  note: string | null;
+  tax_usd_cents: number;
+  tax_payment_minor: number;
+  tax_inclusive: number;
+  points_earned: number;
+  points_redeemed: number;
+  points_paid_usd_cents: number;
+  sold_base_qty: number;
+  refunded_base_qty: number;
 }
 
 interface SaleItemRow {
@@ -129,6 +150,30 @@ interface SaleItemRow {
   allocated_discount_usd_cents: number;
   net_line_total_usd_cents: number;
   profit_usd_cents: number;
+  tax_rate_bp: number;
+  tax_usd_cents: number;
+  tax_payment_minor: number;
+  net_ex_tax_usd_cents: number | null;
+}
+
+interface SalePaymentRow {
+  id: number;
+  sale_id: number;
+  method: SalePaymentMethod;
+  amount_payment_minor: number;
+  tendered_payment_minor: number | null;
+  change_payment_minor: number | null;
+  usd_cents: number;
+  points: number;
+  reference: string | null;
+  shamcash_receipt_no: string | null;
+}
+
+interface CustomerRow {
+  id: number;
+  name: string;
+  loyalty_points: number;
+  credit_balance_usd_cents: number;
 }
 
 interface ProductRow {
@@ -140,6 +185,7 @@ interface ProductRow {
   on_hand: number;
   unit: string;
   base_unit: string;
+  tax_rate_bp: number | null;
 }
 
 interface RateRow {
@@ -157,6 +203,14 @@ interface ShopSettings {
   shopAddress: string | null;
   shopAddressEn: string | null;
   shopAddressAr: string | null;
+  /** v2 settings snapshotted into receipt + pricing/loyalty. */
+  taxRateBp: number;
+  taxInclusive: boolean;
+  loyaltyEarnRate: number;
+  loyaltyPointValueUsdCents: number;
+  cashierName: string | null;
+  taxNumber: string | null;
+  receiptFooter: string | null;
 }
 
 /**
@@ -183,7 +237,15 @@ const SALE_SELECT = `
          payment_method, payment_currency, rate_id, rate_units_per_usd,
          converted_subtotal_minor, discount_payment_minor, discount_currency,
          total_due_minor, tendered_minor, change_minor, shamcash_receipt_no,
-         duplicate_acknowledged, receipt_snapshot, client_request_id, created_at
+         duplicate_acknowledged, receipt_snapshot, client_request_id, actor, created_at,
+         customer_id, customer_name, note, tax_usd_cents, tax_payment_minor,
+         tax_inclusive, points_earned, points_redeemed, points_paid_usd_cents,
+         (SELECT COALESCE(SUM(si.base_qty), 0)
+            FROM sale_items si WHERE si.sale_id = sales.id) AS sold_base_qty,
+         (SELECT COALESCE(SUM(ri.qty), 0)
+            FROM refund_items ri
+            JOIN refunds r ON r.id = ri.refund_id
+           WHERE r.sale_id = sales.id) AS refunded_base_qty
     FROM sales`;
 
 const SALE_ITEM_SELECT = `
@@ -191,8 +253,14 @@ const SALE_ITEM_SELECT = `
          qty, base_qty,
          unit_price_usd_cents, unit_price_minor, line_total_minor,
          net_line_total_minor, unit_cost_usd_cents, gross_line_total_usd_cents,
-         allocated_discount_usd_cents, net_line_total_usd_cents, profit_usd_cents
+         allocated_discount_usd_cents, net_line_total_usd_cents, profit_usd_cents,
+         tax_rate_bp, tax_usd_cents, tax_payment_minor, net_ex_tax_usd_cents
     FROM sale_items`;
+
+const SALE_PAYMENT_SELECT = `
+  SELECT id, sale_id, method, amount_payment_minor, tendered_payment_minor,
+         change_payment_minor, usd_cents, points, reference, shamcash_receipt_no
+    FROM sale_payments`;
 
 /** Marker inside the pending receipt snapshot, replaced by the final
  *  receipt number in the same batch (see the module doc). Plain ASCII
@@ -265,11 +333,17 @@ function paymentAllocations(
 function toLineDto(
   row: SaleItemRow,
   payment: { allocatedDiscountPaymentMinor: number; netLineTotalMinor: number },
+  taxInclusive: boolean,
 ): SaleLineDto {
   const lineTotalMinor =
     row.line_total_minor ??
     payment.netLineTotalMinor + payment.allocatedDiscountPaymentMinor;
   const netLineTotalMinor = row.net_line_total_minor ?? payment.netLineTotalMinor;
+  const taxPaymentMinor = row.tax_payment_minor ?? 0;
+  // Discount share: gross − net + exclusive tax (net_line_total_minor is the
+  // charged net: net incl. tax when exclusive, tax-inclusive net otherwise).
+  const allocatedDiscountPaymentMinor =
+    lineTotalMinor - netLineTotalMinor + (taxInclusive ? 0 : taxPaymentMinor);
   return {
     id: row.id,
     productId: row.product_id,
@@ -297,18 +371,74 @@ function toLineDto(
     allocatedDiscountUsdCents: row.allocated_discount_usd_cents,
     netLineTotalUsdCents: row.net_line_total_usd_cents,
     profitUsdCents: row.profit_usd_cents,
-    allocatedDiscountPaymentMinor: lineTotalMinor - netLineTotalMinor,
+    allocatedDiscountPaymentMinor,
     netLineTotalMinor,
+    taxRateBp: row.tax_rate_bp ?? 0,
+    taxUsdCents: row.tax_usd_cents ?? 0,
+    taxPaymentMinor,
+    netExTaxUsdCents: row.net_ex_tax_usd_cents ?? row.net_line_total_usd_cents,
   };
 }
 
-function toDto(row: SaleRow, items: SaleItemRow[]): SaleDto {
-  const payments = paymentAllocations(
+function saleRefundState(
+  row: Pick<SaleRow, 'status' | 'sold_base_qty' | 'refunded_base_qty'>,
+): SaleState {
+  const sold = row.sold_base_qty ?? 0;
+  const refunded = row.refunded_base_qty ?? 0;
+  if (row.status === 'refunded' || (sold > 0 && refunded >= sold)) return 'refunded';
+  if (refunded > 0) return 'partially_refunded';
+  return 'completed';
+}
+
+function toPaymentDto(row: SalePaymentRow): SalePaymentDto {
+  return {
+    id: row.id,
+    saleId: row.sale_id,
+    method: row.method,
+    amountMinor: row.amount_payment_minor,
+    tenderedMinor: row.tendered_payment_minor,
+    changeMinor: row.change_payment_minor,
+    usdCents: row.usd_cents,
+    points: row.points,
+    reference: normalizeText(row.reference),
+    shamcashReceiptNo: normalizeText(row.shamcash_receipt_no),
+  };
+}
+
+/** Legacy rows without `sale_payments` synthesize one payment row. */
+function legacyPaymentFallback(row: SaleRow): SalePaymentDto {
+  return {
+    id: 0,
+    saleId: row.id,
+    method: row.payment_method,
+    amountMinor: row.total_due_minor,
+    tenderedMinor: row.tendered_minor,
+    changeMinor: row.change_minor,
+    usdCents: row.net_usd_cents,
+    points: 0,
+    reference: null,
+    shamcashReceiptNo: row.shamcash_receipt_no,
+  };
+}
+
+function toDto(
+  row: SaleRow,
+  items: SaleItemRow[],
+  paymentRows: SalePaymentRow[],
+): SaleDto {
+  const allocations = paymentAllocations(
     items.map((item) => item.gross_line_total_usd_cents),
     row.converted_subtotal_minor,
     row.discount_payment_minor,
   );
-  const lines = items.map((item, index) => toLineDto(item, payments[index]));
+  const taxInclusive = row.tax_inclusive === 1;
+  const lines = items.map((item, index) =>
+    toLineDto(item, allocations[index], taxInclusive),
+  );
+  const payments =
+    paymentRows.length > 0
+      ? paymentRows.map(toPaymentDto)
+      : [legacyPaymentFallback(row)];
   // `SaleDto.shop` (shared/types.ts `ShopSnapshot`) carries the frozen
   // snapshot `shop` object, attached here at runtime (see ShopSnapshot).
   const dto: SaleDto & { shop?: ShopSnapshot } = {
@@ -335,12 +465,46 @@ function toDto(row: SaleRow, items: SaleItemRow[]): SaleDto {
     duplicateAcknowledged: row.duplicate_acknowledged === 1,
     warnings: lines.some((line) => line.profitUsdCents < 0) ? ['BELOW_COST'] : [],
     lines,
+    customerId: row.customer_id ?? null,
+    customerName: normalizeText(row.customer_name),
+    note: normalizeText(row.note),
+    taxUsdCents: row.tax_usd_cents ?? 0,
+    taxPaymentMinor: row.tax_payment_minor ?? 0,
+    taxInclusive,
+    pointsEarned: row.points_earned ?? 0,
+    pointsRedeemed: row.points_redeemed ?? 0,
+    pointsPaidUsdCents: row.points_paid_usd_cents ?? 0,
+    refundState: saleRefundState(row),
+    cashier: snapshotCashier(row) ?? normalizeText(row.actor),
+    payments,
   };
   const shop = snapshotShop(row);
   if (shop !== null) {
     dto.shop = shop;
   }
   return dto;
+}
+
+/** Load sale_payments rows for a set of sales, chunked ≤90 ids per query. */
+async function loadPayments(
+  db: DatabaseHandle,
+  saleIds: number[],
+): Promise<Map<number, SalePaymentRow[]>> {
+  const bySale = new Map<number, SalePaymentRow[]>();
+  for (let index = 0; index < saleIds.length; index += 90) {
+    const chunk = saleIds.slice(index, index + 90);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const { results } = await db
+      .prepare(`${SALE_PAYMENT_SELECT} WHERE sale_id IN (${placeholders}) ORDER BY id ASC`)
+      .bind(...chunk)
+      .all<SalePaymentRow>();
+    for (const row of results) {
+      const payments = bySale.get(row.sale_id);
+      if (payments) payments.push(row);
+      else bySale.set(row.sale_id, [row]);
+    }
+  }
+  return bySale;
 }
 
 /**
@@ -374,15 +538,22 @@ async function loadItems(
   return bySale;
 }
 
-/** Fetch one sale (with lines) by id, or null. */
+async function loadSaleDto(db: DatabaseHandle, row: SaleRow): Promise<SaleDto> {
+  const [items, payments] = await Promise.all([
+    loadItems(db, [row.id]),
+    loadPayments(db, [row.id]),
+  ]);
+  return toDto(row, items.get(row.id) ?? [], payments.get(row.id) ?? []);
+}
+
+/** Fetch one sale (with lines + payments) by id, or null. */
 async function fetchSaleById(db: DatabaseHandle, id: number): Promise<SaleDto | null> {
   const row = await db.prepare(`${SALE_SELECT} WHERE id = ?`).bind(id).first<SaleRow>();
   if (!row) return null;
-  const items = await loadItems(db, [row.id]);
-  return toDto(row, items.get(row.id) ?? []);
+  return loadSaleDto(db, row);
 }
 
-/** Fetch one sale (with lines) by idempotency key, or null. */
+/** Fetch one sale (with lines + payments) by idempotency key, or null. */
 async function fetchByClientRequestId(
   db: DatabaseHandle,
   clientRequestId: string,
@@ -392,8 +563,7 @@ async function fetchByClientRequestId(
     .bind(clientRequestId)
     .first<SaleRow>();
   if (!row) return null;
-  const items = await loadItems(db, [row.id]);
-  return toDto(row, items.get(row.id) ?? []);
+  return loadSaleDto(db, row);
 }
 
 /**
@@ -460,12 +630,28 @@ async function staleEffectiveDate(
  * `shop_address` is the fallback for `shop_address_en` only (it was the
  * single-language address before the split), never for `_ar`.
  */
+function parseSettingInt(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const text = (raw ?? '').trim();
+  if (!/^-?\d+$/.test(text)) return fallback;
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < min || value > max) return fallback;
+  return value;
+}
+
 async function loadShopSettings(db: DatabaseHandle): Promise<ShopSettings> {
   const { results } = await db
     .prepare(
       `SELECT key, value FROM settings
         WHERE key IN ('shop_name_en', 'shop_name_ar', 'shop_phone',
-                      'shop_address_en', 'shop_address_ar', 'shop_address')`,
+                      'shop_address_en', 'shop_address_ar', 'shop_address',
+                      'tax_rate_bp', 'tax_inclusive', 'loyalty_earn_rate',
+                      'loyalty_point_value_usd_cents', 'cashier_name',
+                      'tax_number', 'receipt_footer')`,
     )
     .bind()
     .all<{ key: string; value: string }>();
@@ -480,7 +666,32 @@ async function loadShopSettings(db: DatabaseHandle): Promise<ShopSettings> {
     shopAddress: addressEn ?? addressAr,
     shopAddressEn: addressEn,
     shopAddressAr: addressAr,
+    taxRateBp: parseSettingInt(byKey.get('tax_rate_bp'), 0, 0, 10000),
+    taxInclusive: byKey.get('tax_inclusive') === '1',
+    loyaltyEarnRate: parseSettingInt(byKey.get('loyalty_earn_rate'), 1, 0, 1000),
+    loyaltyPointValueUsdCents: parseSettingInt(
+      byKey.get('loyalty_point_value_usd_cents'),
+      1,
+      0,
+      100000,
+    ),
+    cashierName: normalizeText(byKey.get('cashier_name')),
+    taxNumber: normalizeText(byKey.get('tax_number')),
+    receiptFooter: normalizeText(byKey.get('receipt_footer')),
   };
+}
+
+/** Cashier name frozen in a sale's receipt snapshot, if present. */
+function snapshotCashier(row: SaleRow): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(row.receipt_snapshot);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const cashier = (parsed as Record<string, unknown>).cashier;
+  return typeof cashier === 'string' ? normalizeText(cashier) : null;
 }
 
 /**
@@ -553,6 +764,17 @@ function isCheckConstraintError(error: unknown): boolean {
   return /CHECK constraint failed/i.test(message);
 }
 
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+/** Subtract whole calendar days from a `YYYY-MM-DD` date string. */
+function subtractDays(date: string, days: number): string {
+  const [year, month, day] = date.split('-').map(Number);
+  const ms = Date.UTC(year, month - 1, day) - days * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 export async function onRequestGet(context: SalesContext): Promise<Response> {
   const db = dbFromEnv(context.env);
   const url = new URL(context.request.url);
@@ -607,22 +829,95 @@ export async function onRequestGet(context: SalesContext): Promise<Response> {
     binds.push(shiftId);
   }
 
+  const customerIdRaw = url.searchParams.get('customerId');
+  if (customerIdRaw !== null && customerIdRaw.trim() !== '') {
+    const customerId = Number(customerIdRaw);
+    if (!Number.isSafeInteger(customerId) || customerId <= 0) {
+      return fail('VALIDATION_ERROR', 400, 'customerId must be a positive integer');
+    }
+    conditions.push('customer_id = ?');
+    binds.push(customerId);
+  }
+
+  const queryRaw = url.searchParams.get('query')?.trim() ?? '';
+  if (queryRaw !== '') {
+    const pattern = `%${escapeLike(queryRaw)}%`;
+    conditions.push(
+      `(receipt_no LIKE ? ESCAPE '\\' OR customer_name LIKE ? ESCAPE '\\'
+        OR actor LIKE ? ESCAPE '\\'
+        OR json_extract(receipt_snapshot, '$.cashier') LIKE ? ESCAPE '\\')`,
+    );
+    binds.push(pattern, pattern, pattern, pattern);
+  }
+
+  const statusRaw = url.searchParams.get('status');
+  let statusFilter: SaleState | null = null;
+  if (statusRaw !== null && statusRaw.trim() !== '') {
+    const value = statusRaw.trim();
+    if (value !== 'completed' && value !== 'partially_refunded' && value !== 'refunded') {
+      return fail(
+        'VALIDATION_ERROR',
+        400,
+        'status must be completed, partially_refunded or refunded',
+      );
+    }
+    statusFilter = value;
+  }
+
+  const daysRaw = url.searchParams.get('days');
+  if (daysRaw !== null && daysRaw.trim() !== '') {
+    const days = Number(daysRaw);
+    if (!Number.isSafeInteger(days) || days < 0) {
+      return fail('VALIDATION_ERROR', 400, 'days must be a non-negative integer');
+    }
+    if (days > 0) {
+      const today = businessDateInTz(new Date(), await storeTimezone(db));
+      conditions.push('business_date >= ?');
+      binds.push(subtractDays(today, days - 1));
+    }
+  }
+
+  const limitRaw = url.searchParams.get('limit');
+  let limit = 500;
+  if (limitRaw !== null && limitRaw.trim() !== '') {
+    const parsedLimit = Number(limitRaw);
+    if (!Number.isSafeInteger(parsedLimit) || parsedLimit <= 0) {
+      return fail('VALIDATION_ERROR', 400, 'limit must be a positive integer');
+    }
+    limit = Math.min(parsedLimit, 2000);
+  }
+
   const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
   const { results } = await db
     .prepare(`${SALE_SELECT}${where} ORDER BY id DESC`)
     .bind(...binds)
     .all<SaleRow>();
 
-  const itemsBySale = await loadItems(
-    db,
-    results.map((row) => row.id),
-  );
+  const filtered =
+    statusFilter === null
+      ? results.slice(0, limit)
+      : results.filter((row) => saleRefundState(row) === statusFilter).slice(0, limit);
 
-  return json(results.map((row) => toDto(row, itemsBySale.get(row.id) ?? [])));
+  const [itemsBySale, paymentsBySale] = await Promise.all([
+    loadItems(
+      db,
+      filtered.map((row) => row.id),
+    ),
+    loadPayments(
+      db,
+      filtered.map((row) => row.id),
+    ),
+  ]);
+
+  return json(
+    filtered.map((row) =>
+      toDto(row, itemsBySale.get(row.id) ?? [], paymentsBySale.get(row.id) ?? []),
+    ),
+  );
 }
 
 export async function onRequestPost(context: SalesContext): Promise<Response> {
-  const parsed = await parseBody(saleCreate, context.request);
+  const parsed = await parseBody(saleCreateV2, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -654,7 +949,8 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     const placeholders = chunk.map(() => '?').join(', ');
     const { results: productRows } = await db
       .prepare(
-        `SELECT id, sku, name_en, name_ar, cost_usd_cents, on_hand, unit, base_unit
+        `SELECT id, sku, name_en, name_ar, cost_usd_cents, on_hand, unit, base_unit,
+                tax_rate_bp
            FROM products
           WHERE id IN (${placeholders})`,
       )
@@ -711,14 +1007,36 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     }
   }
 
-  // 5. ShamCash requires its receipt number (§8.1), trimmed exact.
-  const shamcashReceiptNo =
-    data.paymentMethod === 'shamcash' ? (data.shamcashReceiptNo?.trim() ?? '') : null;
-  if (data.paymentMethod === 'shamcash' && shamcashReceiptNo === '') {
-    return fail('SHAMCASH_NO_REQUIRED', 400, 'ShamCash receipt number is required');
+  // 5. ShamCash receipt requirements (§8.1), trimmed exact. Legacy
+  //    requests validate the invoice-level receipt before pricing; split
+  //    payments validate every ShamCash row the same way.
+  const hasPayments = data.payments !== undefined;
+  const legacyMethod: PaymentMethod | null = data.paymentMethod ?? null;
+  let shamcashReceiptNo: string | null = null;
+  if (!hasPayments) {
+    if (legacyMethod === null) {
+      return fail('VALIDATION_ERROR', 400, 'paymentMethod is required');
+    }
+    shamcashReceiptNo =
+      legacyMethod === 'shamcash' ? (data.shamcashReceiptNo?.trim() ?? '') : null;
+    if (legacyMethod === 'shamcash' && shamcashReceiptNo === '') {
+      return fail('SHAMCASH_NO_REQUIRED', 400, 'ShamCash receipt number is required');
+    }
+  } else {
+    for (const payment of data.payments ?? []) {
+      if (payment.method === 'shamcash') {
+        const receipt = payment.shamcashReceiptNo?.trim() ?? '';
+        if (receipt === '') {
+          return fail('SHAMCASH_NO_REQUIRED', 400, 'ShamCash receipt number is required');
+        }
+      }
+    }
   }
 
-  // 6. Price the ticket authoritatively from the DB snapshots.
+  const settings = await loadShopSettings(db);
+
+  // 6. Price the ticket authoritatively from the DB snapshots (discount
+  //    allocation + per-line tax inclusive/exclusive + USD accounting).
   let priced: PricedSale;
   try {
     priced = priceSale({
@@ -741,9 +1059,13 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
                 )),
           unitCostUsdCents: product.cost_usd_cents,
           onHand: product.on_hand,
+          taxRateBp: product.tax_rate_bp ?? null,
         })),
       paymentCurrency: data.paymentCurrency,
       rate,
+      discountTotalMinor: data.discountTotalMinor,
+      taxRateBp: settings.taxRateBp,
+      taxInclusive: settings.taxInclusive,
     });
   } catch (err) {
     if (err instanceof PricingError) {
@@ -752,8 +1074,15 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     throw err;
   }
 
-  // 7. A zero-total ticket is cash-only (§8.1).
-  if (priced.totalDueMinor === 0 && data.paymentMethod === 'shamcash') {
+  // 7. A zero-total ticket is never ShamCash (§8.1).
+  if (!hasPayments) {
+    if (priced.totalDueMinor === 0 && legacyMethod === 'shamcash') {
+      return fail('ZERO_TOTAL_SHAMCASH', 422, 'A zero-total ShamCash sale is not allowed');
+    }
+  } else if (
+    priced.totalDueMinor === 0 &&
+    (data.payments ?? []).some((payment) => payment.method === 'shamcash')
+  ) {
     return fail('ZERO_TOTAL_SHAMCASH', 422, 'A zero-total ShamCash sale is not allowed');
   }
 
@@ -761,8 +1090,21 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   //    deliberately no unique constraint, spec C7/§11): warn with the
   //    earlier sale's details and write nothing until the retry
   //    acknowledges it.
+  const shamcashReceipts: string[] = [];
+  if (!hasPayments) {
+    if (legacyMethod === 'shamcash' && shamcashReceiptNo) {
+      shamcashReceipts.push(shamcashReceiptNo);
+    }
+  } else {
+    for (const payment of data.payments ?? []) {
+      if (payment.method === 'shamcash') {
+        const receipt = payment.shamcashReceiptNo?.trim() ?? '';
+        if (receipt) shamcashReceipts.push(receipt);
+      }
+    }
+  }
   let duplicateAcknowledged = 0;
-  if (data.paymentMethod === 'shamcash' && shamcashReceiptNo) {
+  for (const receipt of shamcashReceipts) {
     const earlier = await db
       .prepare(
         `SELECT id, receipt_no, business_date, payment_currency, total_due_minor
@@ -771,7 +1113,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           ORDER BY id ASC
           LIMIT 1`,
       )
-      .bind(shamcashReceiptNo)
+      .bind(receipt)
       .first<{
         id: number;
         receipt_no: string;
@@ -800,28 +1142,342 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     }
   }
 
-  // 9. Cash tender/change in the payment currency; ShamCash is exact
-  //    amount due with NULL tendered/change (sales CHECK).
-  let tenderedMinor: number | null = null;
-  let changeMinor: number | null = null;
-  if (data.paymentMethod === 'cash') {
-    const tendered = data.tenderedMinor ?? priced.totalDueMinor;
-    if (tendered < priced.totalDueMinor) {
-      return fail('INSUFFICIENT_TENDER', 422, 'Tendered amount is less than the total due', {
-        tenderedMinor: tendered,
-        totalDueMinor: priced.totalDueMinor,
+  // 9. Optional customer (required for credit/points), then resolve the
+  //    effective payment rows and validate the tender arithmetic.
+  let customer: CustomerRow | null = null;
+  if (data.customerId !== undefined && data.customerId !== null) {
+    customer = await db
+      .prepare(
+        `SELECT id, name, loyalty_points, credit_balance_usd_cents
+           FROM customers WHERE id = ?`,
+      )
+      .bind(data.customerId)
+      .first<CustomerRow>();
+    if (!customer) {
+      return fail('CUSTOMER_NOT_FOUND', 422, 'Customer not found', {
+        customerId: data.customerId,
       });
     }
-    tenderedMinor = tendered;
-    changeMinor = tendered - priced.totalDueMinor;
   }
+
+  interface ResolvedPayment {
+    method: SalePaymentMethod;
+    appliedMinor: number;
+    tenderedMinor: number | null;
+    changeMinor: number | null;
+    usdCents: number;
+    points: number;
+    reference: string | null;
+    shamcashReceiptNo: string | null;
+  }
+
+  let resolvedPayments: ResolvedPayment[] = [];
+  let legacyTenderedMinor: number | null = null;
+  let legacyChangeMinor: number | null = null;
+
+  if (!hasPayments) {
+    const method = legacyMethod as PaymentMethod;
+    if (method === 'cash') {
+      const tendered = data.tenderedMinor ?? priced.totalDueMinor;
+      if (tendered < priced.totalDueMinor) {
+        return fail('INSUFFICIENT_TENDER', 422, 'Tendered amount is less than the total due', {
+          tenderedMinor: tendered,
+          totalDueMinor: priced.totalDueMinor,
+        });
+      }
+      legacyTenderedMinor = tendered;
+      legacyChangeMinor = tendered - priced.totalDueMinor;
+      resolvedPayments = [
+        {
+          method: 'cash',
+          appliedMinor: priced.totalDueMinor,
+          tenderedMinor: tendered,
+          changeMinor: legacyChangeMinor,
+          usdCents: netUsdCentsFromPaymentMinor(
+            priced.totalDueMinor,
+            rate,
+            data.paymentCurrency,
+          ),
+          points: 0,
+          reference: null,
+          shamcashReceiptNo: null,
+        },
+      ];
+    } else {
+      resolvedPayments = [
+        {
+          method: 'shamcash',
+          appliedMinor: priced.totalDueMinor,
+          tenderedMinor: null,
+          changeMinor: null,
+          usdCents: netUsdCentsFromPaymentMinor(
+            priced.totalDueMinor,
+            rate,
+            data.paymentCurrency,
+          ),
+          points: 0,
+          reference: null,
+          shamcashReceiptNo: shamcashReceiptNo,
+        },
+      ];
+    }
+  } else {
+    const pointValue = settings.loyaltyPointValueUsdCents;
+    interface DraftPayment {
+      method: SalePaymentMethod;
+      /** Cash tendered; non-cash applied; points rows store 0 here. */
+      amountMinor: number;
+      appliedMinor: number;
+      usdCents: number;
+      points: number;
+      reference: string | null;
+      shamcashReceiptNo: string | null;
+    }
+    const drafts: DraftPayment[] = [];
+    let totalPointsRedeemed = 0;
+
+    for (const [index, payment] of (data.payments ?? []).entries()) {
+      const reference = normalizeText(payment.reference);
+      if (payment.method === 'points') {
+        if (!customer) {
+          return fail('CUSTOMER_REQUIRED', 422, 'A customer is required for points payments', {
+            index,
+            method: 'points',
+          });
+        }
+        const points = payment.points ?? 0;
+        if (!Number.isSafeInteger(points) || points <= 0) {
+          return fail('INVALID_PAYMENT', 422, 'points must be a positive integer', {
+            index,
+            method: 'points',
+          });
+        }
+        totalPointsRedeemed += points;
+        const pointsUsd = points * pointValue;
+        if (!Number.isSafeInteger(pointsUsd)) {
+          return fail('INVALID_PAYMENT', 422, 'points value exceeds the safe integer range', {
+            index,
+            method: 'points',
+          });
+        }
+        const appliedMinor = convertUsdCentsToPaymentMinor(
+          pointsUsd,
+          rate,
+          data.paymentCurrency,
+        );
+        drafts.push({
+          method: 'points',
+          amountMinor: 0,
+          appliedMinor,
+          usdCents: pointsUsd,
+          points,
+          reference,
+          shamcashReceiptNo: null,
+        });
+        continue;
+      }
+
+      if (payment.method === 'credit' && !customer) {
+        return fail('CUSTOMER_REQUIRED', 422, 'A customer is required for store credit', {
+          index,
+          method: 'credit',
+        });
+      }
+      const amount = payment.amountMinor;
+      if (
+        amount === undefined ||
+        !Number.isSafeInteger(amount) ||
+        amount <= 0
+      ) {
+        return fail('INVALID_PAYMENT', 422, 'amountMinor must be a positive integer', {
+          index,
+          method: payment.method,
+        });
+      }
+      if (payment.method === 'cash') {
+        drafts.push({
+          method: 'cash',
+          amountMinor: amount,
+          appliedMinor: 0,
+          usdCents: 0,
+          points: 0,
+          reference,
+          shamcashReceiptNo: null,
+        });
+        continue;
+      }
+      const shamcashReceiptNoForRow =
+        payment.method === 'shamcash' ? (payment.shamcashReceiptNo?.trim() ?? '') : null;
+      if (payment.method === 'shamcash' && !shamcashReceiptNoForRow) {
+        return fail('SHAMCASH_NO_REQUIRED', 400, 'ShamCash receipt number is required');
+      }
+      drafts.push({
+        method: payment.method,
+        amountMinor: amount,
+        appliedMinor: amount,
+        usdCents: netUsdCentsFromPaymentMinor(amount, rate, data.paymentCurrency),
+        points: 0,
+        reference,
+        shamcashReceiptNo: shamcashReceiptNoForRow,
+      });
+    }
+
+    if (totalPointsRedeemed > 0) {
+      if (!customer) {
+        return fail('CUSTOMER_REQUIRED', 422, 'A customer is required for points payments');
+      }
+      if (totalPointsRedeemed > customer.loyalty_points) {
+        return fail('INVALID_PAYMENT', 422, 'Not enough loyalty points', {
+          availablePoints: customer.loyalty_points,
+          requestedPoints: totalPointsRedeemed,
+        });
+      }
+    }
+
+    const nonChangeApplied = drafts.reduce(
+      (sum, draft) => (draft.method === 'cash' ? sum : sum + draft.appliedMinor),
+      0,
+    );
+    if (nonChangeApplied > priced.totalDueMinor) {
+      return fail(
+        'NON_CASH_EXCEEDS_TOTAL',
+        422,
+        'غير النقدي يتجاوز إجمالي الفاتورة',
+        {
+          reason: 'INVALID_PAYMENT',
+          nonChangeApplied,
+          totalDueMinor: priced.totalDueMinor,
+        },
+      );
+    }
+    const cashTendered = drafts.reduce(
+      (sum, draft) => (draft.method === 'cash' ? sum + draft.amountMinor : sum),
+      0,
+    );
+    const paidTotal = nonChangeApplied + cashTendered;
+    if (paidTotal < priced.totalDueMinor) {
+      return fail('INSUFFICIENT_PAYMENT', 422, 'Paid amount is less than the total due', {
+        remainingMinor: priced.totalDueMinor - paidTotal,
+      });
+    }
+
+    // Distribute the cash applied share across cash rows in order; each
+    // row's change is its tendered minus its applied share.
+    let remainingCashApplied = priced.totalDueMinor - nonChangeApplied;
+    resolvedPayments = drafts.map((draft) => {
+      if (draft.method === 'cash') {
+        const tendered = draft.amountMinor;
+        const applied = Math.min(remainingCashApplied, tendered);
+        remainingCashApplied -= applied;
+        return {
+          method: 'cash',
+          appliedMinor: applied,
+          tenderedMinor: tendered,
+          changeMinor: tendered - applied,
+          usdCents: netUsdCentsFromPaymentMinor(applied, rate, data.paymentCurrency),
+          points: 0,
+          reference: draft.reference,
+          shamcashReceiptNo: null,
+        };
+      }
+      return {
+        method: draft.method,
+        appliedMinor: draft.appliedMinor,
+        tenderedMinor: null,
+        changeMinor: null,
+        usdCents: draft.usdCents,
+        points: draft.points,
+        reference: draft.reference,
+        shamcashReceiptNo: draft.shamcashReceiptNo,
+      };
+    });
+  }
+
+  // Legacy `sales` columns: identical values for a single cash/ShamCash
+  // payment; otherwise represent the sale as cash with exact tender.
+  let storedPaymentMethod: PaymentMethod = 'cash';
+  let storedTenderedMinor: number | null = null;
+  let storedChangeMinor: number | null = null;
+  let storedShamcashReceiptNo: string | null = null;
+  if (!hasPayments) {
+    storedPaymentMethod = legacyMethod as PaymentMethod;
+    if (storedPaymentMethod === 'cash') {
+      storedTenderedMinor = legacyTenderedMinor;
+      storedChangeMinor = legacyChangeMinor;
+    } else {
+      storedShamcashReceiptNo = shamcashReceiptNo;
+    }
+  } else if (
+    resolvedPayments.length === 1 &&
+    (resolvedPayments[0].method === 'cash' || resolvedPayments[0].method === 'shamcash')
+  ) {
+    const single = resolvedPayments[0];
+    storedPaymentMethod = single.method === 'cash' ? 'cash' : 'shamcash';
+    if (single.method === 'cash') {
+      storedTenderedMinor = single.tenderedMinor;
+      storedChangeMinor = single.changeMinor;
+    } else {
+      storedShamcashReceiptNo = single.shamcashReceiptNo;
+    }
+  } else {
+    storedPaymentMethod = 'cash';
+    storedTenderedMinor = priced.totalDueMinor;
+    storedChangeMinor = 0;
+    storedShamcashReceiptNo =
+      resolvedPayments.find(
+        (payment) => payment.method === 'shamcash' && payment.shamcashReceiptNo,
+      )?.shamcashReceiptNo ?? null;
+  }
+
+  // Loyalty points: earn on the net (minus points-paid value), redeem the
+  // points rows, and charge credit payments to the customer balance.
+  const baseTotal = priced.netUsdCents;
+  const pointsPaidBase = resolvedPayments.reduce(
+    (sum, payment) =>
+      payment.method === 'points'
+        ? sum + payment.points * settings.loyaltyPointValueUsdCents
+        : sum,
+    0,
+  );
+  const pointsRedeemed = resolvedPayments.reduce(
+    (sum, payment) => (payment.method === 'points' ? sum + payment.points : sum),
+    0,
+  );
+  let pointsEarned = 0;
+  if (customer) {
+    const earnBase = baseTotal - pointsPaidBase;
+    if (earnBase > 0 && settings.loyaltyEarnRate > 0) {
+      pointsEarned = Number(
+        (BigInt(earnBase) * BigInt(settings.loyaltyEarnRate)) / 100n,
+      );
+    }
+  }
+  const pointsPaidUsdCents = pointsPaidBase;
+  const creditAppliedUsdCents = resolvedPayments.reduce(
+    (sum, payment) => (payment.method === 'credit' ? sum + payment.usdCents : sum),
+    0,
+  );
+  const customerName = customer ? normalizeText(customer.name) : null;
+  const note = normalizeText(data.note);
+  const actorEmail = context.data?.actor?.email ?? null;
+  const cashier = normalizeText(data.cashier) ?? settings.cashierName ?? actorEmail;
 
   // Receipt snapshot (ReceiptDto shape) frozen at sale time. The receipt
   // number is the pending marker for now — the final batch statement
   // rewrites it to the canonical `BH-<yyyymmdd>-<saleId>` in both the
   // column and this JSON (see the module doc).
   const createdAt = utcTimestamp(now);
-  const shop = await loadShopSettings(db);
+  const shop = settings;
+  const receiptPayments: ReceiptPaymentDto[] = resolvedPayments.map((payment) => ({
+    method: payment.method,
+    amountMinor: payment.appliedMinor,
+    tenderedMinor: payment.tenderedMinor,
+    changeMinor: payment.changeMinor,
+    usdCents: payment.usdCents,
+    points: payment.points,
+    reference: payment.reference,
+    shamcashReceiptNo: payment.shamcashReceiptNo,
+  }));
   // Flat fields keep the typed ReceiptDto shape; `shop` additionally
   // freezes the raw settings keys (see ShopSnapshot) for renderers
   // reading the stored snapshot JSON directly. `businessTime`/
@@ -849,14 +1505,16 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     timeZone: tz,
     createdAt,
     currency: data.paymentCurrency,
-    paymentMethod: data.paymentMethod,
+    paymentMethod: storedPaymentMethod,
     items: priced.lines.map((line) => ({
       nameEn: normalizeText(line.nameEn),
       nameAr: normalizeText(line.nameAr),
       sku: line.sku,
       qty: line.qty,
       unit: line.unit as ProductUnit,
-      lineTotalMinor: line.lineTotalMinor,
+      lineTotalMinor: line.chargedMinor,
+      taxUsdCents: line.taxUsdCents,
+      taxPaymentMinor: line.taxPaymentMinor,
     })),
     subtotalUsdCents: priced.subtotalUsdCents,
     netUsdCents: priced.netUsdCents,
@@ -864,12 +1522,22 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     discountPaymentMinor: priced.discountPaymentMinor,
     totalDueMinor: priced.totalDueMinor,
     rateUnitsPerUsd: rate?.unitsPerUsd ?? null,
-    tenderedMinor,
-    changeMinor,
-    shamcashReceiptNo: data.paymentMethod === 'shamcash' ? shamcashReceiptNo : null,
+    tenderedMinor: storedTenderedMinor,
+    changeMinor: storedChangeMinor,
+    shamcashReceiptNo: storedShamcashReceiptNo,
+    taxUsdCents: priced.taxUsdCents,
+    taxPaymentMinor: priced.taxPaymentMinor,
+    taxInclusive: priced.taxInclusive,
+    customerName,
+    note,
+    pointsEarned,
+    pointsRedeemed,
+    payments: receiptPayments,
+    taxNumber: settings.taxNumber,
+    receiptFooter: settings.receiptFooter,
+    cashier,
   };
 
-  const actorEmail = context.data?.actor?.email ?? null;
   const pendingReceiptNo = `BH-PENDING-${requestId}`;
 
   // 10. One transaction: sale + items + stock + ledger.
@@ -883,8 +1551,11 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
             converted_subtotal_minor, discount_payment_minor, discount_currency,
             total_due_minor, tendered_minor, change_minor, shamcash_receipt_no,
             duplicate_acknowledged, receipt_snapshot, client_request_id, actor,
-            created_at)
-         VALUES (?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            created_at,
+            customer_id, customer_name, note, tax_usd_cents, tax_payment_minor,
+            tax_inclusive, points_earned, points_redeemed, points_paid_usd_cents)
+         VALUES (?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         pendingReceiptNo,
@@ -893,7 +1564,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
         priced.subtotalUsdCents,
         priced.discountUsdCents,
         priced.netUsdCents,
-        data.paymentMethod,
+        storedPaymentMethod,
         data.paymentCurrency,
         rate?.id ?? null,
         rate?.unitsPerUsd ?? null,
@@ -901,14 +1572,23 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
         priced.discountPaymentMinor,
         data.paymentCurrency,
         priced.totalDueMinor,
-        tenderedMinor,
-        changeMinor,
-        data.paymentMethod === 'shamcash' ? shamcashReceiptNo : null,
+        storedTenderedMinor,
+        storedChangeMinor,
+        storedShamcashReceiptNo,
         duplicateAcknowledged,
         JSON.stringify(receiptSnapshot),
         requestId,
         actorEmail,
         createdAt,
+        customer?.id ?? null,
+        customerName,
+        note,
+        priced.taxUsdCents,
+        priced.taxPaymentMinor,
+        priced.taxInclusive ? 1 : 0,
+        pointsEarned,
+        pointsRedeemed,
+        pointsPaidUsdCents,
       ),
   ];
 
@@ -921,9 +1601,11 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
               qty, base_qty, unit_price_usd_cents, unit_price_minor,
               line_total_minor, net_line_total_minor, unit_cost_usd_cents,
               gross_line_total_usd_cents, allocated_discount_usd_cents,
-              net_line_total_usd_cents, profit_usd_cents)
+              net_line_total_usd_cents, profit_usd_cents,
+              tax_rate_bp, tax_usd_cents, tax_payment_minor, net_ex_tax_usd_cents)
            VALUES ((SELECT id FROM sales WHERE client_request_id = ?),
-                   ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                   ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                   ?, ?, ?, ?)`,
         )
         .bind(
           requestId,
@@ -938,15 +1620,45 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           line.unitPriceUsdCents,
           line.unitPriceMinor,
           line.lineTotalMinor,
-          line.lineTotalMinor,
+          line.netLineTotalMinor,
           line.unitCostUsdCents,
           line.grossUsdCents,
           line.discountUsdCents,
           line.netUsdCents,
           line.profitUsdCents,
+          line.taxRateBp,
+          line.taxUsdCents,
+          line.taxPaymentMinor,
+          line.netExTaxUsdCents,
         ),
     );
   });
+
+  for (const payment of resolvedPayments) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO sale_payments
+             (sale_id, method, amount_payment_minor, tendered_payment_minor,
+              change_payment_minor, usd_cents, points, reference,
+              shamcash_receipt_no, created_at)
+           VALUES ((SELECT id FROM sales WHERE client_request_id = ?),
+                   ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          requestId,
+          payment.method,
+          payment.appliedMinor,
+          payment.tenderedMinor,
+          payment.changeMinor,
+          payment.usdCents,
+          payment.points,
+          payment.reference,
+          payment.shamcashReceiptNo,
+          createdAt,
+        ),
+    );
+  }
 
   // The `on_hand >= 0` CHECK is the race backstop: a decrement that
   // would drive stock negative fails the CHECK and rolls back the whole
@@ -974,6 +1686,27 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
                    (SELECT id FROM sales WHERE client_request_id = ?), ?)`,
         )
         .bind(line.productId, -line.baseQty, requestId, actorEmail),
+    );
+  }
+
+  if (customer) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE customers
+              SET loyalty_points = loyalty_points + ?,
+                  total_spent_usd_cents = total_spent_usd_cents + ?,
+                  visits = visits + 1,
+                  credit_balance_usd_cents = credit_balance_usd_cents + ?,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(
+          pointsEarned - pointsRedeemed,
+          priced.netUsdCents,
+          creditAppliedUsdCents,
+          customer.id,
+        ),
     );
   }
 
