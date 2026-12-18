@@ -1,6 +1,6 @@
 ﻿/**
- * Settings page (v2) — six-tab layout over the shop settings store:
- * Store, Currencies & Rates, Tax & Invoicing, Loyalty, Security, and
+ * Settings page (v2) — five-tab layout over the shop settings store:
+ * Store, Currencies & Rates, Tax & Invoicing, Security, and
  * Data & Backup. Deep link `section=<tab>` selects a tab and clears the
  * query so refreshes return to the default tab.
  */
@@ -10,7 +10,6 @@ import {
   Database,
   Percent,
   ShieldCheck,
-  Star,
   Store,
   type LucideIcon,
 } from 'lucide-react'
@@ -24,18 +23,16 @@ import { useAppStore } from '../store/useAppStore'
 import { StoreTab } from '../components/settings/StoreTab'
 import { CurrenciesTab } from '../components/settings/CurrenciesTab'
 import { TaxTab } from '../components/settings/TaxTab'
-import { LoyaltyTab } from '../components/settings/LoyaltyTab'
 import { SecurityTab } from '../components/settings/SecurityTab'
 import { DataTab } from '../components/settings/DataTab'
 
-const SECTION_KEYS = ['store', 'currencies', 'tax', 'loyalty', 'security', 'data'] as const
+const SECTION_KEYS = ['store', 'currencies', 'tax', 'security', 'data'] as const
 type Section = (typeof SECTION_KEYS)[number]
 
 const SECTIONS: readonly { key: Section; icon: LucideIcon }[] = [
   { key: 'store', icon: Store },
   { key: 'currencies', icon: Coins },
   { key: 'tax', icon: Percent },
-  { key: 'loyalty', icon: Star },
   { key: 'security', icon: ShieldCheck },
   { key: 'data', icon: Database },
 ]
@@ -71,10 +68,13 @@ export default function SettingsPage({
   // Deep link: `#/settings?section=security` → open that tab, then clear the query.
   useEffect(() => {
     const requested = params?.section
-    if (requested && (SECTION_KEYS as readonly string[]).includes(requested)) {
-      setActiveSection(requested as Section)
-      navigate('settings')
-    }
+    if (!requested) return
+    setActiveSection(
+      (SECTION_KEYS as readonly string[]).includes(requested)
+        ? (requested as Section)
+        : 'store',
+    )
+    navigate('settings')
   }, [params?.section])
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -93,7 +93,7 @@ export default function SettingsPage({
       <div className="mx-auto w-full max-w-[1120px]">
         <PageHeader title={s.title} description={s.subtitle} />
 
-        {/* Tab strip — six pill buttons with icons */}
+        {/* Tab strip — five pill buttons with icons */}
         <div
           role="tablist"
           aria-label={s.tabsAria}
@@ -146,8 +146,6 @@ export default function SettingsPage({
               />
             ) : activeSection === 'tax' ? (
               <TaxTab settings={settings} refreshSettings={refreshSettings} />
-            ) : activeSection === 'loyalty' ? (
-              <LoyaltyTab settings={settings} refreshSettings={refreshSettings} />
             ) : activeSection === 'security' ? (
               <SecurityTab
                 pinEnabled={pinEnabled}

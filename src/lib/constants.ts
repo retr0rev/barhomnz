@@ -366,11 +366,12 @@ export const PRODUCT_UNITS: readonly ProductUnit[] = [
 
 export const UNIT_LABELS: Record<ProductUnit, Bi> = {
   piece: { ar: 'قطعة', en: 'Piece' },
-  dozen: { ar: 'درزن', en: 'Dozen' },
+  // Keep the shop's original Barhomnz unit names (1.5): دستة / طقم / سيريه / كرت.
+  dozen: { ar: 'دستة', en: 'Dozen' },
   set: { ar: 'طقم', en: 'Set' },
-  pack: { ar: 'عبوة', en: 'Pack' },
+  pack: { ar: 'سيريه', en: 'Pack' },
   kg: { ar: 'كيلوغرام', en: 'Kilogram' },
-  carton: { ar: 'كرتون', en: 'Carton' },
+  carton: { ar: 'كرت', en: 'Carton' },
 }
 
 /** Base unit factor setting keys for secondary units. */

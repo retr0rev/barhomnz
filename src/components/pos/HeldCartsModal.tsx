@@ -1,7 +1,7 @@
 /**
  * Held orders modal for the POS (Barhomnz 2.0).
  *
- * Lists parked carts with label, item/customer badges, saved total in its
+ * Lists parked carts with label, item badge, saved total in its
  * currency, relative time and note, and lets the cashier resume or delete
  * them.
  */
@@ -98,9 +98,6 @@ export function HeldCartsModal({
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="truncate text-[13px] font-semibold text-ink">{cart.label}</p>
                     <Badge tone="neutral">{formatItemCount(cart.itemCount, lang)}</Badge>
-                    {cart.customerName ? (
-                      <Badge tone="brand">{cart.customerName}</Badge>
-                    ) : null}
                   </div>
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted">
                     <span>{formatRelativeTime(cart.createdAt, lang)}</span>

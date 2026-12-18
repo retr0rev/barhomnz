@@ -81,12 +81,10 @@ const ar = {
     all: 'السجل',
     emptyTitle: 'لا توجد فواتير بعد',
     emptyDescription: 'ابدأ أول عملية بيع من نقطة البيع.',
-    walkIn: 'عميل نقدي',
   },
   footer: {
     baseNote:
       'جميع القيم محسوبة بالأساس بالدولار الأمريكي (USD) وتُحوَّل للعرض بسعر الصرف الحالي.',
-    customers: '{count} عميل',
   },
 }
 
@@ -166,12 +164,10 @@ const en: typeof ar = {
     all: 'History',
     emptyTitle: 'No invoices yet',
     emptyDescription: 'Start your first sale from the point of sale.',
-    walkIn: 'Walk-in customer',
   },
   footer: {
     baseNote:
       'All values are stored in US dollars (USD) and converted for display at the current exchange rate.',
-    customers: '{count} customers',
   },
 }
 

@@ -21,8 +21,7 @@ import {
   type ReceiptItemDtoV2,
   type ReceiptPaymentDto,
 } from '../lib/receiptFromSale'
-import { printReceipt } from '../lib/receipt'
-import { generateReceiptPdf } from '../lib/pdf'
+import { receiptElementToPdfBlob } from '../lib/receiptDomPdf'
 import { saveBlob } from '../lib/download'
 import {
   formatBusinessDate,
@@ -340,8 +339,6 @@ export function ReceiptView({
   const showLegacyTendered =
     explicitPayments === null && receipt.tenderedMinor !== null && receipt.tenderedMinor !== undefined
 
-  const pointsEarned = receipt.pointsEarned ?? 0
-  const pointsRedeemed = receipt.pointsRedeemed ?? 0
   const footerText = receipt.receiptFooter || settings?.receiptFooter || s.thankYou
   const refundState = (sale as unknown as Record<string, unknown> | undefined)?.['refundState'] as
     | string
@@ -470,11 +467,6 @@ export function ReceiptView({
             {s.cashier}: {receipt.cashier}
           </div>
         ) : null}
-        {receipt.customerName ? (
-          <div className="col-span-2">
-            {s.customer}: {receipt.customerName}
-          </div>
-        ) : null}
         {statusLabel ? (
           <div
             className="col-span-2 font-medium"
@@ -529,7 +521,7 @@ export function ReceiptView({
               metaParts.push(formatMoney(unitPriceMinor, code, lang))
             }
             if (discountMinorLine !== undefined && discountMinorLine > 0) {
-              metaParts.push(`${s.discount} -${formatMoney(discountMinorLine, code, lang)}`)
+              metaParts.push(`${s.discount} ${formatMoney(-discountMinorLine, code, lang)}`)
             }
             if (taxRateBp > 0) {
               metaParts.push(`${s.tax} ${formatPercentBp(taxRateBp, 0, lang)}`)
@@ -572,7 +564,7 @@ export function ReceiptView({
       <div className="mt-2.5 space-y-1 text-[11px]">
         <Row label={s.subtotal} value={formatMoney(receipt.convertedSubtotalMinor, code, lang)} />
         {discountMinor > 0 ? (
-          <Row label={s.discount} value={`- ${formatMoney(discountMinor, code, lang)}`} />
+          <Row label={s.discount} value={formatMoney(-discountMinor, code, lang)} />
         ) : null}
         {taxPaymentMinor > 0 ? (
           <Row
@@ -606,11 +598,7 @@ export function ReceiptView({
         {payments.map((payment, index) => (
           <Row
             key={`${payment.method}-${index}`}
-            label={
-              payment.method === 'points' && payment.points && payment.points > 0
-                ? `${methodLabel(payment.method)} (${payment.points} ${s.pointsUnit})`
-                : methodLabel(payment.method)
-            }
+            label={methodLabel(payment.method)}
             value={formatMoney(payment.amountMinor, code, lang)}
           />
         ))}
@@ -622,16 +610,6 @@ export function ReceiptView({
         ) : null}
         {changeMinor > 0 ? (
           <Row label={s.change} value={formatMoney(changeMinor, code, lang)} />
-        ) : null}
-        {pointsEarned > 0 ? (
-          <div className="text-[9.5px]" style={{ color: '#047857' }}>
-            {s.pointsEarned}: <span className="num">+{pointsEarned}</span>
-          </div>
-        ) : null}
-        {pointsRedeemed > 0 ? (
-          <div className="text-[9.5px]" style={{ color: '#475569' }}>
-            {s.pointsRedeemed}: <span className="num">{pointsRedeemed}</span>
-          </div>
         ) : null}
       </div>
 
@@ -653,7 +631,7 @@ export function ReceiptView({
                   ? ` · ${reasonLabel(row.reasonText) || row.reasonText}`
                   : ''}
               </span>
-              <span className="num">- {formatMoney(row.totalMinor, code, lang)}</span>
+              <span className="num">{formatMoney(-row.totalMinor, code, lang)}</span>
             </div>
           ))}
         </div>
@@ -728,29 +706,26 @@ export function ReceiptModal({ open, onClose, sale, refund, returns }: ReceiptMo
   if (!open || !receipt) return null
 
   const isRefund = refund !== null && refund !== undefined
-  const printOptions = {
-    lang,
-    ...(isRefund
-      ? { kind: 'refund' as const, originalReceiptNo: sale?.receiptNo }
-      : {}),
-    ...(receipt.receiptFooter || settings?.receiptFooter
-      ? { footerText: receipt.receiptFooter || settings?.receiptFooter }
-      : {}),
-  }
 
   const handlePrint = () => {
-    try {
-      printReceipt(receipt as unknown as ReceiptDto, printOptions)
-    } catch {
-      toast.error(s.pdfError)
-    }
+    // Print the receipt already rendered in the modal via the #receipt-print
+    // rules in index.css; the short delay lets the browser settle layout.
+    window.setTimeout(() => window.print(), 30)
   }
 
   const handleDownload = async () => {
     if (downloading) return
     setDownloading(true)
     try {
-      const blob = await generateReceiptPdf(receipt as unknown as ReceiptDto, printOptions)
+      const element = document.getElementById('receipt-print')
+      if (!element) throw new Error('Receipt preview is not mounted')
+      if (document.fonts?.ready) {
+        await document.fonts.ready
+      }
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => window.setTimeout(resolve, 30))
+      })
+      const blob = await receiptElementToPdfBlob(element)
       const filename = `receipt-${(isRefund ? 'refund-' : '') + receipt.receiptNo}.pdf`
       const saved = await saveBlob(blob, filename)
       if (saved) toast.success(s.pdfSaved)

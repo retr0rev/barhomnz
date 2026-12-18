@@ -1,7 +1,7 @@
 {
   "name": "barhomnz",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -28,6 +28,7 @@
     "arabic-reshaper": "^1.1.0",
     "bidi-js": "^1.1.0",
     "clsx": "^2.1.1",
+    "html2canvas": "^1.4.1",
     "jspdf": "^2.5.2",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",

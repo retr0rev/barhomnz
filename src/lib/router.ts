@@ -6,10 +6,10 @@ export const ROUTES = [
   'products',
   'inventory',
   'purchases',
-  'customers',
   'sales',
   'reports',
   'shifts',
+  'expenses',
   'settings',
 ] as const
 

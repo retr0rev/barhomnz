@@ -21,11 +21,11 @@ import DashboardPage from './pages/DashboardPage'
 import PosPage from './pages/PosPage'
 import ProductsPage from './pages/ProductsPage'
 import InventoryPage from './pages/InventoryPage'
-import CustomersPage from './pages/CustomersPage'
 import SalesPage from './pages/SalesPage'
 import PurchasesPage from './pages/PurchasesPage'
 import ReportsPage from './pages/ReportsPage'
 import ShiftsPage from './pages/ShiftsPage'
+import ExpensesPage from './pages/ExpensesPage'
 import SettingsPage from './pages/SettingsPage'
 
 function renderPage(route: Route, params: Record<string, string>) {
@@ -38,8 +38,6 @@ function renderPage(route: Route, params: Record<string, string>) {
       return <ProductsPage params={params} />
     case 'inventory':
       return <InventoryPage params={params} />
-    case 'customers':
-      return <CustomersPage params={params} />
     case 'sales':
       return <SalesPage params={params} />
     case 'purchases':
@@ -48,6 +46,8 @@ function renderPage(route: Route, params: Record<string, string>) {
       return <ReportsPage params={params} />
     case 'shifts':
       return <ShiftsPage />
+    case 'expenses':
+      return <ExpensesPage params={params} />
     case 'settings':
       return <SettingsPage params={params} />
     default:

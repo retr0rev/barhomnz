@@ -3,7 +3,7 @@
  *
  * Layout and UX follow Raseed's POS: left product area (header, held orders,
  * currency switch, barcode/search input, category chips, favorite filter,
- * card grid) and a right cart panel (customer, lines with unit + manual
+ * card grid) and a right cart panel (lines with unit + manual
  * payment-currency price, discount, live tax/total, F9 checkout).
  *
  * Pricing is computed client-side with `saleCalc` (`calcCartTotals`) as a
@@ -20,7 +20,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import {
-  ChevronLeft,
   CircleCheck,
   History,
   Minus,
@@ -31,17 +30,14 @@ import {
   Star,
   Tag,
   Trash2,
-  UserRound,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { CurrencyCode, ProductUnit } from '../../shared/types'
 import {
-  customersApi,
   heldCartsApi,
   parseSettingsV2,
   productsApi,
-  type CustomerDto,
   type HeldCartDto,
   type ProductSummary,
   type SaleDtoV2,
@@ -57,6 +53,7 @@ import {
   displayBasePriceMinor,
   initialUnitForProduct,
   parseHeldPayload,
+  rateUnits,
   unitOptionsForLine,
   type DiscountState,
   type PosLine,
@@ -67,12 +64,11 @@ import {
   formatMoney,
   formatPercentBp,
   formatQty,
-  getInitials,
   normalizeDigits,
   parseMoneyInput,
   toMajorInput,
 } from '../lib/format'
-import { formatRateDisplay, isRateStale } from '../lib/rates'
+import { convertUsdCentsToCurrencyMinor, formatRateDisplay, isRateStale } from '../lib/rates'
 import { useLoad } from '../lib/hooks'
 import { navigate } from '../lib/router'
 import { CategoryIcon } from '../lib/icons'
@@ -92,7 +88,6 @@ import { PageHeader } from '../components/kit/PageHeader'
 import { Segmented } from '../components/kit/Segmented'
 import { Skeleton } from '../components/kit/Skeleton'
 import { DiscountModal } from '../components/pos/DiscountModal'
-import { CustomerPickerModal } from '../components/pos/CustomerPickerModal'
 import { HeldCartsModal } from '../components/pos/HeldCartsModal'
 import { PaymentModal } from '../components/pos/PaymentModal'
 import { ReceiptModal } from '../components/ReceiptView'
@@ -352,7 +347,6 @@ export default function PosPage() {
 
   const [lines, setLines] = useState<PosLine[]>([])
   const [priceTexts, setPriceTexts] = useState<Record<number, string>>({})
-  const [customer, setCustomer] = useState<CustomerDto | null>(null)
   const [discount, setDiscount] = useState<DiscountState>(null)
   const [note, setNote] = useState('')
   const [currency, setCurrency] = useState<CurrencyCode>(settings.defaultCurrency)
@@ -361,7 +355,6 @@ export default function PosPage() {
   const [categoryId, setCategoryId] = useState<number | 'all'>('all')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
 
-  const [customerOpen, setCustomerOpen] = useState(false)
   const [discountOpen, setDiscountOpen] = useState(false)
   const [heldOpen, setHeldOpen] = useState(false)
   const [holdOpen, setHoldOpen] = useState(false)
@@ -484,7 +477,6 @@ export default function PosPage() {
   /* ----------------------------- modals ----------------------------- */
 
   const anyModal =
-    customerOpen ||
     discountOpen ||
     heldOpen ||
     holdOpen ||
@@ -651,7 +643,6 @@ export default function PosPage() {
   const resetCart = () => {
     setLines([])
     setPriceTexts({})
-    setCustomer(null)
     setDiscount(null)
     setNote('')
     setQuery('')
@@ -763,14 +754,12 @@ export default function PosPage() {
           unit: line.unit,
           unitPriceMinor: line.unitPriceMinor,
         })),
-        customerId: customer?.id ?? null,
         discount,
         currency,
         note,
       }
       await heldCartsApi.create({
         label,
-        customerId: customer?.id ?? null,
         payload: JSON.stringify(payload),
         totalMinor: totals.totalDueMinor,
         currency,
@@ -844,16 +833,6 @@ export default function PosPage() {
       return
     }
 
-    let nextCustomer: CustomerDto | null = null
-    if (payload.customerId !== null) {
-      try {
-        const list = await customersApi.list()
-        nextCustomer = list.find((entry) => entry.id === payload.customerId) ?? null
-      } catch {
-        nextCustomer = null
-      }
-    }
-
     const nextTexts: Record<number, string> = {}
     for (const line of nextLines) {
       nextTexts[line.productId] =
@@ -861,7 +840,6 @@ export default function PosPage() {
     }
     setLines(nextLines)
     setPriceTexts(nextTexts)
-    setCustomer(nextCustomer)
     setDiscount(payload.discount)
     setCurrency(targetCurrency)
     setNote(payload.note)
@@ -1191,6 +1169,20 @@ export default function PosPage() {
               const name = productName(product)
               const salePrice = product.salePriceUsdCents ?? 0
               const basePrice = displayBasePriceMinor(product, currency, calcRate)
+              const costUsd = product.costUsdCents ?? 0
+              let costFormatted = formatMoney(costUsd, 'USD', lang)
+              if (currency !== 'USD') {
+                try {
+                  const costMinor = convertUsdCentsToCurrencyMinor(
+                    costUsd,
+                    currency,
+                    rateUnits(calcRate),
+                  )
+                  costFormatted = formatMoney(costMinor, currency, lang)
+                } catch {
+                  costFormatted = formatMoney(costUsd, 'USD', lang)
+                }
+              }
               const out = product.onHand <= 0
               const threshold = product.lowStockThreshold ?? settings.lowStockThreshold
               const low = !out && threshold > 0 && product.onHand <= threshold
@@ -1223,17 +1215,17 @@ export default function PosPage() {
                       ) : null}
                       {out ? (
                         <Badge tone="danger">{s.pos.outOfStockBadge}</Badge>
+                      ) : inCartQty > 0 ? (
+                        <Badge tone={full ? 'warning' : 'brand'}>
+                          {fill(s.pos.inCartBadge, {
+                            qty: formatQty(inCartQty, lang),
+                          })}
+                        </Badge>
                       ) : low ? (
                         <Badge tone="warning">
                           {fill(s.pos.lowStockBadge, {
                             qty: formatQty(product.onHand, lang),
                           })}
-                        </Badge>
-                      ) : inCartQty > 0 ? (
-                        <Badge tone={full ? 'warning' : 'brand'}>
-                          {full
-                            ? s.pos.maxInCartBadge
-                            : fill(s.pos.inCartBadge, { qty: formatQty(inCartQty, lang) })}
                         </Badge>
                       ) : null}
                     </div>
@@ -1260,11 +1252,19 @@ export default function PosPage() {
                               {formatMoney(salePrice, 'USD', lang)}
                             </p>
                           ) : null}
+                          <p className="num truncate text-[10px] text-muted">
+                            {s.pos.capitalLabel}: {costFormatted}
+                          </p>
                         </>
                       ) : (
-                        <p className="truncate font-display text-[13px] font-semibold leading-6 text-muted">
-                          {s.pos.manualPrice}
-                        </p>
+                        <>
+                          <p className="truncate text-[10px] leading-4 text-muted">
+                            {s.pos.capitalLabel}
+                          </p>
+                          <p className="num truncate font-display text-[15px] font-semibold leading-5 text-ink">
+                            {costFormatted}
+                          </p>
+                        </>
                       )}
                     </div>
                     <span
@@ -1322,44 +1322,6 @@ export default function PosPage() {
               </Button>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setCustomerOpen(true)}
-            aria-label={s.cart.customerOpenAria}
-            className="mx-4 mt-3 flex items-center gap-2.5 rounded-2xl border border-line bg-surface-2 px-3 py-2.5 text-start transition hover:border-brand/30 hover:bg-brand-soft/40"
-          >
-            {customer ? (
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent text-[11px] font-bold text-[#2b1a05]">
-                {getInitials(customer.name)}
-              </span>
-            ) : (
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface text-muted ring-1 ring-line">
-                <UserRound className="size-4" />
-              </span>
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[12.5px] font-medium text-ink">
-                {customer ? customer.name : s.cart.customerPlaceholder}
-              </span>
-              <span className="block truncate text-[10.5px] text-muted">
-                {customer
-                  ? `${customer.phone ?? s.cart.customerNoPhone} · ${fill(s.cart.customerPoints, { points: customer.loyaltyPoints })}`
-                  : s.cart.customerHint}
-              </span>
-            </span>
-            {customer && customer.creditBalanceUsdCents > 0 ? (
-              <Badge tone="danger">
-                {fill(s.cart.customerDebtBadge, {
-                  amount: formatMoney(customer.creditBalanceUsdCents, 'USD', lang),
-                })}
-              </Badge>
-            ) : (
-              <ChevronLeft
-                className={cn('size-4 shrink-0 text-muted', lang === 'en' && 'rotate-180')}
-              />
-            )}
-          </button>
 
           <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4">
             {lines.length === 0 ? (
@@ -1549,13 +1511,6 @@ export default function PosPage() {
         onApply={setDiscount}
       />
 
-      <CustomerPickerModal
-        open={customerOpen}
-        onClose={() => setCustomerOpen(false)}
-        onSelect={setCustomer}
-        selectedId={customer?.id ?? null}
-      />
-
       <HeldCartsModal
         open={heldOpen}
         onClose={() => setHeldOpen(false)}
@@ -1604,10 +1559,7 @@ export default function PosPage() {
           </Field>
           <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[12.5px]">
             <span className="min-w-0 truncate text-muted">
-              {fill(s.held.summaryLine, {
-                items: formatItemCount(lines.length, lang),
-                customer: customer ? customer.name : s.held.noCustomer,
-              })}
+              {formatItemCount(lines.length, lang)}
             </span>
             <span className="num shrink-0 font-semibold text-ink">
               {formatMoney(totals.totalDueMinor, currency, lang)}
@@ -1638,8 +1590,6 @@ export default function PosPage() {
         totals={totals}
         currency={currency}
         rate={calcRate}
-        customer={customer}
-        pointValueUsdCents={settings.loyaltyPointValueUsdCents}
         note={note}
         onNoteChange={setNote}
         onSuccess={handleSaleSuccess}

@@ -105,6 +105,7 @@ describe('receiptHtml', () => {
     expect(html).toContain('الأصناف');
     expect(html).toContain('شكراً لزيارتكم');
     expect(html).toContain('Thank you');
+    expect(html).toContain('نقطة البيع والمخزون');
     expect(html).toContain('lang="ar"');
     expect(html).toContain('dir="rtl"');
     expect(html).not.toContain('TOTAL DUE');
@@ -116,8 +117,15 @@ describe('receiptHtml', () => {
     expect(html).toContain('dir="ltr"');
     expect(html).toContain('TOTAL DUE');
     expect(html).toContain('ITEMS');
+    expect(html).toContain('POS &amp; Inventory');
     expect(html).toContain('09/12/2026');
     expect(html).not.toContain('الإجمالي المستحق');
+  });
+
+  it('labels the seller as البائع instead of الكاشير', () => {
+    const html = receiptHtml({ ...usdCashFixture, cashier: 'سارة' });
+    expect(html).toContain('البائع: سارة');
+    expect(html).not.toContain('الكاشير');
   });
 
   it('omits the discount row when the discount is zero and shows it when > 0', () => {

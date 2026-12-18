@@ -5,7 +5,6 @@ import { NAV_GROUPS } from '../lib/nav'
 import { navigate, type Route } from '../lib/router'
 import { BrandMark } from './BrandMark'
 import { cn } from '../lib/cn'
-import { getInitials } from '../lib/format'
 import { APP_VERSION } from '../lib/version'
 import { useI18n } from '../i18n'
 import { tr } from '../i18n/v2/tr'
@@ -151,9 +150,6 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
             collapsed && 'flex-col bg-transparent p-0',
           )}
         >
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-[12px] font-bold text-[#2b1a05]">
-            {getInitials(userName, '؟')}
-          </div>
           {!collapsed ? (
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12.5px] font-medium text-sidebar-ink">{userName}</p>

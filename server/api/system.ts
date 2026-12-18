@@ -11,7 +11,7 @@
  *   one transaction deletes every business table while keeping
  *   `users`, `sessions`, `settings`, `exchange_rates` and `app_security`.
  *   `demo` additionally seeds a deterministic sample catalog (5 categories,
- *   10 products with opening stock, 4 customers, 2 suppliers).
+ *   10 products with opening stock, 2 suppliers).
  */
 import type { Actor } from './_lib/auth';
 import { findUserByUsername, verifyPassword } from './_lib/auth';
@@ -110,13 +110,6 @@ const DEMO_PRODUCTS: readonly DemoProduct[] = [
   { sku: 'DEMO-009', nameEn: 'Olive Oil 500ml', nameAr: 'زيت زيتون 500مل', categoryEn: 'Grocery', unit: 'piece', costUsdCents: 450, salePriceUsdCents: 750, onHand: 28, reorderPoint: 5 },
   { sku: 'DEMO-010', nameEn: 'Chocolate Bar', nameAr: 'لوح شوكولاتة', categoryEn: 'Snacks', unit: 'piece', costUsdCents: 50, salePriceUsdCents: 100, onHand: 4, reorderPoint: 5 },
 ];
-
-const DEMO_CUSTOMERS = [
-  { name: 'أبو أحمد الحلبي', phone: '0900123456', email: 'ahmad@example.com', address: 'حي الشيخ طه', notes: 'عميل دائم' },
-  { name: 'سارة العبد الله', phone: '0911223344', email: 'sara@example.com', address: null, notes: null },
-  { name: 'محمد خير الدين', phone: '0933445566', email: null, address: 'شارع بغداد', notes: null },
-  { name: 'ليلى الحسن', phone: '0944556677', email: 'layla@example.com', address: null, notes: 'تسوّق أسبوعيًا للبيت' },
-] as const;
 
 const DEMO_SUPPLIERS = [
   { name: 'مؤسسة الأصيل للتوريدات', phone: '0212556677', email: 'info@alaseel.example', address: 'إسطنبول — الفاتح', notes: 'توريد أسبوعي للمشروبات والألبان' },
@@ -271,19 +264,6 @@ function appendDemoSeedStatements(db: DatabaseHandle, statements: PreparedStatem
           .bind(product.sku, product.onHand),
       );
     }
-  }
-
-  for (const customer of DEMO_CUSTOMERS) {
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO customers
-             (name, phone, email, address, notes, loyalty_points,
-              credit_balance_usd_cents, total_spent_usd_cents, visits)
-           VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0)`,
-        )
-        .bind(customer.name, customer.phone, customer.email, customer.address, customer.notes),
-    );
   }
 
   for (const supplier of DEMO_SUPPLIERS) {

@@ -1,0 +1,108 @@
+/**
+ * Expenses page strings (Barhomnz 2.1).
+ */
+const ar = {
+  title: 'المصروفات',
+  subtitle:
+    'سجل المصروفات التشغيلية المدفوعة من درج الوردية — تُخصم من النقد المتوقع للوردية ومن صافي الربح.',
+  add: 'إضافة مصروف',
+  refresh: 'تحديث',
+  from: 'من تاريخ',
+  to: 'إلى تاريخ',
+  listTitle: 'قائمة المصروفات',
+  listSubtitle: 'الأحدث أولاً',
+  empty: 'لا توجد مصروفات في هذه الفترة',
+  emptyDesc: 'سجّل المصروفات التشغيلية (إيجار، رواتب، كهرباء…) لتظهر هنا وتُخصم من الأرباح.',
+  loadError: 'تعذّر تحميل المصروفات',
+  retry: 'إعادة المحاولة',
+  rangeError: 'تاريخ البداية يجب أن يكون قبل تاريخ النهاية.',
+  stats: {
+    total: 'إجمالي المصروفات',
+    totalHint: 'المصروفات المسجلة في الفترة (USD)',
+    count: 'عدد المصروفات',
+    countHint: 'بدون المصروفات الملغاة',
+    cash: 'المدفوع نقداً',
+    cashHint: 'من درج النقد (USD)',
+    shamcash: 'المدفوع شام كاش',
+    shamcashHint: 'من رصيد شام كاش (USD)',
+    voidedHint: 'ملغى: {count}',
+  },
+  table: {
+    date: 'التاريخ',
+    category: 'التصنيف',
+    note: 'البيان',
+    method: 'طريقة الدفع',
+    amount: 'المبلغ',
+    usd: 'المقابل بالدولار',
+    status: 'الحالة',
+    active: 'مسجل',
+    voided: 'ملغى',
+    voidButton: 'إلغاء',
+    voidAria: 'إلغاء المصروف {label}',
+    voidedReason: 'سبب الإلغاء: {reason}',
+    actor: 'بواسطة {actor}',
+    noNote: '—',
+    rowShift: 'وردية #{id}',
+  },
+  method: {
+    cash: 'نقدي',
+    shamcash: 'شام كاش',
+  },
+  loadMoreNote: 'تُعرض كل مصروفات الفترة المحددة.',
+  dollars: 'دولار أمريكي',
+};
+
+const en: typeof ar = {
+  title: 'Expenses',
+  subtitle:
+    'Operating expenses paid from the shift drawer — deducted from the expected drawer cash and from net profit.',
+  add: 'Add expense',
+  refresh: 'Refresh',
+  from: 'From',
+  to: 'To',
+  listTitle: 'Expense list',
+  listSubtitle: 'Newest first',
+  empty: 'No expenses in this period',
+  emptyDesc: 'Record operating expenses (rent, salaries, utilities…) so they appear here and reduce profit.',
+  loadError: 'Could not load expenses',
+  retry: 'Retry',
+  rangeError: 'The start date must be before the end date.',
+  stats: {
+    total: 'Total expenses',
+    totalHint: 'Expenses recorded in the period (USD)',
+    count: 'Expense count',
+    countHint: 'Excluding voided expenses',
+    cash: 'Paid in cash',
+    cashHint: 'From the cash drawer (USD)',
+    shamcash: 'Paid via ShamCash',
+    shamcashHint: 'From ShamCash balance (USD)',
+    voidedHint: 'Voided: {count}',
+  },
+  table: {
+    date: 'Date',
+    category: 'Category',
+    note: 'Description',
+    method: 'Payment method',
+    amount: 'Amount',
+    usd: 'USD equivalent',
+    status: 'Status',
+    active: 'Recorded',
+    voided: 'Voided',
+    voidButton: 'Void',
+    voidAria: 'Void expense {label}',
+    voidedReason: 'Void reason: {reason}',
+    actor: 'by {actor}',
+    noNote: '—',
+    rowShift: 'Shift #{id}',
+  },
+  method: {
+    cash: 'Cash',
+    shamcash: 'ShamCash',
+  },
+  loadMoreNote: 'All expenses in the selected period are shown.',
+  dollars: 'US Dollar',
+};
+
+const expensesStrings = { ar, en };
+export type ExpensesStrings = typeof ar;
+export default expensesStrings;

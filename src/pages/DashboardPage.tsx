@@ -575,7 +575,6 @@ export default function DashboardPage() {
                   const state =
                     sale.refundState ??
                     (sale.status === 'refunded' ? 'refunded' : 'completed')
-                  const customer = sale.customerName?.trim() || s.recentSales.walkIn
                   return (
                     <button
                       key={sale.id}
@@ -596,7 +595,7 @@ export default function DashboardPage() {
                           </Badge>
                         </span>
                         <span className="mt-0.5 block truncate text-[10.5px] text-muted">
-                          {customer} · {formatRelativeTime(sale.createdAt, lang)}
+                          {formatRelativeTime(sale.createdAt, lang)}
                         </span>
                       </span>
                       <span className="num shrink-0 text-[12.5px] font-semibold text-ink">
@@ -614,8 +613,7 @@ export default function DashboardPage() {
           <span>{s.footer.baseNote}</span>
           <span className="inline-flex items-center gap-1.5">
             <Wallet className="size-3.5" />
-            {formatProductCount(data.totalProducts, lang)} ·{' '}
-            {fill(s.footer.customers, { count: fmtCount(data.totalCustomers) })}
+            {formatProductCount(data.totalProducts, lang)}
           </span>
         </div>
       </div>

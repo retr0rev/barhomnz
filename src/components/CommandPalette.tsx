@@ -10,7 +10,6 @@ import {
   Search,
   ShoppingCart,
   Sun,
-  UserPlus,
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
@@ -75,22 +74,13 @@ export function CommandPalette({
         run: () => navigate('products', { action: 'new' }),
       },
       {
-        id: 'add-customer',
-        label: c.addCustomer.label,
-        hint: c.addCustomer.hint,
-        icon: UserPlus,
-        keywords: c.addCustomer.keywords,
-        group: 'quick',
-        run: () => navigate('customers', { action: 'new' }),
-      },
-      {
         id: 'add-expense',
         label: c.addExpense.label,
         hint: c.addExpense.hint,
         icon: ReceiptText,
         keywords: c.addExpense.keywords,
         group: 'quick',
-        run: () => navigate('reports', { action: 'expense' }),
+        run: () => navigate('expenses', { action: 'new' }),
       },
       {
         id: 'shift',

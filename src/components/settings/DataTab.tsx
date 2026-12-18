@@ -42,7 +42,7 @@ import {
   type SettingsStrings,
 } from './shared'
 
-const CSV_KINDS = ['products', 'customers', 'sales', 'inventory', 'purchases'] as const
+const CSV_KINDS = ['products', 'sales', 'inventory', 'purchases'] as const
 type CsvKind = (typeof CSV_KINDS)[number]
 
 type Lang = 'ar' | 'en'
@@ -75,7 +75,6 @@ function DbInfoCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
         { label: s.data.dbSize, value: formatFileSize(info.data.sizeBytes, lang) },
         { label: s.data.dbProducts, value: formatNumber(info.data.productCount, 0, 0, lang) },
         { label: s.data.dbSales, value: formatNumber(info.data.salesCount, 0, 0, lang) },
-        { label: s.data.dbCustomers, value: formatNumber(info.data.customerCount, 0, 0, lang) },
       ]
     : []
 
@@ -133,7 +132,7 @@ function DbInfoCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
               {s.data.reveal}
             </Button>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {tiles.map((tile) => (
               <div
                 key={tile.label}

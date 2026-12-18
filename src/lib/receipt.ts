@@ -184,9 +184,10 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
           receipt: 'إيصال رقم',
           refund: 'استرداد',
           original: 'الإيصال الأصلي',
+          tagline: 'نقطة البيع والمخزون',
           tax: 'الضريبة',
           customer: 'العميل',
-          cashier: 'الكاشير',
+          cashier: 'البائع',
           taxNumber: 'الرقم الضريبي',
           note: 'ملاحظة',
           pointsEarned: 'نقاط مكتسبة',
@@ -214,6 +215,7 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
           receipt: 'Receipt',
           refund: 'REFUND',
           original: 'Original receipt',
+          tagline: 'POS & Inventory',
           tax: 'Tax',
           customer: 'Customer',
           cashier: 'Cashier',
@@ -444,6 +446,7 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
   const headerBlocks: string[] = [
     `<div class="shop-name-ar" dir="auto">${escapeHtml(shop.nameAr)}</div>`,
     `<div class="shop-name-en" dir="auto">${escapeHtml(shop.nameEn)}</div>`,
+    `<div class="shop-tagline" dir="auto">${escapeHtml(L.tagline)}</div>`,
   ];
   if (shop.phone !== null) {
     headerBlocks.push(
@@ -510,6 +513,7 @@ export function receiptHtml(dto: ReceiptDto, opts: ReceiptHtmlOptions = {}): str
     '.receipt { width: 80mm; margin: 0 auto; padding: 3mm 4mm 6mm; }',
     '.shop-name-ar { font-size: 20px; font-weight: 700; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }',
     '.shop-name-en { font-size: 13px; font-weight: 700; text-align: center; overflow-wrap: anywhere; }',
+    '.shop-tagline { font-size: 11px; text-align: center; color: #333; overflow-wrap: anywhere; }',
     '.shop-contact { font-size: 11px; text-align: center; overflow-wrap: anywhere; }',
     '.banner { font-size: 14px; font-weight: 700; border: 1px solid #000; padding: 2mm; margin: 3mm 0; text-align: center; overflow-wrap: anywhere; }',
     '.banner-sub { font-size: 10px; font-weight: 400; margin-top: 1mm; }',

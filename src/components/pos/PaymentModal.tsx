@@ -1,10 +1,10 @@
 /**
  * POS payment modal (Barhomnz 2.0).
  *
- * Single-method grid (cash / ShamCash / card / wallet / credit) plus split
- * payments (cash / ShamCash / card / wallet / credit / loyalty points).
- * Builds the v2 `SaleCreateInput` (`payments[]`, discount, customer, note,
- * currency) with legacy `paymentMethod` fields kept for single cash/shamcash.
+ * Single-method grid (cash / ShamCash / card / wallet) plus split payments
+ * (cash / ShamCash / card / wallet).
+ * Builds the v2 `SaleCreateInput` (`payments[]`, discount, note, currency)
+ * with legacy `paymentMethod` fields kept for single cash/shamcash.
  *
  * Idempotency / ambiguous-failure lifecycle:
  * - a `clientRequestId` is generated lazily on the first submit and frozen
@@ -24,7 +24,6 @@ import {
   CircleCheck,
   Plus,
   RotateCw,
-  Star,
   Trash2,
   Wallet,
 } from 'lucide-react'
@@ -38,22 +37,13 @@ import {
   ApiRequestError,
   newClientRequestId,
   salesApi,
-  type CustomerDto,
   type SaleCreateInput,
   type SaleDtoV2,
   type SalePaymentInput,
 } from '../../lib/api'
 import { isAmbiguousSaleError } from '../../lib/checkout'
-import {
-  maxRedeemablePoints,
-  pointsPaymentMinor,
-  type CartTotals,
-} from '../../lib/saleCalc'
-import {
-  convertCurrencyMinorToUsdCents,
-  formatRateDisplay,
-  type RateInput,
-} from '../../lib/rates'
+import type { CartTotals } from '../../lib/saleCalc'
+import { formatRateDisplay, type RateInput } from '../../lib/rates'
 import {
   parseDuplicateEarlier,
   rateUnits,
@@ -71,7 +61,6 @@ import {
   formatItemCount,
   formatMoney,
   formatQty,
-  normalizeDigits,
   parseMoneyInput,
   toMajorInput,
 } from '../../lib/format'
@@ -86,27 +75,19 @@ import { Input } from '../kit/Input'
 import { Modal } from '../kit/Modal'
 import { Textarea } from '../kit/Textarea'
 
-type SingleMethod = 'cash' | 'shamcash' | 'card' | 'wallet' | 'credit'
+type SingleMethod = 'cash' | 'shamcash' | 'card' | 'wallet'
 
-const SINGLE_METHODS: readonly SingleMethod[] = [
-  'cash',
-  'shamcash',
-  'card',
-  'wallet',
-  'credit',
-]
+const SINGLE_METHODS: readonly SingleMethod[] = ['cash', 'shamcash', 'card', 'wallet']
 
 interface SplitRow {
   key: string
   method: SalePaymentMethod
   amountStr: string
-  pointsStr: string
   receipt: string
 }
 
 interface ComputedRow extends SplitRow {
   amount: number
-  points: number
   valid: boolean
   error?: string
 }
@@ -126,8 +107,6 @@ export interface PaymentModalProps {
   currency: CurrencyCode
   /** Today's rate for the payment currency (`null` for USD). */
   rate: RateInput
-  customer: CustomerDto | null
-  pointValueUsdCents: number
   note: string
   onNoteChange: (note: string) => void
   onSuccess: (sale: SaleDtoV2) => void
@@ -150,8 +129,6 @@ export function PaymentModal({
   totals,
   currency,
   rate,
-  customer,
-  pointValueUsdCents,
   note,
   onNoteChange,
   onSuccess,
@@ -197,8 +174,6 @@ export function PaymentModal({
   const rateText = rateUnits(rate)
   const baseTotalUsd = totals.netUsdCents
 
-  const customerPoints = customer?.loyaltyPoints ?? 0
-
   /* ----------------------------- single ----------------------------- */
 
   const singleTender = parseMoneyInput(cashReceived, currency)
@@ -212,63 +187,23 @@ export function PaymentModal({
       ? singleTenderValid
       : singleMethod === 'shamcash'
         ? receiptTrimmed !== ''
-        : singleMethod === 'credit'
-          ? customer !== null
-          : true)
+        : true)
 
   /* ------------------------------ split ----------------------------- */
 
   const computeRow = (row: SplitRow): ComputedRow => {
-    if (row.method === 'points') {
-      const digits = normalizeDigits(row.pointsStr).replace(/[^\d]/g, '')
-      const pts = digits ? parseInt(digits, 10) : 0
-      if (!customer) {
-        return { ...row, amount: 0, points: 0, valid: false, error: s.payment.rowErrCustomer }
-      }
-      if (!pts || pts <= 0) {
-        return { ...row, amount: 0, points: 0, valid: false, error: s.payment.rowErrPointsEmpty }
-      }
-      if (pts > customer.loyaltyPoints) {
-        return {
-          ...row,
-          amount: 0,
-          points: pts,
-          valid: false,
-          error: fill(s.payment.rowErrPointsExceed, { points: customer.loyaltyPoints }),
-        }
-      }
-      let amount = 0
-      try {
-        amount = pointsPaymentMinor(pts, pointValueUsdCents, currency, rate)
-      } catch {
-        amount = 0
-      }
-      if (amount <= 0) {
-        return {
-          ...row,
-          amount: 0,
-          points: pts,
-          valid: false,
-          error: s.payment.rowErrPointsValue,
-        }
-      }
-      return { ...row, amount, points: pts, valid: true }
-    }
     const amt = parseMoneyInput(row.amountStr, currency)
     if (!Number.isFinite(amt) || amt < 0) {
-      return { ...row, amount: 0, points: 0, valid: false, error: s.payment.rowErrAmount }
+      return { ...row, amount: 0, valid: false, error: s.payment.rowErrAmount }
     }
     if (amt === 0) {
-      // Zero rows are ignored at submit; do not flag receipt/customer.
-      return { ...row, amount: 0, points: 0, valid: true }
-    }
-    if (row.method === 'credit' && !customer) {
-      return { ...row, amount: 0, points: 0, valid: false, error: s.payment.rowErrCustomer }
+      // Zero rows are ignored at submit; do not flag the receipt.
+      return { ...row, amount: 0, valid: true }
     }
     if (row.method === 'shamcash' && row.receipt.trim() === '') {
-      return { ...row, amount: 0, points: 0, valid: false, error: s.payment.rowErrReceipt }
+      return { ...row, amount: 0, valid: false, error: s.payment.rowErrReceipt }
     }
-    return { ...row, amount: amt, points: 0, valid: true }
+    return { ...row, amount: amt, valid: true }
   }
 
   const computedRows = rows.map(computeRow)
@@ -279,10 +214,6 @@ export function PaymentModal({
   )
   const cashTotal = computedRows.reduce(
     (sum, row) => (row.method === 'cash' ? sum + (row.valid ? row.amount : 0) : sum),
-    0,
-  )
-  const creditTotal = computedRows.reduce(
-    (sum, row) => (row.method === 'credit' ? sum + (row.valid ? row.amount : 0) : sum),
     0,
   )
   const remaining = Math.max(0, total - paidTotal)
@@ -335,9 +266,6 @@ export function PaymentModal({
       statusMessage = s.payment.ready
       statusTone = 'success'
     }
-  } else if (singleMethod === 'credit' && !customer) {
-    statusMessage = s.errors.customerRequired
-    statusTone = 'danger'
   } else if (singleMethod === 'cash') {
     if (cashReceived.trim() === '') {
       statusMessage = s.payment.cashEmptyHint
@@ -375,10 +303,9 @@ export function PaymentModal({
     cashReceived,
     shamcashReceipt,
     note,
-    customerId: customer?.id ?? null,
     total,
     currency,
-    rows: rows.map((row) => [row.method, row.amountStr, row.pointsStr, row.receipt]),
+    rows: rows.map((row) => [row.method, row.amountStr, row.receipt]),
   })
 
   useEffect(() => {
@@ -397,50 +324,14 @@ export function PaymentModal({
   const enterSplit = () => {
     setError(null)
     setMode('split')
-    const next: SplitRow[] = []
-    if (customer && customer.loyaltyPoints > 0 && pointValueUsdCents > 0 && total > 0) {
-      const pts = maxRedeemablePoints(
-        customer.loyaltyPoints,
-        total,
-        pointValueUsdCents,
-        currency,
-        rate,
-      )
-      if (pts > 0) {
-        let ptsAmount = 0
-        try {
-          ptsAmount = pointsPaymentMinor(pts, pointValueUsdCents, currency, rate)
-        } catch {
-          ptsAmount = 0
-        }
-        if (ptsAmount > 0) {
-          next.push({
-            key: newRowKey(),
-            method: 'points',
-            amountStr: '',
-            pointsStr: String(pts),
-            receipt: '',
-          })
-          next.push({
-            key: newRowKey(),
-            method: 'cash',
-            amountStr: toMajorInput(Math.max(0, total - ptsAmount), currency),
-            pointsStr: '',
-            receipt: '',
-          })
-        }
-      }
-    }
-    if (next.length === 0) {
-      next.push({
+    setRows([
+      {
         key: newRowKey(),
         method: 'cash',
         amountStr: toMajorInput(total, currency),
-        pointsStr: '',
         receipt: '',
-      })
-    }
-    setRows(next)
+      },
+    ])
   }
 
   const addRow = () => {
@@ -452,7 +343,6 @@ export function PaymentModal({
         key: newRowKey(),
         method: rem > 0 ? 'card' : 'cash',
         amountStr: toMajorInput(rem > 0 ? rem : 0, currency),
-        pointsStr: '',
         receipt: '',
       },
     ])
@@ -466,40 +356,9 @@ export function PaymentModal({
     setRows((previous) =>
       previous.map((row) => {
         if (row.key !== key) return row
-        const otherPaid = previous
-          .filter((entry) => entry.key !== key)
-          .reduce((sum, entry) => {
-            const computed = computeRow(entry)
-            return sum + (computed.valid ? computed.amount : 0)
-          }, 0)
-        const rem = Math.max(0, total - otherPaid)
-        if (method === 'points') {
-          const pts = customer
-            ? maxRedeemablePoints(
-                customer.loyaltyPoints,
-                rem,
-                pointValueUsdCents,
-                currency,
-                rate,
-              )
-            : 0
-          return {
-            ...row,
-            method,
-            amountStr: '',
-            pointsStr: pts > 0 ? String(pts) : '',
-            receipt: '',
-          }
-        }
-        const amountStr =
-          row.method === 'points' && row.amountStr.trim() === ''
-            ? toMajorInput(rem, currency)
-            : row.amountStr
         return {
           ...row,
           method,
-          amountStr,
-          pointsStr: '',
           receipt: method === 'shamcash' ? row.receipt : '',
         }
       }),
@@ -520,7 +379,6 @@ export function PaymentModal({
       })),
       paymentCurrency: currency,
       discountTotalMinor: totals.discountPaymentMinor,
-      customerId: customer?.id ?? null,
       note: note.trim() ? note.trim() : null,
     }
     if (acknowledgeDuplicate) base.acknowledgeDuplicateShamcash = true
@@ -545,7 +403,6 @@ export function PaymentModal({
     const payments: SalePaymentInput[] = computedRows
       .filter((row) => row.valid && row.amount > 0)
       .map((row): SalePaymentInput => {
-        if (row.method === 'points') return { method: 'points', points: row.points }
         if (row.method === 'shamcash') {
           return {
             method: 'shamcash',
@@ -665,26 +522,13 @@ export function PaymentModal({
 
   const quickCash = quickCashOptions(currency, total)
 
-  let creditUsd = 0
-  if (creditTotal > 0) {
-    try {
-      creditUsd = convertCurrencyMinorToUsdCents(creditTotal, currency, rate)
-    } catch {
-      creditUsd = 0
-    }
-  }
-
-  const description = customer
-    ? fill(s.payment.descWithCustomer, { name: customer.name })
-    : s.payment.descNoCustomer
-
   return (
     <>
       <Modal
         open={open}
         onClose={onClose}
         title={s.payment.title}
-        description={description}
+        description={s.payment.description}
         icon={<Wallet className="size-5" />}
         size="lg"
         dismissible={!submitting && !pendingUnknown && duplicateEarlier === null}
@@ -772,19 +616,6 @@ export function PaymentModal({
                   qty: formatQty(totals.qtyTotal, lang),
                 })}
               </span>
-              {customer && customerPoints > 0 ? (
-                <span className="flex items-center gap-1 text-accent">
-                  <Star className="size-3.5" />
-                  {fill(s.payment.customerPoints, { points: customerPoints })}
-                </span>
-              ) : null}
-              {customer && customer.creditBalanceUsdCents > 0 ? (
-                <span className="num">
-                  {fill(s.payment.customerDebt, {
-                    amount: formatMoney(customer.creditBalanceUsdCents, 'USD', lang),
-                  })}
-                </span>
-              ) : null}
             </div>
           </div>
 
@@ -798,17 +629,15 @@ export function PaymentModal({
                   <p className="mb-2 text-[12.5px] font-medium text-ink">
                     {s.payment.methodTitle}
                   </p>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {SINGLE_METHODS.map((method) => {
                       const Icon = PAYMENT_ICONS[method]
                       const active = singleMethod === method
-                      const disabled = method === 'credit' && !customer
                       const label = singleMethodLabel(method)
                       return (
                         <button
                           key={method}
                           type="button"
-                          disabled={disabled}
                           aria-pressed={active}
                           onClick={() => {
                             setSingleMethod(method)
@@ -827,11 +656,6 @@ export function PaymentModal({
                       )
                     })}
                   </div>
-                  {!customer ? (
-                    <p className="mt-1.5 text-[11px] text-muted">
-                      {s.payment.customerRequiredNote}
-                    </p>
-                  ) : null}
                 </div>
 
                 {singleMethod === 'cash' ? (
@@ -925,18 +749,7 @@ export function PaymentModal({
                       </div>
                     ) : null}
                   </div>
-                ) : singleMethod === 'credit' ? (
-                  <div className="flex items-start gap-2.5 rounded-2xl border border-warning/25 bg-warning-soft px-4 py-3 text-[12px] leading-6 text-warning">
-                    <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                    <div>
-                      {fill(s.payment.creditWarning, {
-                        amount: formatMoney(total, currency, lang),
-                        name: customer?.name ?? '—',
-                        usd: formatMoney(baseTotalUsd, 'USD', lang),
-                      })}
-                    </div>
-                  </div>
-                ) : (
+                ) : singleMethod === 'card' || singleMethod === 'wallet' ? (
                   <div className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[12.5px]">
                     <span className="text-muted">
                       {fill(s.payment.cardChargeNote, {
@@ -947,7 +760,7 @@ export function PaymentModal({
                       {formatMoney(total, currency, lang)}
                     </span>
                   </div>
-                )}
+                ) : null}
 
                 <button
                   type="button"
@@ -956,7 +769,6 @@ export function PaymentModal({
                 >
                   <Plus className="size-3.5" />
                   {s.payment.enterSplit}
-                  {customer && customerPoints > 0 ? s.payment.enterSplitPointsHint : ''}
                 </button>
               </>
             ) : (
@@ -976,10 +788,7 @@ export function PaymentModal({
                 </div>
                 {rows.map((row) => {
                   const comp = computeRow(row)
-                  const availablePoints = customerPoints
                   const methodLabel = singleMethodLabel(row.method)
-                  const creditDisabled = !customer
-                  const pointsDisabled = !customer || availablePoints <= 0
                   return (
                     <div
                       key={row.key}
@@ -1003,54 +812,21 @@ export function PaymentModal({
                             <option value="wallet">
                               {SALE_PAYMENT_METHOD_LABELS.wallet[lang]}
                             </option>
-                            <option value="credit" disabled={creditDisabled}>
-                              {fill(s.payment.rowCustomerOption, {
-                                suffix: creditDisabled ? ` ${s.payment.rowCustomerSuffix}` : '',
-                              })}
-                            </option>
-                            <option value="points" disabled={pointsDisabled}>
-                              {SALE_PAYMENT_METHOD_LABELS.points[lang]}
-                            </option>
                           </select>
                         </div>
                         <div className="min-w-0 flex-1 space-y-1.5">
-                          {row.method === 'points' ? (
-                            <Input
-                              inputMode="numeric"
-                              value={row.pointsStr}
-                              onChange={(e) =>
-                                updateRow(row.key, {
-                                  pointsStr: normalizeDigits(e.target.value).replace(/[^\d]/g, ''),
-                                })
-                              }
-                              placeholder={fill(s.payment.rowPointsPlaceholder, {
-                                points: availablePoints,
-                              })}
-                              aria-label={`${methodLabel}: ${s.payment.rowPointsAria}`}
-                              trailing={
-                                <span className="text-[11px] text-muted">
-                                  {s.payment.rowPointsSuffix}
-                                </span>
-                              }
-                              className="num"
-                              invalid={!comp.valid}
-                            />
-                          ) : (
-                            <Input
-                              inputMode="decimal"
-                              value={row.amountStr}
-                              onChange={(e) =>
-                                updateRow(row.key, { amountStr: e.target.value })
-                              }
-                              placeholder={s.payment.rowAmountPlaceholder}
-                              aria-label={`${methodLabel}: ${s.payment.rowAmountAria}`}
-                              trailing={
-                                <span className="text-[11px] text-muted">{symbol}</span>
-                              }
-                              className="num"
-                              invalid={!comp.valid}
-                            />
-                          )}
+                          <Input
+                            inputMode="decimal"
+                            value={row.amountStr}
+                            onChange={(e) => updateRow(row.key, { amountStr: e.target.value })}
+                            placeholder={s.payment.rowAmountPlaceholder}
+                            aria-label={`${methodLabel}: ${s.payment.rowAmountAria}`}
+                            trailing={
+                              <span className="text-[11px] text-muted">{symbol}</span>
+                            }
+                            className="num"
+                            invalid={!comp.valid}
+                          />
                           {row.method === 'shamcash' ? (
                             <Input
                               value={row.receipt}
@@ -1078,21 +854,11 @@ export function PaymentModal({
                       <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px]">
                         <span className={comp.valid ? 'text-muted' : 'text-danger'}>
                           {comp.valid
-                            ? row.method === 'points'
-                              ? fill(s.payment.rowPointsValue, {
-                                  points: comp.points,
-                                  amount: formatMoney(comp.amount, currency, lang),
-                                })
-                              : comp.amount > 0
-                                ? formatMoney(comp.amount, currency, lang)
-                                : s.payment.rowZeroNote
+                            ? comp.amount > 0
+                              ? formatMoney(comp.amount, currency, lang)
+                              : s.payment.rowZeroNote
                             : comp.error}
                         </span>
-                        {row.method === 'points' ? (
-                          <span className="shrink-0 text-muted">
-                            {fill(s.payment.rowAvailablePoints, { points: availablePoints })}
-                          </span>
-                        ) : null}
                       </div>
                     </div>
                   )
@@ -1105,26 +871,6 @@ export function PaymentModal({
                 >
                   {s.payment.addRow}
                 </Button>
-                {customer && customerPoints > 0 && pointValueUsdCents > 0 ? (
-                  <p className="text-[11px] leading-5 text-muted">
-                    {fill(s.payment.pointsNote, {
-                      points: customerPoints,
-                      value: formatMoney(pointValueUsdCents, 'USD', lang),
-                    })}
-                  </p>
-                ) : null}
-                {creditTotal > 0 ? (
-                  <div className="flex items-start gap-2.5 rounded-2xl border border-warning/25 bg-warning-soft px-4 py-3 text-[12px] leading-6 text-warning">
-                    <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                    <div>
-                      {fill(s.payment.creditWarning, {
-                        amount: formatMoney(creditTotal, currency, lang),
-                        name: customer?.name ?? '—',
-                        usd: formatMoney(creditUsd, 'USD', lang),
-                      })}
-                    </div>
-                  </div>
-                ) : null}
               </div>
             )}
 

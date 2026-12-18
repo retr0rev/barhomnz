@@ -831,7 +831,7 @@ async function main() {
   eq(resetDemo.status, 200, 'reset demo → 200', resetDemo.data);
   const demoProducts = await api('GET', '/api/products');
   eq(demoProducts.data?.length, 10, 'demo seeded 10 products');
-  check((await api('GET', '/api/customers')).data?.length === 4, 'demo seeded 4 customers');
+  check((await api('GET', '/api/customers')).data?.length === 0, 'demo no longer seeds customers');
   check((await api('GET', '/api/suppliers')).data?.length >= 2, 'demo seeded suppliers');
   const demoKpis = await api('GET', '/api/inventory/kpis');
   eq(demoKpis.status, 200, 'demo inventory kpis');

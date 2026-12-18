@@ -7,6 +7,17 @@ A complete offline point-of-sale and inventory desktop app for a household-goods
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
 
+## What's new in 2.1
+
+- Standalone **Expenses** page under Management (period filter, totals, full history, add/void).
+- POS polish: cost price ("رأس المال") shown directly on product cards, in-cart count badge at full stock,
+  currency symbol hides while typing exchange rates, original unit names restored (دستة / سيريه / كرت).
+- Receipt: print the on-screen receipt, download a WYSIWYG PDF of the same receipt, show the
+  «نقطة البيع والمخزون» tagline, and use «البائع» instead of «الكاشير».
+- Removed the customers & loyalty feature set (customers page, POS customer picker, points/credit/debt,
+  loyalty settings tab) and removed the initials avatar next to the cashier name.
+- Unit names restored to the original shop wording: قطعة · دستة · طقم · سيريه · كيلوغرام · كرت.
+
 ## What's new in 2.0
 
 - Redesigned interface in Barhomnz's indigo/slate/amber identity with logo, light + dark themes,

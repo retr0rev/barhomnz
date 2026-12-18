@@ -137,6 +137,9 @@ export function CurrenciesTab({
     SYP: formatRateInput(rates?.SYP?.unitsPerUsd ?? ''),
   }))
   const [rateErrors, setRateErrors] = useState<Partial<Record<RateCurrency, string>>>({})
+  // Hide the trailing currency symbol while the owner is typing a rate so it
+  // never sits on top of the digits.
+  const [focusedRate, setFocusedRate] = useState<RateCurrency | null>(null)
   const [saving, setSaving] = useState(false)
   const [defaultCurrency, setDefaultCurrency] = useState<CurrencyCode>(
     settings.defaultCurrency,
@@ -436,9 +439,15 @@ export function CurrenciesTab({
                         dir="ltr"
                         value={inputs[code]}
                         onChange={(event) => updateRate(code, event.target.value)}
+                        onFocus={() => setFocusedRate(code)}
+                        onBlur={() => setFocusedRate((prev) => (prev === code ? null : prev))}
                         className="num pe-12 text-[16px] font-semibold"
                         trailing={
-                          <span className="text-[11px] font-medium text-muted">{meta.symbol}</span>
+                          focusedRate === code || inputs[code].trim() !== '' ? undefined : (
+                            <span className="text-[11px] font-medium text-muted">
+                              {meta.symbol}
+                            </span>
+                          )
                         }
                         invalid={invalidLive || Boolean(error)}
                         aria-invalid={invalidLive || Boolean(error)}

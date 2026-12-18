@@ -19,7 +19,7 @@ import {
   type InventoryKpis,
 } from '../lib/api'
 import { useLoad } from '../lib/hooks'
-import { formatDate, getInitials } from '../lib/format'
+import { formatDate } from '../lib/format'
 import { navigate, type Route } from '../lib/router'
 import { cn } from '../lib/cn'
 import { useI18n } from '../i18n'
@@ -183,20 +183,11 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
           )}
         </button>
 
-        {username ? (
-          <div
-            className="hidden size-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-[11px] font-bold text-brand md:flex"
-            title={username}
-          >
-            {getInitials(username, '؟')}
-          </div>
-        ) : null}
-
         <button
           type="button"
           onClick={onSignOut}
           aria-label={s.topbar.signOutAria}
-          title={s.topbar.signOut}
+          title={username ? `${s.topbar.signOut} — ${username}` : s.topbar.signOut}
           className="flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-muted transition hover:bg-danger-soft hover:text-danger"
         >
           <LogOut className="size-[17px]" />

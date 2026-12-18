@@ -49,10 +49,6 @@ const ar = {
         label: 'المبيعات',
         description: 'سجل الفواتير والمرتجعات',
       },
-      customers: {
-        label: 'العملاء',
-        description: 'العملاء والولاء والمديونيات',
-      },
       products: {
         label: 'المنتجات',
         description: 'إدارة المنتجات والأسعار والتصنيفات',
@@ -72,6 +68,10 @@ const ar = {
       shifts: {
         label: 'الصندوق',
         description: 'الورديات والنقدية',
+      },
+      expenses: {
+        label: 'المصروفات',
+        description: 'سجل المصروفات التشغيلية للوردية',
       },
       settings: {
         label: 'الإعدادات',
@@ -134,11 +134,6 @@ const ar = {
         label: 'إضافة منتج جديد',
         hint: 'أضف صنفًا إلى الكتالوج',
         keywords: 'منتج جديد صنف إضافة كتالوج add product item catalog',
-      },
-      addCustomer: {
-        label: 'إضافة عميل جديد',
-        hint: 'سجّل عميلاً للولاء والمديونيات',
-        keywords: 'عميل جديد زبون إضافة add customer client',
       },
       addExpense: {
         label: 'إضافة مصروف',
@@ -283,10 +278,6 @@ const en: typeof ar = {
         label: 'Sales',
         description: 'Invoice and refund history',
       },
-      customers: {
-        label: 'Customers',
-        description: 'Customers, loyalty and credit balances',
-      },
       products: {
         label: 'Products',
         description: 'Manage products, prices and categories',
@@ -306,6 +297,10 @@ const en: typeof ar = {
       shifts: {
         label: 'Shifts',
         description: 'Shifts and cash drawer',
+      },
+      expenses: {
+        label: 'Expenses',
+        description: 'Record and review drawer operating expenses',
       },
       settings: {
         label: 'Settings',
@@ -368,11 +363,6 @@ const en: typeof ar = {
         label: 'Add new product',
         hint: 'Add an item to the catalog',
         keywords: 'add product new item catalog',
-      },
-      addCustomer: {
-        label: 'Add new customer',
-        hint: 'Register a customer for loyalty and credit',
-        keywords: 'add customer new client loyalty',
       },
       addExpense: {
         label: 'Add expense',

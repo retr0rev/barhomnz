@@ -1,6 +1,6 @@
 ﻿/**
- * Sales page (Barhomnz 2.0) — invoice history, detail drawer, reprint and
- * customer return flow.
+ * Sales page (Barhomnz 2.0) — invoice history, detail drawer and
+ * return flow.
  *
  * Layout/UX follows Raseed's SalesPage, adapted to Barhomnz's v2 API:
  *  - list filters via `salesApi.list({ query, status, days })`
@@ -110,6 +110,9 @@ const PERIOD_DAYS: Record<PeriodValue, number> = {
 
 const RETURN_FORM_ID = 'return-sale-form'
 
+/** Refund methods offered in the return modal (store credit is not supported). */
+const RETURN_REFUND_METHODS = REFUND_METHODS.filter((method) => method !== 'credit')
+
 /* ------------------------------------------------------------------ */
 /* Small pure helpers                                                  */
 /* ------------------------------------------------------------------ */
@@ -131,8 +134,6 @@ function returnErrorMessage(err: unknown, s: SalesStrings): string {
         return s.errWindowExpired
       case 'NO_OPEN_SHIFT':
         return s.errNoOpenShift
-      case 'CUSTOMER_REQUIRED':
-        return s.creditRequiresCustomer
       case 'SHAMCASH_REFUND_NOT_CONFIRMED':
         return s.shamcashRequired
       case 'INVALID_RETURN_LINES':
@@ -326,7 +327,6 @@ function SalesTableSkeleton({ label }: { label: string }) {
         <div key={i} className="flex items-center gap-5 px-5 py-4">
           <Skeleton className="h-3.5 w-24 shrink-0" />
           <Skeleton className="hidden h-3.5 w-28 shrink-0 sm:block" />
-          <Skeleton className="hidden h-3.5 w-24 shrink-0 md:block" />
           <Skeleton className="hidden h-3.5 w-16 shrink-0 lg:block" />
           <Skeleton className="hidden h-6 w-24 shrink-0 rounded-full xl:block" />
           <Skeleton className="hidden h-6 w-20 shrink-0 rounded-full sm:block" />
@@ -410,9 +410,6 @@ function SaleDetailContent({
     return map
   }, [refunds])
 
-  const pointsEarned = sale.pointsEarned ?? 0
-  const pointsRedeemed = sale.pointsRedeemed ?? 0
-
   return (
     <div className="space-y-5">
       {/* Invoice meta & status */}
@@ -434,7 +431,6 @@ function SaleDetailContent({
             value={<span className="num">{formatDateTime(sale.createdAt, lang)}</span>}
           />
           <MetaItem label={s.metaCashier} value={cashier} />
-          <MetaItem label={s.metaCustomer} value={sale.customerName ?? s.cashCustomer} />
           <MetaItem
             label={s.metaCurrency}
             value={
@@ -592,26 +588,6 @@ function SaleDetailContent({
             mutedValue={changeDueMinor === 0}
           />
         </div>
-        {pointsEarned > 0 || pointsRedeemed > 0 ? (
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-2.5 text-[11.5px] text-muted">
-            {pointsEarned > 0 ? (
-              <span>
-                {s.pointsEarned}:{' '}
-                <span className="num font-medium text-success">
-                  +{formatNumber(pointsEarned, 0, 0, lang)}
-                </span>
-              </span>
-            ) : null}
-            {pointsRedeemed > 0 ? (
-              <span>
-                {s.pointsRedeemed}:{' '}
-                <span className="num font-medium text-ink">
-                  {formatNumber(pointsRedeemed, 0, 0, lang)}
-                </span>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
       </section>
 
       {/* Payments */}
@@ -652,13 +628,6 @@ function SaleDetailContent({
                     <div className="min-w-0 flex-1">
                       <p className="text-[12.5px] font-medium leading-5 text-ink">
                         {localizedBi(SALE_PAYMENT_METHOD_LABELS[payment.method], payment.method, lang)}
-                        {payment.method === 'points' && payment.points > 0 ? (
-                          <span className="font-normal text-muted">
-                            {' '}
-                            · <span className="num">{formatNumber(payment.points, 0, 0, lang)}</span>{' '}
-                            {s.pointsUnit}
-                          </span>
-                        ) : null}
                       </p>
                       {reference ? (
                         <p className="mt-0.5 truncate text-[11px] text-muted">
@@ -737,8 +706,6 @@ function SaleDetailContent({
                     ? 'bg-warning'
                     : 'bg-muted'
               const refundCode = refund.paymentCurrency
-              const creditUsdCents = refund.creditUsdCents ?? 0
-              const pointsReversed = refund.pointsReversed ?? 0
               return (
                 <div key={refund.id} className="rounded-[18px] border border-line bg-surface p-4">
                   <div className="flex items-start justify-between gap-3">
@@ -785,22 +752,6 @@ function SaleDetailContent({
                       <span className={cn('size-1.5 rounded-full', restockDot)} aria-hidden="true" />
                       {restockLabel}
                     </span>
-                    {pointsReversed > 0 ? (
-                      <span>
-                        {s.pointsReversed}:{' '}
-                        <span className="num font-medium text-warning">
-                          {formatNumber(pointsReversed, 0, 0, lang)}
-                        </span>
-                      </span>
-                    ) : null}
-                    {method === 'credit' ? (
-                      <span>
-                        {s.creditAdded}:{' '}
-                        <span className="num font-medium text-ink">
-                          {formatMoney(creditUsdCents > 0 ? creditUsdCents : refund.netUsdCents, 'USD', lang)}
-                        </span>
-                      </span>
-                    ) : null}
                     {refund.actor ? (
                       <span>
                         {s.metaCashier}: {refund.actor}
@@ -856,7 +807,6 @@ function ReturnSaleModal({
 }) {
   const code = sale.paymentCurrency
   const taxInclusive = sale.taxInclusive === true
-  const hasCustomer = sale.customerId !== null && sale.customerId !== undefined
 
   const returnable = useMemo(
     () =>
@@ -916,8 +866,6 @@ function ReturnSaleModal({
   const trimmedReasonText = reasonText.trim()
   const reasonError =
     reasonChip !== null || trimmedReasonText !== '' ? null : s.reasonRequired
-  const methodError =
-    refundMethod === 'credit' && !hasCustomer ? s.creditRequiresCustomer : null
   const shamcashError =
     refundMethod === 'shamcash' && !shamcashConfirmed ? s.shamcashRequired : null
   const hasLineErrors = Object.keys(lineErrors).length > 0
@@ -948,7 +896,6 @@ function ReturnSaleModal({
       hasLineErrors ||
       selected.length === 0 ||
       reasonError !== null ||
-      methodError !== null ||
       shamcashError !== null
     ) {
       const focusId = firstLineError
@@ -957,9 +904,7 @@ function ReturnSaleModal({
           ? `return-qty-${returnable[0]?.line.id ?? ''}`
           : reasonError !== null
             ? 'return-reason-text'
-            : shamcashError !== null
-              ? 'return-shamcash-confirm'
-              : 'return-method'
+            : 'return-shamcash-confirm'
       window.setTimeout(() => {
         const el = document.getElementById(focusId)
         if (el) {
@@ -1217,8 +1162,6 @@ function ReturnSaleModal({
               label={s.refundMethodLabel}
               required
               htmlFor="return-method"
-              error={methodError}
-              hint={hasCustomer ? s.refundMethodHintCustomer : s.refundMethodHintNoCustomer}
             >
               <Select
                 id="return-method"
@@ -1227,10 +1170,9 @@ function ReturnSaleModal({
                   setRefundMethod(e.target.value as RefundMethod)
                   setFormError(null)
                 }}
-                invalid={Boolean(methodError)}
               >
-                {REFUND_METHODS.map((method) => (
-                  <option key={method} value={method} disabled={method === 'credit' && !hasCustomer}>
+                {RETURN_REFUND_METHODS.map((method) => (
+                  <option key={method} value={method}>
                     {tr(REFUND_METHOD_LABELS[method], lang)}
                   </option>
                 ))}
@@ -1736,7 +1678,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                   )
                 ) : (
                   <div className="thin-scroll overflow-x-auto">
-                    <table className="w-full min-w-[1080px] border-collapse text-start">
+                    <table className="w-full min-w-[960px] border-collapse text-start">
                       <thead>
                         <tr className="border-b border-line bg-surface-2 text-[11.5px] font-medium text-muted">
                           <th
@@ -1750,12 +1692,6 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                             className="whitespace-nowrap px-3.5 py-3 text-start font-medium"
                           >
                             {s.colDate}
-                          </th>
-                          <th
-                            scope="col"
-                            className="whitespace-nowrap px-3.5 py-3 text-start font-medium"
-                          >
-                            {s.colCustomer}
                           </th>
                           <th
                             scope="col"
@@ -1819,19 +1755,6 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                               <td className="whitespace-nowrap px-3.5 py-3.5">
                                 <span className="num text-[12px] leading-5 text-muted">
                                   {formatDateTime(sale.createdAt, lang)}
-                                </span>
-                              </td>
-                              <td className="px-3.5 py-3.5">
-                                <span
-                                  title={sale.customerName ?? undefined}
-                                  className={cn(
-                                    'block max-w-[160px] truncate text-[12.5px] leading-5',
-                                    sale.customerName
-                                      ? 'font-medium text-ink'
-                                      : 'text-muted',
-                                  )}
-                                >
-                                  {sale.customerName ?? s.cashCustomer}
                                 </span>
                               </td>
                               <td className="whitespace-nowrap px-3.5 py-3.5">
