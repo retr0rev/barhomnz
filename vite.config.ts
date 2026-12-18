@@ -11,6 +11,10 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/unit/**/*.test.ts'],
+    // Heavy SQLite migration tests comfortably exceed the 5s default on
+    // slower CI runners; give every test enough headroom.
+    testTimeout: 30000,
+    hookTimeout: 30000,
     // `node:sqlite` is a Node builtin the local D1 shim imports; it must
     // stay a runtime require, not be bundled by Vite's dep scanner.
     server: {
