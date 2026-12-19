@@ -428,8 +428,8 @@
   --color-primary: var(--brand);
   --color-primary-foreground: var(--brand-ink);
 
-  --font-sans: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
-  --font-display: "Alexandria", "IBM Plex Sans Arabic", "Segoe UI", sans-serif;
+  --font-sans: "IBM Plex Sans Arabic", "IBM Plex Sans", sans-serif;
+  --font-display: "IBM Plex Sans Arabic", "IBM Plex Sans", sans-serif;
 
   --shadow-soft: var(--shadow-soft);
   --shadow-lift: var(--shadow-lift);
@@ -549,7 +549,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  font-family: "IBM Plex Sans Arabic", "IBM Plex Sans", sans-serif;
   font-size: 14px;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
