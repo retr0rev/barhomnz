@@ -440,6 +440,9 @@ export async function startServer(options = {}) {
 function watchParent(log) {
   const parentPid = Number(process.env.BARHOMNZ_PARENT_PID ?? '');
   if (!Number.isSafeInteger(parentPid) || parentPid <= 0) return;
+  // Fast fallback (the desktop shell also binds us to a kill-on-close Windows
+  // job): when the shell exits for an update, release node.exe file locks
+  // almost immediately so the installer never asks the user to press Retry.
   setInterval(() => {
     try {
       // Signal 0 probes existence without touching the process.
@@ -448,7 +451,7 @@ function watchParent(log) {
       log('[lifecycle] parent process is gone; shutting down');
       process.exit(0);
     }
-  }, 5000).unref?.();
+  }, 400).unref?.();
 }
 
 // Run directly (`node server/main.mjs`) — used by `npm run local`.

@@ -1,19 +1,20 @@
 /**
- * Exit guard: a desktop POS must not be closed on top of an open shift.
+ * Exit guard: closing the desktop window always asks for confirmation.
  *
- * The window close button (and Alt+F4) is intercepted here while
- * `/api/shifts/current` reports an open shift. Instead of closing, the app
- * asks what to do: close the shift first, exit anyway, or stay. A browser
- * tab gets the same protection through `beforeunload`.
+ * The window close button (and Alt+F4) is intercepted; the app never closes
+ * silently. While `/api/shifts/current` reports an open shift the dialog
+ * offers closing the shift first, exiting anyway, or staying. When no shift
+ * is open a simple "are you sure you want to close the program?" confirmation
+ * is shown instead. A browser tab keeps the native `beforeunload` prompt
+ * while a shift is open.
  *
  * The shift fact is read from the shared `shiftStatus` store, which the
- * top-bar `ShiftBar` publishes to after every load/open/close. Only an
- * explicit `true` blocks a close, so a cold start with an unreachable API
- * (state `null`) never traps the user in the app.
+ * top-bar `ShiftBar` publishes to after every load/open/close.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Power, TriangleAlert } from 'lucide-react'
 import { useI18n } from '../i18n'
-import { Button, Icon, useEscapeKey } from './ui'
+import { Button, useEscapeKey } from './ui'
 import {
   getShiftOpen,
   refreshShiftOpen,
@@ -58,7 +59,7 @@ export function ExitGuard() {
       try {
         const { getCurrentWindow } = await import('@tauri-apps/api/window')
         const stop = await getCurrentWindow().onCloseRequested((event) => {
-          if (shiftOpenRef.current !== true) return
+          // Always intercept the window close button / Alt+F4 and ask first.
           event.preventDefault()
           setAsking(true)
         })
@@ -118,9 +119,11 @@ export function ExitGuard() {
 
   if (!asking) return null
 
+  const shiftBlocking = shiftOpen === true
+
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#001b2e]/50 p-4 backdrop-blur-[2px]"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="exit-guard-title"
@@ -129,36 +132,57 @@ export function ExitGuard() {
         if (event.target === event.currentTarget) stay()
       }}
     >
-      <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in">
+      <div className="w-full max-w-md animate-dialog-in space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-lift">
         <div className="flex items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20">
-            <Icon name="pos" className="h-5 w-5" />
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-warning-soft text-warning ring-1 ring-inset ring-warning/20">
+            {shiftBlocking ? (
+              <TriangleAlert className="size-5" aria-hidden="true" />
+            ) : (
+              <Power className="size-5" aria-hidden="true" />
+            )}
           </span>
           <div className="min-w-0">
-            <h2 id="exit-guard-title" className="text-base font-semibold text-ink">
-              {t.exitGuard.title}
+            <h2 id="exit-guard-title" className="font-display text-base font-semibold text-ink">
+              {shiftBlocking ? t.exitGuard.title : t.exitGuard.closeTitle}
             </h2>
-            <p id="exit-guard-body" className="mt-1 text-sm leading-relaxed text-slate-600">
-              {t.exitGuard.body}
+            <p id="exit-guard-body" className="mt-1 text-sm leading-relaxed text-muted">
+              {shiftBlocking ? t.exitGuard.body : t.exitGuard.closeBody}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-end">
-          <Button variant="ghost" onClick={stay} disabled={exiting}>
-            {t.exitGuard.stay}
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => void exitAnyway()}
-            disabled={exiting}
-            className="text-rose-600"
-          >
-            {t.exitGuard.exitAnyway}
-          </Button>
-          <Button onClick={closeShiftFirst} disabled={exiting} autoFocus>
-            {t.exitGuard.closeShift}
-          </Button>
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-3 sm:flex-row sm:items-center sm:justify-end">
+          {shiftBlocking ? (
+            <>
+              <Button variant="ghost" onClick={stay} disabled={exiting}>
+                {t.exitGuard.stay}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => void exitAnyway()}
+                disabled={exiting}
+                className="text-danger"
+              >
+                {t.exitGuard.exitAnyway}
+              </Button>
+              <Button onClick={closeShiftFirst} disabled={exiting} autoFocus>
+                {t.exitGuard.closeShift}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={stay} disabled={exiting} autoFocus>
+                {t.exitGuard.cancel}
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => void exitAnyway()}
+                disabled={exiting}
+              >
+                {t.exitGuard.confirmClose}
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </div>

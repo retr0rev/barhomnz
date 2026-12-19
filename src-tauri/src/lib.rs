@@ -62,7 +62,93 @@ fn plain_path(path: PathBuf) -> PathBuf {
 }
 
 /// Holds the server child process so it can be killed on shutdown.
-struct ServerProcess(Mutex<Option<Child>>);
+///
+/// On Windows the child is also assigned to a `KILL_ON_JOB_CLOSE` job object:
+/// when this shell exits for any reason — including the updater's
+/// `std::process::exit(0)`, which bypasses Tauri's `RunEvent::Exit` — the OS
+/// closes the job handle and terminates `node.exe` immediately. That frees the
+/// bundled `node.exe` / `server/main.mjs` files before the NSIS updater
+/// replaces them (otherwise Windows shows a "file in use — Retry" prompt).
+struct ServerProcess {
+    child: Mutex<Option<Child>>,
+    #[cfg(windows)]
+    job: Mutex<Option<usize>>,
+}
+
+impl ServerProcess {
+    fn new(child: Option<Child>, job: Option<usize>) -> Self {
+        #[cfg(not(windows))]
+        let _ = job;
+        Self {
+            child: Mutex::new(child),
+            #[cfg(windows)]
+            job: Mutex::new(job),
+        }
+    }
+
+    /// Kill the bundled server (and close its Windows job object, if any).
+    fn kill(&self) {
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        #[cfg(windows)]
+        if let Ok(mut guard) = self.job.lock() {
+            if let Some(handle) = guard.take() {
+                unsafe {
+                    windows_sys::Win32::Foundation::CloseHandle(
+                        handle as windows_sys::Win32::Foundation::HANDLE,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Windows: put the spawned sidecar in a job object that kills it when the
+/// last handle closes (i.e. as soon as this process exits, gracefully or not).
+/// Returns the job handle as `usize` so it can be kept in Tauri state.
+#[cfg(windows)]
+fn assign_kill_on_close_job(child: &Child, data_dir: &PathBuf) -> Option<usize> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            log_line(data_dir, "job object: CreateJobObjectW failed");
+            return None;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let set_ok = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const _,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        if set_ok == 0 {
+            log_line(data_dir, "job object: SetInformationJobObject failed");
+            CloseHandle(job);
+            return None;
+        }
+        let process_handle = child.as_raw_handle() as HANDLE;
+        if AssignProcessToJobObject(job, process_handle) == 0 {
+            log_line(data_dir, "job object: AssignProcessToJobObject failed");
+            CloseHandle(job);
+            return None;
+        }
+        log_line(data_dir, "job object assigned (kill-on-close)");
+        Some(job as usize)
+    }
+}
 
 /// True when something is already listening on the app port.
 fn port_is_open() -> bool {
@@ -250,13 +336,14 @@ fn open_external(url: String) -> Result<bool, String> {
 
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         // `start` treats the first quoted argument as the window title, so an
-        // empty title ("") is passed before the URL.
-        Command::new("cmd")
-            .args(["/C", "start", "", trimmed])
-            .spawn()
-            .map(|_| true)
-            .map_err(|err| err.to_string())
+        // empty title ("") is passed before the URL. CREATE_NO_WINDOW avoids a
+        // console flash on the shop PC.
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "start", "", trimmed]);
+        cmd.creation_flags(0x0800_0000);
+        cmd.spawn().map(|_| true).map_err(|err| err.to_string())
     }
     #[cfg(target_os = "macos")]
     {
@@ -344,6 +431,7 @@ pub fn run() {
 
             // Reuse an already-running server (dev workflow).
             let mut child: Option<Child> = None;
+            let mut job_handle: Option<usize> = None;
             if port_is_open() {
                 log_line(&data_dir, "port already open; reusing running server");
             } else {
@@ -386,6 +474,14 @@ pub fn run() {
                             // crashed window never leaves an orphan node.exe.
                             .env("BARHOMNZ_PARENT_PID", std::process::id().to_string())
                             .stdin(Stdio::null());
+                        // Windows: node.exe is a console program. Without
+                        // CREATE_NO_WINDOW, spawning it from this GUI shell pops
+                        // up a black console window that stays open all session.
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            command.creation_flags(0x0800_0000);
+                        }
                         if let Some(file) = out {
                             command.stdout(Stdio::from(file));
                         }
@@ -396,7 +492,13 @@ pub fn run() {
                         match command.spawn() {
                             Ok(proc) => {
                                 log_line(&data_dir, &format!("spawned server pid={}", proc.id()));
+                                #[cfg(windows)]
+                                let job = assign_kill_on_close_job(&proc, &data_dir);
                                 child = Some(proc);
+                                #[cfg(windows)]
+                                {
+                                    job_handle = job;
+                                }
                             }
                             Err(err) => {
                                 log_line(&data_dir, &format!("SPAWN FAILED: {err}"));
@@ -409,7 +511,7 @@ pub fn run() {
                 }
             }
 
-            app.manage(ServerProcess(Mutex::new(child)));
+            app.manage(ServerProcess::new(child, job_handle));
 
             if !wait_until_ready() {
                 log_line(&data_dir, "server did not become ready in time");
@@ -452,12 +554,7 @@ pub fn run() {
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app_handle.try_state::<ServerProcess>() {
-                    if let Ok(mut guard) = state.0.lock() {
-                        if let Some(mut child) = guard.take() {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                        }
-                    }
+                    state.kill();
                 }
             }
         });

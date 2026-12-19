@@ -534,6 +534,10 @@ export const en = {
     stay: 'Stay',
     closeShift: 'Close the shift first',
     exitAnyway: 'Exit anyway',
+    closeTitle: 'Close the program?',
+    closeBody: 'Are you sure you want to close the program? Make sure any unfinished work is saved before exiting.',
+    cancel: 'Cancel',
+    confirmClose: 'Close program',
   },
   about: {
     title: 'About Barhomnz',

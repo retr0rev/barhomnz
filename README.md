@@ -1,4 +1,4 @@
-# Barhomnz برهومنز — v4.0
+# Barhomnz برهومنز — v4.0.1
 
 نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
@@ -6,6 +6,16 @@
 A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 4.0.1
+
+- Closing the desktop window (X / Alt+F4) now always asks for confirmation: a simple "Close the program?" dialog,
+  or the stronger shift-open guard when a shift is still open.
+- No more black `cmd`/Node console window on launch (the bundled server is spawned with `CREATE_NO_WINDOW`).
+- In-app updates no longer hit a "Retry" file-lock prompt: the Node sidecar is bound to a Windows
+  kill-on-close job object, so it terminates instantly when the shell exits for the installer; the process
+  watchdog fallback was also sped up to 400 ms. No database changes in 4.0.1.
+- See `docs/release-4.0.1-ar.md`.
 
 ## What's new in 4.0
 
@@ -141,10 +151,10 @@ shared/     money, validation, types, CSV
 migrations/ SQLite schema (0001..0019, additive)
 src-tauri/  Tauri shell (Rust)
 tests/      unit (vitest), integration (REST), legacy API scripts
-docs/       runbooks, client guide, release notes (see docs/release-4.0.0-ar.md)
+docs/       runbooks, client guide, release notes (see docs/release-4.0.1-ar.md)
 ```
 
 ## Releases
 
-Push a tag (`v4.0.0`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
+Push a tag (`v4.0.1`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
 Actions and publishes `latest.json`, which the app polls for updates.

@@ -529,6 +529,10 @@ export const ar: Messages = {
     stay: 'البقاء',
     closeShift: 'إغلاق الوردية أولاً',
     exitAnyway: 'الخروج على أي حال',
+    closeTitle: 'هل تريد إغلاق البرنامج؟',
+    closeBody: 'هل أنت متأكد من إغلاق البرنامج؟ تأكد من حفظ أي عمل غير مكتمل قبل الخروج.',
+    cancel: 'إلغاء',
+    confirmClose: 'إغلاق البرنامج',
   },
   about: {
     title: 'عن Barhomnz',
