@@ -12,7 +12,7 @@ Fully offline point-of-sale and stock system. No internet, no account, no cloud.
 
 | | |
 |---|---|
-| الملف | `Barhomnz_4.0.1_x64-setup.exe` |
+| الملف | `Barhomnz_4.0.2_x64-setup.exe` |
 | النظام المطلوب | Windows 10 أو 11 — 64-bit |
 | الإنترنت | غير مطلوب |
 | المساحة | ~120 ميجابايت |

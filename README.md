@@ -1,4 +1,4 @@
-# Barhomnz برهومنز — v4.0.1
+# Barhomnz برهومنز — v4.0.2
 
 نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
@@ -6,6 +6,13 @@
 A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 4.0.2
+
+- Unified typography: all headings, body text, tables, modals and the printed PDF user guide now use
+  **IBM Plex Sans Arabic** (`IBM Plex Sans` fallback); the Alexandria heading font was removed.
+- UI layout, colours, FOREST MIST themes and all features are unchanged from 4.0.1. No database changes.
+- See `docs/release-4.0.2-ar.md`.
 
 ## What's new in 4.0.1
 
@@ -151,10 +158,10 @@ shared/     money, validation, types, CSV
 migrations/ SQLite schema (0001..0019, additive)
 src-tauri/  Tauri shell (Rust)
 tests/      unit (vitest), integration (REST), legacy API scripts
-docs/       runbooks, client guide, release notes (see docs/release-4.0.1-ar.md)
+docs/       runbooks, client guide, release notes (see docs/release-4.0.2-ar.md)
 ```
 
 ## Releases
 
-Push a tag (`v4.0.1`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
+Push a tag (`v4.0.2`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
 Actions and publishes `latest.json`, which the app polls for updates.
