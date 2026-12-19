@@ -1,9 +1,10 @@
 ﻿/**
  * Settings page (v3) — permission-filtered tab layout over the shop settings
- * store: Store, Currencies & Rates, Tax & Invoicing, Operations, Printers,
- * Users, Audit log, Security, and Data & Backup.
+ * store: Store, Appearance, Currencies & Rates, Tax & Invoicing, Operations,
+ * Printers, Users, Audit log, Security, and Data & Backup.
  *
  * Visibility:
+ * - appearance: every signed-in user (device theme + mode preference);
  * - security: every signed-in user (password + PIN lock);
  * - store / currencies / tax / operations / printers / data: `settings_manage`;
  * - users: `users_manage`; audit: `audit_view`.
@@ -16,6 +17,7 @@ import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   Coins,
   Database,
+  Palette,
   Percent,
   Printer,
   ScrollText,
@@ -34,6 +36,7 @@ import { cn } from '../lib/cn'
 import { PageHeader, Skeleton } from '../components/kit'
 import { useAppStore } from '../store/useAppStore'
 import { StoreTab } from '../components/settings/StoreTab'
+import { AppearanceTab } from '../components/settings/AppearanceTab'
 import { CurrenciesTab } from '../components/settings/CurrenciesTab'
 import { TaxTab } from '../components/settings/TaxTab'
 import { OperationsTab } from '../components/settings/OperationsTab'
@@ -45,6 +48,7 @@ import { DataTab } from '../components/settings/DataTab'
 
 const SECTION_KEYS = [
   'store',
+  'appearance',
   'currencies',
   'tax',
   'operations',
@@ -62,6 +66,7 @@ const SECTIONS: readonly {
   permission: string | null
 }[] = [
   { key: 'store', icon: Store, permission: 'settings_manage' },
+  { key: 'appearance', icon: Palette, permission: null },
   { key: 'currencies', icon: Coins, permission: 'settings_manage' },
   { key: 'tax', icon: Percent, permission: 'settings_manage' },
   { key: 'operations', icon: SlidersHorizontal, permission: 'settings_manage' },
@@ -193,6 +198,8 @@ export default function SettingsPage({
               lock={lock}
               unlock={unlock}
             />
+          ) : activeSection === 'appearance' ? (
+            <AppearanceTab />
           ) : activeSection === 'users' ? (
             <UsersTab currentUsername={sessionUser?.username ?? null} />
           ) : activeSection === 'audit' ? (

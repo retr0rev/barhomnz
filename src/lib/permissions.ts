@@ -31,6 +31,8 @@ export const ROLE_PERMISSIONS: Record<Role, string[]> = {
     'promotions_manage',
     'settings_manage',
     'audit_view',
+    'accounting_view',
+    'accounting_manage',
   ],
   cashier: ['pos_sell', 'sales_view', 'shifts_view', 'shifts_manage'],
   stockkeeper: [
@@ -80,6 +82,7 @@ export const ROUTE_PERMISSIONS: Record<string, string | null> = {
   stocktakes: 'stocktake_view',
   purchases: 'purchases_view',
   reports: 'reports_view',
+  accounting: 'accounting_view',
   shifts: 'shifts_view',
   expenses: 'expenses_view',
   promotions: 'promotions_view',

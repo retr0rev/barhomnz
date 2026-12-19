@@ -38,6 +38,8 @@ describe('role permission matrix', () => {
       'promotions_manage',
       'settings_manage',
       'audit_view',
+      'accounting_view',
+      'accounting_manage',
     ])
     expect(permissionsForRole('cashier')).toEqual([
       'pos_sell',
@@ -107,6 +109,7 @@ describe('route permissions', () => {
       stocktakes: 'stocktake_view',
       purchases: 'purchases_view',
       reports: 'reports_view',
+      accounting: 'accounting_view',
       shifts: 'shifts_view',
       expenses: 'expenses_view',
       promotions: 'promotions_view',
@@ -129,6 +132,7 @@ describe('route permissions', () => {
     expect(canAccessRoute(cashier, 'dashboard')).toBe(false)
     expect(canAccessRoute(cashier, 'products')).toBe(false)
     expect(canAccessRoute(cashier, 'promotions')).toBe(false)
+    expect(canAccessRoute(cashier, 'accounting')).toBe(false)
 
     const stockkeeper = { role: 'stockkeeper', permissions: permissionsForRole('stockkeeper') }
     expect(canAccessRoute(stockkeeper, 'products')).toBe(true)
@@ -137,11 +141,15 @@ describe('route permissions', () => {
     expect(canAccessRoute(stockkeeper, 'purchases')).toBe(true)
     expect(canAccessRoute(stockkeeper, 'reports')).toBe(false)
     expect(canAccessRoute(stockkeeper, 'pos')).toBe(false)
+    expect(canAccessRoute(stockkeeper, 'accounting')).toBe(false)
 
     const manager = { role: 'manager', permissions: permissionsForRole('manager') }
     expect(canAccessRoute(manager, 'promotions')).toBe(true)
     expect(canAccessRoute(manager, 'settings')).toBe(true)
     expect(canAccessRoute(manager, 'dashboard')).toBe(true)
+    expect(canAccessRoute(manager, 'accounting')).toBe(true)
+    expect(hasPermission(manager, 'accounting_view')).toBe(true)
+    expect(hasPermission(manager, 'accounting_manage')).toBe(true)
   })
 
   it('rejects unknown routes', () => {

@@ -17,7 +17,21 @@ import {
   type SettingsMap,
 } from '../lib/api'
 import { pinStatus, type SessionUser } from '../lib/auth'
+import {
+  DEFAULT_THEME_ID,
+  LEGACY_THEME_STORAGE_KEY,
+  applyThemeToDom,
+  isThemeId,
+  isThemeMode,
+  readStoredTheme,
+  readStoredThemeMode,
+  resolveIsDark,
+  subscribeSystemTheme,
+  type ThemeId,
+  type ThemeMode,
+} from '../lib/themes'
 
+export type { ThemeId, ThemeMode }
 export type Theme = 'light' | 'dark'
 
 export interface AppRates {
@@ -33,7 +47,10 @@ interface AppState {
   rates: AppRates | null
   bootLoading: boolean
   bootError: string | null
+  /** Resolved light/dark state (derived from `themeId` + `themeMode`). */
   theme: Theme
+  themeId: ThemeId
+  themeMode: ThemeMode
   sidebarCollapsed: boolean
   pinEnabled: boolean
   unlocked: boolean
@@ -47,6 +64,8 @@ interface AppState {
   refreshCategories: () => Promise<void>
   refreshRates: (date?: string) => Promise<void>
   toggleTheme: () => void
+  setThemeId: (id: ThemeId) => void
+  setThemeMode: (mode: ThemeMode) => void
   toggleSidebar: () => void
   setPinEnabled: (enabled: boolean) => void
   lock: () => void
@@ -56,18 +75,20 @@ interface AppState {
   setSessionUser: (user: SessionUser | null) => void
 }
 
-export const THEME_STORAGE_KEY = 'barhomnz-theme'
+/** Legacy resolved key — kept exported and still written by the theme helpers. */
+export const THEME_STORAGE_KEY = LEGACY_THEME_STORAGE_KEY
 
-function readInitialTheme(): Theme {
-  if (typeof document === 'undefined') return 'light'
-  try {
-    const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
-    if (stored === 'dark' || stored === 'light') return stored
-  } catch {
-    /* storage may be unavailable */
-  }
-  return document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+const INITIAL_THEME_ID = readStoredTheme()
+const INITIAL_THEME_MODE = readStoredThemeMode()
+
+function readInitialTheme(mode: ThemeMode = INITIAL_THEME_MODE): Theme {
+  return resolveIsDark(mode) ? 'dark' : 'light'
 }
+
+// Apply the persisted theme at module load so `<html data-theme>` + the
+// `dark` class + the legacy key are in sync even before App mounts (and when
+// `public/boot.js` did not run, e.g. tests).
+applyThemeToDom(INITIAL_THEME_ID, INITIAL_THEME_MODE)
 
 function errorText(err: unknown): string {
   if (err instanceof Error && err.message) return err.message
@@ -84,6 +105,30 @@ function readSidebarCollapsed(): boolean {
   }
 }
 
+/**
+ * Live `prefers-color-scheme` listener, attached only while the mode is
+ * `'system'`. It updates the resolved `theme` + DOM/legacy key directly
+ * (never `setThemeMode`), so there is no feedback loop.
+ */
+let detachSystemTheme: (() => void) | null = null
+
+function ensureSystemThemeListener(): void {
+  if (detachSystemTheme) return
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+  detachSystemTheme = subscribeSystemTheme((isDark) => {
+    const state = useAppStore.getState()
+    if (state.themeMode !== 'system') return
+    applyThemeToDom(state.themeId, 'system', () => ({ matches: isDark }))
+    useAppStore.setState({ theme: isDark ? 'dark' : 'light' })
+  })
+}
+
+function stopSystemThemeListener(): void {
+  if (!detachSystemTheme) return
+  detachSystemTheme()
+  detachSystemTheme = null
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   settingsRaw: null,
   settings: null,
@@ -92,6 +137,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   bootLoading: true,
   bootError: null,
   theme: readInitialTheme(),
+  themeId: INITIAL_THEME_ID,
+  themeMode: INITIAL_THEME_MODE,
   sidebarCollapsed: readSidebarCollapsed(),
   pinEnabled: false,
   unlocked: true,
@@ -161,24 +208,26 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   toggleTheme: () => {
     const next: Theme = get().theme === 'dark' ? 'light' : 'dark'
-    if (typeof document !== 'undefined') {
-      document.documentElement.classList.toggle('dark', next === 'dark')
-    }
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, next)
-    } catch {
-      /* storage errors are ignored */
-    }
-    set({ theme: next })
-    // Keep the native Tauri window chrome in sync when running desktop.
-    void (async () => {
-      try {
-        const { getCurrentWindow } = await import('@tauri-apps/api/window')
-        await getCurrentWindow().setTheme(next)
-      } catch {
-        /* not running inside Tauri (browser preview / tests) */
-      }
-    })()
+    // The quick toggle pins an explicit light/dark mode (leaving `system`).
+    stopSystemThemeListener()
+    applyThemeToDom(get().themeId, next)
+    set({ theme: next, themeMode: next })
+  },
+
+  setThemeId: (id) => {
+    const themeId = isThemeId(id) ? id : DEFAULT_THEME_ID
+    const state = get()
+    const dark = applyThemeToDom(themeId, state.themeMode)
+    set({ themeId, theme: dark ? 'dark' : 'light' })
+  },
+
+  setThemeMode: (mode) => {
+    const themeMode = isThemeMode(mode) ? mode : 'light'
+    const state = get()
+    const dark = applyThemeToDom(state.themeId, themeMode)
+    if (themeMode === 'system') ensureSystemThemeListener()
+    else stopSystemThemeListener()
+    set({ themeMode, theme: dark ? 'dark' : 'light' })
   },
 
   toggleSidebar: () => {
@@ -207,3 +256,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setSessionUser: (sessionUser) => set({ sessionUser }),
 }))
+
+// If the device boots in `system` mode, follow OS scheme changes live.
+if (INITIAL_THEME_MODE === 'system') ensureSystemThemeListener()

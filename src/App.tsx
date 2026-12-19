@@ -28,6 +28,7 @@ import StocktakesPage from './pages/StocktakesPage'
 import SalesPage from './pages/SalesPage'
 import PurchasesPage from './pages/PurchasesPage'
 import ReportsPage from './pages/ReportsPage'
+import AccountingPage from './pages/AccountingPage'
 import ShiftsPage from './pages/ShiftsPage'
 import ExpensesPage from './pages/ExpensesPage'
 import PromotionsPage from './pages/PromotionsPage'
@@ -52,6 +53,8 @@ function renderPage(route: Route, params: Record<string, string>) {
       return <PurchasesPage params={params} />
     case 'reports':
       return <ReportsPage params={params} />
+    case 'accounting':
+      return <AccountingPage />
     case 'shifts':
       return <ShiftsPage />
     case 'expenses':

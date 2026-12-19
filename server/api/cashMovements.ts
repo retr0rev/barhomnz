@@ -32,6 +32,7 @@ import {
   computeShiftTotals,
   storeTimezone,
 } from './_lib/shiftMath';
+import { postSource } from '../accounting/posting';
 
 export interface CashMovementsEnv {
   DB: DatabaseHandle;
@@ -289,6 +290,13 @@ export async function onRequestPost(context: CashMovementsContext): Promise<Resp
     return fail('INTERNAL_ERROR', 500, 'Failed to record cash movement');
   }
   const dto = toDto(row);
+
+  // Accounting hook: post the cash movement journal entry; never fail the movement.
+  try {
+    await postSource(db, 'cash_movement', dto.id);
+  } catch (err) {
+    console.error('accounting post failed (cash_movement)', dto.id, err);
+  }
 
   await writeAudit(db, context.data?.actor ?? { username: actor }, {
     action: 'cash_movement.create',

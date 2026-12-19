@@ -28,6 +28,7 @@ import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import { postSource, reverseSource } from '../accounting/posting';
 
 export interface ExpensesEnv {
   DB: DatabaseHandle;
@@ -326,6 +327,12 @@ export async function onRequestPost(context: ExpensesContext): Promise<Response>
       .run();
     const row = await fetchExpenseRow(db, Number(result.meta.last_row_id));
     if (!row) return fail('INTERNAL_ERROR', 500, 'Failed to record expense');
+    // Accounting hook: post the expense journal entry; never fail the expense.
+    try {
+      await postSource(db, 'expense', row.id);
+    } catch (err) {
+      console.error('accounting post failed (expense)', row.id, err);
+    }
     return json(toDto(row), 201);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -407,6 +414,12 @@ export async function onRequestDelete(context: ExpensesContext): Promise<Respons
   if (result.meta.changes !== 1) {
     if (updated.void_client_request_id === data.clientRequestId) return json(toDto(updated), 200);
     return fail('ALREADY_VOIDED', 409, 'This expense was already voided', { expenseId: id });
+  }
+  // Accounting hook: reverse the voided expense's journal entry.
+  try {
+    await reverseSource(db, 'expense', id);
+  } catch (err) {
+    console.error('accounting reverse failed (expense)', id, err);
   }
   return json(toDto(updated), 200);
 }

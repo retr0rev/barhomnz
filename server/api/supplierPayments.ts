@@ -10,6 +10,7 @@ import { parseBody, supplierPaymentCreate } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { postSource, reverseSource } from '../accounting/posting';
 
 export interface SupplierPaymentsEnv {
   DB: DatabaseHandle;
@@ -215,6 +216,12 @@ export async function onRequestPost(context: SupplierPaymentsContext): Promise<R
     .bind(data.clientRequestId)
     .first<PaymentRow>();
   if (!created) return fail('INTERNAL_ERROR', 500, 'Failed to record payment');
+  // Accounting hook: post the supplier payment journal entry.
+  try {
+    await postSource(db, 'supplier_payment', created.id);
+  } catch (err) {
+    console.error('accounting post failed (supplier_payment)', created.id, err);
+  }
   return json(toDto(created), 201);
 }
 
@@ -241,5 +248,11 @@ export async function onRequestDelete(context: SupplierPaymentsContext): Promise
     )
     .bind(new Date().toISOString(), actorEmail, id)
     .run();
+  // Accounting hook: reverse the voided payment's journal entry.
+  try {
+    await reverseSource(db, 'supplier_payment', id);
+  } catch (err) {
+    console.error('accounting reverse failed (supplier_payment)', id, err);
+  }
   return json({ id, voided: true }, 200);
 }

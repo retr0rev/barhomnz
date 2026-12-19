@@ -8,6 +8,7 @@ export const ROUTES = [
   'purchases',
   'sales',
   'reports',
+  'accounting',
   'shifts',
   'expenses',
   'settings',

@@ -65,6 +65,10 @@ const ar = {
         label: 'المشتريات',
         description: 'أوامر الشراء والموردون',
       },
+      accounting: {
+        label: 'المحاسبة',
+        description: 'دليل الحسابات والقيود والتقارير المالية',
+      },
       reports: {
         label: 'التقارير',
         description: 'الأرباح والمبيعات والمصروفات',
@@ -311,6 +315,10 @@ const en: typeof ar = {
       purchases: {
         label: 'Purchases',
         description: 'Purchase orders, invoices and suppliers',
+      },
+      accounting: {
+        label: 'Accounting',
+        description: 'Chart of accounts, journals and financial reports',
       },
       reports: {
         label: 'Reports',

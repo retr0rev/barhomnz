@@ -1,11 +1,31 @@
-# Barhomnz برهومنز — v3.0
+# Barhomnz برهومنز — v4.0
 
-نظام نقطة بيع وإدارة مخزون متكامل لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
+نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
 
-A complete offline point-of-sale and inventory desktop app for a household-goods shop.
+A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 4.0
+
+- **Selectable themes (Settings → Appearance)**: five complete light/dark palettes — Forest Mist (default),
+  Dune, Oasis, Damask, Slate — plus Light / Dark / Follow-system mode, instant apply, per-device persistence,
+  and pre-paint boot application. Available to every signed-in user.
+- **Complete accounting suite** under a new **Accounting** page (owner + manager):
+  - 33-account seeded chart of accounts with custom accounts, system-account protections, and balances.
+  - Automatic double-entry posting for sales, refunds, purchases, purchase returns, supplier payments,
+    expenses, cash movements, inventory adjustments and opening balances — with historical backfill on first open
+    and idempotent sync.
+  - Manual journal entries with multi-line dynamic form, party tagging, balance validation and reversals.
+  - Financial reports: Trial Balance, General Ledger, Income Statement, Balance Sheet, Cash Flow, plus a
+    summary dashboard — all printable.
+  - Receivables & payables by party (customers/suppliers).
+  - Cheques module (incoming/outgoing, statuses pending → deposited → cleared/bounced/cancelled) with automatic
+    bank/AR/AP entries and reversal on bounce.
+  - Fixed assets with straight-line monthly depreciation runs, accumulated depreciation and automatic entries.
+  - New `accounting_view` / `accounting_manage` permissions (manager + owner), audit logging for every mutation.
+- See `docs/release-4.0.0-ar.md` for the full Arabic release notes.
 
 ## What's new in 3.0
 
@@ -76,11 +96,12 @@ See `docs/release-3.0.0-ar.md` for the full Arabic release notes.
 
 ### Your existing data is safe
 
-All 3.0 database changes are **additive migrations** (`0014`–`0017`) on top of 2.0's `0011`–`0013`.
+All 4.0 database changes are **additive migrations** (`0018`–`0019`) on top of 3.0's `0014`–`0017`.
 Before applying any pending migration to an existing database the server automatically writes a full
 snapshot to `backups/pre-migration-<timestamp>.db`. Existing sales, refunds, purchases, shifts,
-expenses, users and settings keep working unchanged; new columns default to neutral values (owner role,
-zero promo discounts, no landed cost, etc.).
+expenses, users, settings and product images keep working unchanged; the new accounting tables start
+empty (plus the 33 seeded system accounts) and historical documents backfill automatically into
+journal entries on first open / sync.
 
 ## Run it
 
@@ -102,6 +123,7 @@ Integration checks:
 npm run server:build
 node tests/integration/v2-api.mjs   # legacy REST flow on a temporary database
 node tests/integration/v3-api.mjs   # all v3 features end-to-end (fake TCP ESC/POS printer included)
+node tests/integration/v4-api.mjs   # themes permissions + full accounting suite end-to-end
 ```
 
 ## Where the data lives
@@ -116,13 +138,13 @@ node tests/integration/v3-api.mjs   # all v3 features end-to-end (fake TCP ESC/P
 src/        React 19 + Tailwind v4 UI (pages, kit components, i18n v2 strings, libs, store)
 server/     Node sidecar: main.mjs, routes.mjs, sqlite.mjs, api/**
 shared/     money, validation, types, CSV
-migrations/ SQLite schema (0001..0017, additive)
+migrations/ SQLite schema (0001..0019, additive)
 src-tauri/  Tauri shell (Rust)
 tests/      unit (vitest), integration (REST), legacy API scripts
-docs/       runbooks, client guide, release notes (see docs/release-3.0.0-ar.md)
+docs/       runbooks, client guide, release notes (see docs/release-4.0.0-ar.md)
 ```
 
 ## Releases
 
-Push a tag (`v3.0.0`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
+Push a tag (`v4.0.0`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
 Actions and publishes `latest.json`, which the app polls for updates.

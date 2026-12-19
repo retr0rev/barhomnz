@@ -1,5 +1,6 @@
 import {
   BadgePercent,
+  BookOpenText,
   ChartNoAxesColumn,
   ClipboardCheck,
   LayoutDashboard,
@@ -133,6 +134,17 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'الإدارة',
     labelEn: 'Management',
     items: [
+      {
+        route: 'accounting',
+        labelKey: 'accounting',
+        label: 'المحاسبة',
+        labelEn: 'Accounting',
+        icon: BookOpenText,
+        description: 'دليل الحسابات والقيود والتقارير المالية',
+        descriptionEn: 'Chart of accounts, journals and financial reports',
+        keywords:
+          'محاسبة حسابات قيود دليل حسابات تقارير مالية ميزان مراجعة أرباح وخسائر ميزانية شيكات أصول ثابتة accounting accounts journal ledger trial balance cheques assets',
+      },
       {
         route: 'reports',
         labelKey: 'reports',

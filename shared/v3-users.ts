@@ -32,7 +32,9 @@ export type Permission =
   | 'settings_manage'
   | 'audit_view'
   | 'users_manage'
-  | 'data_reset';
+  | 'data_reset'
+  | 'accounting_view'
+  | 'accounting_manage';
 
 export const ROLES: readonly Role[] = [
   'owner',
@@ -64,6 +66,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly string[]> = {
     'promotions_manage',
     'settings_manage',
     'audit_view',
+    'accounting_view',
+    'accounting_manage',
   ],
   cashier: ['pos_sell', 'sales_view', 'shifts_view', 'shifts_manage'],
   stockkeeper: [

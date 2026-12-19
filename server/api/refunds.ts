@@ -99,6 +99,7 @@ import {
   type ReturnSaleItem,
 } from './_lib/returns';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import { postSource } from '../accounting/posting';
 
 export interface RefundsEnv {
   DB: DatabaseHandle;
@@ -1059,6 +1060,12 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     return fail('INTERNAL_ERROR', 500, 'Failed to post refund');
   }
   const refundDto = await loadRefundDto(db, created);
+  // Accounting hook: post the refund journal entry; never fail the refund.
+  try {
+    await postSource(db, 'refund', created.id);
+  } catch (err) {
+    console.error('accounting post failed (refund)', created.id, err);
+  }
   try {
     await writeAudit(db, context.data?.actor ?? null, {
       action: 'sale.refund',

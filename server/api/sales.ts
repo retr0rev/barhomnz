@@ -82,6 +82,7 @@ import type { ProductUnit } from '../../shared/types';
 import { PricingError, priceSale, type PricedSale } from './_lib/pricing';
 import { verifyManagerApproval } from './_lib/permissions';
 import { businessDateInTz, businessTimeInTz, storeTimezone } from './_lib/shiftMath';
+import { postSource } from '../accounting/posting';
 
 export interface SalesEnv {
   DB: DatabaseHandle;
@@ -2254,6 +2255,14 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   const created = await fetchByClientRequestId(db, requestId);
   if (!created) {
     return fail('INTERNAL_ERROR', 500, 'Failed to post sale');
+  }
+
+  // Accounting hook: post the sale journal entry; accounting failures must
+  // never break the sale itself (sync/backfill can heal a missed entry).
+  try {
+    await postSource(db, 'sale', created.id);
+  } catch (err) {
+    console.error('accounting post failed (sale)', created.id, err);
   }
 
   const auditEntry: AuditEntry = {

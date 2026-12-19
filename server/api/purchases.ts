@@ -43,6 +43,7 @@ import { fail, json } from './_lib/errors';
 import { baseCostCeil, factorForUnit, loadProductFactors } from './_lib/units';
 import { computePurchaseStockDeltas, resolveReceivedAt } from './_lib/purchases';
 import { storeTimezone } from './_lib/shiftMath';
+import { postSource, repostSource, reverseSource } from '../accounting/posting';
 
 export interface PurchasesEnv {
   DB: DatabaseHandle;
@@ -749,6 +750,12 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
 
   const updated = await fetchPurchaseById(db, id);
   if (!updated) return fail('INTERNAL_ERROR', 500, 'Failed to update purchase');
+  // Accounting hook: reverse the old entry and post the edited invoice.
+  try {
+    await repostSource(db, 'purchase', id);
+  } catch (err) {
+    console.error('accounting repost failed (purchase)', id, err);
+  }
   return json(updated, 200);
 }
 
@@ -907,6 +914,13 @@ export async function onRequestDelete(context: PurchasesContext): Promise<Respon
     }
     console.error(err);
     return fail('INTERNAL_ERROR', 500, 'Failed to delete purchase');
+  }
+
+  // Accounting hook: reverse the deleted invoice's journal entry.
+  try {
+    await reverseSource(db, 'purchase', id);
+  } catch (err) {
+    console.error('accounting reverse failed (purchase)', id, err);
   }
 
   return json({ id, deleted: true }, 200);
@@ -1107,6 +1121,12 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
   const created = await fetchByClientRequestId(db, requestId);
   if (!created) {
     return fail('INTERNAL_ERROR', 500, 'Failed to post purchase');
+  }
+  // Accounting hook: post the purchase journal entry; never fail the purchase.
+  try {
+    await postSource(db, 'purchase', created.id);
+  } catch (err) {
+    console.error('accounting post failed (purchase)', created.id, err);
   }
   return json(created, 201);
 }

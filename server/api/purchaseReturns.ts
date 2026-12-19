@@ -22,6 +22,7 @@ import { writeAudit } from './_lib/audit';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import { postSource } from '../accounting/posting';
 
 export interface PurchaseReturnsEnv {
   DB: DatabaseHandle;
@@ -505,6 +506,13 @@ export async function onRequestPost(context: PurchaseReturnsContext): Promise<Re
   if (!stored) return fail('INTERNAL_ERROR', 500, 'Failed to create purchase return');
   const created = await fetchReturnById(db, stored.id);
   if (!created) return fail('INTERNAL_ERROR', 500, 'Failed to create purchase return');
+
+  // Accounting hook: post the purchase return journal entry; never fail the return.
+  try {
+    await postSource(db, 'purchase_return', created.id);
+  } catch (err) {
+    console.error('accounting post failed (purchase_return)', created.id, err);
+  }
 
   await writeAudit(db, context.data?.actor, {
     action: 'purchase.return',

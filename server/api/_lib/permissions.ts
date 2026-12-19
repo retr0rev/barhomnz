@@ -136,6 +136,12 @@ export function permissionForRequest(
 
   const matches = (pattern: RegExp): boolean => pattern.test(path);
 
+  // Accounting suite (v4): GET reads need accounting_view, every other
+  // method (manual entries, reversals, sync, mutations) needs manage.
+  if (matches(/^\/api\/accounting(?:\/|$)/)) {
+    return read ? 'accounting_view' : 'accounting_manage';
+  }
+
   // Users & audit log
   if (matches(/^\/api\/users(?:\/|$)/)) return 'users_manage';
   if (matches(/^\/api\/audit(?:\/|$)/)) return 'audit_view';

@@ -11,6 +11,11 @@ import * as health from './api/health.ts';
 import * as products from './api/products.ts';
 import * as productImages from './api/productImages.ts';
 import * as promotions from './api/promotions.ts';
+import * as accountingAccounts from './api/accountingAccounts.ts';
+import * as accountingJournal from './api/accountingJournal.ts';
+import * as accountingReports from './api/accountingReports.ts';
+import * as accountingCheques from './api/accountingCheques.ts';
+import * as accountingAssets from './api/accountingAssets.ts';
 import * as categories from './api/categories.ts';
 import * as inventory from './api/inventory.ts';
 import * as kpis from './api/inventory/kpis.ts';
@@ -194,6 +199,29 @@ export const ROUTES = [
   // Reports (single catch-all handler; it parses the sub-path itself)
   { method: 'GET', pattern: '/api/reports/:rest', handler: reports.onRequest },
   { method: 'GET', pattern: '/api/reports', handler: reports.onRequest },
+
+  // Accounting suite (v4)
+  { method: 'GET', pattern: '/api/accounting/summary', handler: accountingReports.onRequestSummary },
+  { method: 'POST', pattern: '/api/accounting/sync', handler: accountingReports.onRequestSync },
+  { method: 'GET', pattern: '/api/accounting/reports/:rest', handler: accountingReports.onRequestGet },
+  { method: 'GET', pattern: '/api/accounting/accounts', handler: accountingAccounts.onRequestGet },
+  { method: 'POST', pattern: '/api/accounting/accounts', handler: accountingAccounts.onRequestPost },
+  { method: 'PATCH', pattern: '/api/accounting/accounts/:id', handler: accountingAccounts.onRequestPatch },
+  { method: 'DELETE', pattern: '/api/accounting/accounts/:id', handler: accountingAccounts.onRequestDelete },
+  { method: 'GET', pattern: '/api/accounting/journal', handler: accountingJournal.onRequestGet },
+  { method: 'POST', pattern: '/api/accounting/journal', handler: accountingJournal.onRequestPost },
+  { method: 'GET', pattern: '/api/accounting/journal/:id', handler: accountingJournal.onRequestGet },
+  { method: 'POST', pattern: '/api/accounting/journal/:id/reverse', handler: accountingJournal.onRequestReverse },
+  { method: 'GET', pattern: '/api/accounting/cheques', handler: accountingCheques.onRequestGet },
+  { method: 'POST', pattern: '/api/accounting/cheques', handler: accountingCheques.onRequestPost },
+  { method: 'POST', pattern: '/api/accounting/cheques/:id/status', handler: accountingCheques.onRequestStatus },
+  { method: 'PATCH', pattern: '/api/accounting/cheques/:id', handler: accountingCheques.onRequestPatch },
+  { method: 'DELETE', pattern: '/api/accounting/cheques/:id', handler: accountingCheques.onRequestDelete },
+  { method: 'GET', pattern: '/api/accounting/fixed-assets', handler: accountingAssets.onRequestGet },
+  { method: 'POST', pattern: '/api/accounting/fixed-assets', handler: accountingAssets.onRequestPost },
+  { method: 'POST', pattern: '/api/accounting/fixed-assets/depreciate', handler: accountingAssets.onRequestDepreciate },
+  { method: 'PATCH', pattern: '/api/accounting/fixed-assets/:id', handler: accountingAssets.onRequestPatch },
+  { method: 'DELETE', pattern: '/api/accounting/fixed-assets/:id', handler: accountingAssets.onRequestDelete },
 ];
 
 /**

@@ -10,6 +10,7 @@ const ar = {
   tabsAria: 'أقسام الإعدادات',
   tabs: {
     store: 'المتجر',
+    appearance: 'المظهر',
     currencies: 'العملات وأسعار الصرف',
     tax: 'الضريبة والفوترة',
     operations: 'التشغيل',
@@ -53,6 +54,17 @@ const ar = {
     errReturnWindow: 'أدخل عدد أيام صحيحًا بين 0 و3650.',
     errTimezone: 'المنطقة الزمنية غير صالحة.',
     errGeneric: 'تعذّر حفظ بيانات المتجر. حاول مجددًا.',
+  },
+  appearance: {
+    modeTitle: 'وضع العرض',
+    modeSubtitle: 'فاتح أو داكن أو اتبع إعداد النظام تلقائياً',
+    modeLight: 'فاتح',
+    modeDark: 'داكن',
+    modeSystem: 'حسب النظام',
+    themesTitle: 'السمة',
+    themesSubtitle: 'اختر لوحة الألوان المفضّلة — تُطبَّق على كل الشاشات',
+    themesAria: 'اختر سمة التطبيق',
+    note: 'يُطبَّق المظهر فوراً ويُحفظ على هذا الجهاز.',
   },
   currencies: {
     info: 'الدولار الأمريكي (USD) هو العملة الأساس: تُسعَّر المنتجات والتقارير والمديونيات بالدولار، وتُحوَّل أسعار البيع إلى عملة الفاتورة المختارة بسعر الصرف المحفوظ. حدّث الأسعار يدويًا يوميًا — لا يتصل التطبيق بأي مصدر خارجي.',
@@ -471,6 +483,7 @@ const en: typeof ar = {
   tabsAria: 'Settings sections',
   tabs: {
     store: 'Store',
+    appearance: 'Appearance',
     currencies: 'Currencies & Rates',
     tax: 'Tax & Invoicing',
     operations: 'Operations',
@@ -514,6 +527,17 @@ const en: typeof ar = {
     errReturnWindow: 'Enter a whole number of days between 0 and 3650.',
     errTimezone: 'That timezone is not valid.',
     errGeneric: 'Could not save the store details. Try again.',
+  },
+  appearance: {
+    modeTitle: 'Display mode',
+    modeSubtitle: 'Light, dark, or follow your system setting automatically',
+    modeLight: 'Light',
+    modeDark: 'Dark',
+    modeSystem: 'System',
+    themesTitle: 'Theme',
+    themesSubtitle: 'Pick your preferred color palette — applied across every screen',
+    themesAria: 'Choose app theme',
+    note: 'Applies instantly and is saved on this device.',
   },
   currencies: {
     info: 'The US Dollar (USD) is the base currency: products, reports, and debts are priced in USD, and sale prices are converted to the invoice currency using the saved exchange rate. Update rates manually every day — the app does not contact any external source.',
