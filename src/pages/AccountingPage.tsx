@@ -1,18 +1,22 @@
 /**
- * Accounting suite page (Barhomnz 4.0).
+ * Accounting suite page (Barhomnz 4.1).
  *
- * Seven internal tabs over one route (`#/accounting`): overview, chart of
- * accounts, journal, financial reports, parties, cheques and fixed assets.
- * The route itself requires `accounting_view` (see `ROUTE_PERMISSIONS`);
- * mutations inside the tabs are gated by `accounting_manage`.
+ * Internal tabs over one route (`#/accounting`): overview, chart of accounts,
+ * journal, vouchers, opening entry, closing accounts, financial reports,
+ * parties, cheques and fixed assets. The route itself requires
+ * `accounting_view` (see `ROUTE_PERMISSIONS`); mutations inside the tabs are
+ * gated by `accounting_manage`.
  */
 import { useCallback, useState, type KeyboardEvent } from 'react'
 import {
+  BookOpenCheck,
   Building2,
+  CalendarCheck,
   FileBarChart,
   LayoutDashboard,
   ListTree,
   NotebookPen,
+  ReceiptText,
   ScrollText,
   Users,
   type LucideIcon,
@@ -31,11 +35,17 @@ import { ReportsTab } from '../components/accounting/ReportsTab'
 import { PartiesTab } from '../components/accounting/PartiesTab'
 import { ChequesTab } from '../components/accounting/ChequesTab'
 import { AssetsTab } from '../components/accounting/AssetsTab'
+import { VouchersTab } from '../components/accounting/VouchersTab'
+import { OpeningTab } from '../components/accounting/OpeningTab'
+import { ClosingTab } from '../components/accounting/ClosingTab'
 
 const TAB_KEYS = [
   'overview',
   'accounts',
   'journal',
+  'vouchers',
+  'opening',
+  'closing',
   'reports',
   'parties',
   'cheques',
@@ -47,6 +57,9 @@ const TABS: readonly { key: TabKey; icon: LucideIcon }[] = [
   { key: 'overview', icon: LayoutDashboard },
   { key: 'accounts', icon: ListTree },
   { key: 'journal', icon: NotebookPen },
+  { key: 'vouchers', icon: ReceiptText },
+  { key: 'opening', icon: BookOpenCheck },
+  { key: 'closing', icon: CalendarCheck },
   { key: 'reports', icon: FileBarChart },
   { key: 'parties', icon: Users },
   { key: 'cheques', icon: ScrollText },
@@ -140,6 +153,12 @@ export default function AccountingPage() {
               quickQuery={journalQuickQuery}
               onQuickQueryConsumed={handleQuickQueryConsumed}
             />
+          ) : activeTab === 'vouchers' ? (
+            <VouchersTab canManage={canManage} />
+          ) : activeTab === 'opening' ? (
+            <OpeningTab canManage={canManage} />
+          ) : activeTab === 'closing' ? (
+            <ClosingTab canManage={canManage} />
           ) : activeTab === 'reports' ? (
             <ReportsTab />
           ) : activeTab === 'parties' ? (

@@ -1,8 +1,9 @@
 /**
  * FX-rate helpers for display conversion and validation.
  *
- * Rates are canonical decimal TEXT (`unitsPerUsd`, e.g. `"38.50"` for TL,
- * `"14500"` for SYP). Every conversion is exact BigInt rational arithmetic
+ * Rates are canonical decimal TEXT (`unitsPerUsd`, e.g. `"14500"` for SYP;
+ * legacy TL strings such as `"38.50"` remain readable for historical
+ * display/tests). Every conversion is exact BigInt rational arithmetic
  * with half-up rounding applied once at the end — the same rules as
  * `shared/money.ts`, but accepting the lightweight rate shapes the UI holds
  * (`{ unitsPerUsd }` or the raw string).

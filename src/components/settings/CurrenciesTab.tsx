@@ -1,11 +1,11 @@
 /**
  * Settings → Currencies & Rates tab.
  *
- * USD is the base currency; TL/SYP are stored as decimal `unitsPerUsd`
- * revisions per business day (`POST /api/rates`). Today's rates are fetched
- * on open, a missing/stale (>24h) rate raises a warning banner, and the
- * default invoice currency + default unit conversion factors save through
- * `PUT /api/settings`.
+ * USD is the base currency; SYP is stored as decimal `unitsPerUsd`
+ * revisions per business day (`POST /api/rates`). Turkish Lira was retired
+ * in 4.1. Today's rates are fetched on open, a missing/stale (>24h) rate raises
+ * a warning banner, and the default invoice currency + default unit conversion
+ * factors save through `PUT /api/settings`.
  */
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -54,14 +54,13 @@ import { CURRENCIES, CURRENCY_META, UNIT_LABELS } from '../../lib/constants'
 import { cn } from '../../lib/cn'
 import { localDateStamp, settingsErrorMessage, type SettingsStrings } from './shared'
 
-type RateCurrency = 'TL' | 'SYP'
-const RATE_CODES: readonly RateCurrency[] = ['TL', 'SYP']
+type RateCurrency = 'SYP'
+const RATE_CODES: readonly RateCurrency[] = ['SYP']
 
 type CurrencyCode = ParsedSettingsV2['defaultCurrency']
 
 interface TodayRates {
   date: string
-  TL: FxRateV2 | null
   SYP: FxRateV2 | null
 }
 
@@ -128,12 +127,11 @@ export function CurrenciesTab({
   const s: SettingsStrings = tr(settingsStrings, lang)
 
   const [today, setToday] = useState<TodayRates | null>(() =>
-    rates ? { date: rates.date, TL: rates.TL, SYP: rates.SYP } : null,
+    rates ? { date: rates.date, SYP: rates.SYP } : null,
   )
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [inputs, setInputs] = useState<Record<RateCurrency, string>>(() => ({
-    TL: formatRateInput(rates?.TL?.unitsPerUsd ?? ''),
     SYP: formatRateInput(rates?.SYP?.unitsPerUsd ?? ''),
   }))
   const [rateErrors, setRateErrors] = useState<Partial<Record<RateCurrency, string>>>({})
@@ -154,7 +152,7 @@ export function CurrenciesTab({
     setLoadError(false)
     try {
       const response = await fetchRates()
-      setToday({ date: response.date, TL: response.rates.TL, SYP: response.rates.SYP })
+      setToday({ date: response.date, SYP: response.rates.SYP })
     } catch {
       setLoadError(true)
     } finally {
@@ -171,7 +169,6 @@ export function CurrenciesTab({
   useEffect(() => {
     if (!today) return
     setInputs({
-      TL: formatRateInput(today.TL?.unitsPerUsd ?? ''),
       SYP: formatRateInput(today.SYP?.unitsPerUsd ?? ''),
     })
   }, [today])
@@ -259,7 +256,7 @@ export function CurrenciesTab({
       if (toSave.length > 0) {
         const response = await fetchRates().catch(() => null)
         if (response) {
-          setToday({ date: response.date, TL: response.rates.TL, SYP: response.rates.SYP })
+          setToday({ date: response.date, SYP: response.rates.SYP })
         }
         await refreshRates()
       }
@@ -354,14 +351,14 @@ export function CurrenciesTab({
         />
 
         {!today && loading ? (
-          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
-            {[0, 1, 2].map((index) => (
+          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+            {[0, 1].map((index) => (
               <Skeleton key={index} className="h-48 rounded-2xl" />
             ))}
           </div>
         ) : (
           <>
-            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
               {/* USD — fixed base currency */}
               <div className="rounded-2xl border border-brand/25 bg-brand-soft/50 p-4">
                 <div className="flex items-center gap-3">
@@ -383,7 +380,7 @@ export function CurrenciesTab({
                 </div>
               </div>
 
-              {/* TL & SYP — editable today's rate */}
+              {/* SYP — editable today's rate */}
               {RATE_CODES.map((code) => {
                 const meta = CURRENCY_META[code]
                 const current = today?.[code] ?? null

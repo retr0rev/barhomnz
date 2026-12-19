@@ -14,10 +14,12 @@
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { CurrencyCode } from '../../shared/types'
-import { reportsApi } from '../lib/api'
+import { fetchCurrentShift, reportsApi, type CurrentShiftResponse } from '../lib/api'
 import { useLoad } from '../lib/hooks'
 import { useAppStore } from '../store/useAppStore'
 import { convertUsdCentsToCurrencyMinor } from '../lib/rates'
+import { summarizeDrawerCash } from '../lib/drawer'
+import { canAccessRoute } from '../lib/permissions'
 import {
   CURRENCIES,
   CURRENCY_META,
@@ -28,6 +30,7 @@ import {
 } from '../lib/constants'
 import {
   formatDate,
+  formatDateTime,
   formatMoney,
   formatNumber,
   formatProductCount,
@@ -46,7 +49,7 @@ import { Button } from '../components/kit/Button'
 import { Card, CardHeader } from '../components/kit/Card'
 import { Badge } from '../components/kit/Badge'
 import { StatCard } from '../components/kit/StatCard'
-import { PageSkeleton } from '../components/kit/Skeleton'
+import { PageSkeleton, Skeleton } from '../components/kit/Skeleton'
 import { EmptyState } from '../components/kit/EmptyState'
 import { Segmented } from '../components/kit/Segmented'
 import { SalesChart } from '../components/SalesChart'
@@ -94,10 +97,19 @@ export default function DashboardPage() {
   const settingsRaw = useAppStore((state) => state.settingsRaw)
   const rates = useAppStore((state) => state.rates)
   const dataVersion = useAppStore((state) => state.dataVersion)
+  const sessionUser = useAppStore((state) => state.sessionUser)
+  const canViewShift = sessionUser ? canAccessRoute(sessionUser, 'shifts') : true
   const { data, loading, error, reload } = useLoad(() => reportsApi.dashboard(), [dataVersion])
+  const shiftLoad = useLoad<CurrentShiftResponse | null>(
+    () => (canViewShift ? fetchCurrentShift().catch(() => null) : Promise.resolve(null)),
+    [dataVersion, canViewShift],
+  )
+  const shiftResponse = shiftLoad.data
+  const openShift = shiftResponse?.open ?? null
+  const drawer = summarizeDrawerCash(shiftResponse, rates)
   const [viewCurrency, setViewCurrency] = useState<CurrencyCode>('USD')
 
-  const requestedRate = viewCurrency === 'USD' ? null : (rates?.[viewCurrency] ?? null)
+  const requestedRate = viewCurrency !== 'USD' ? (rates?.SYP ?? null) : null
   const missingRate = viewCurrency !== 'USD' && requestedRate === null
   const activeCurrency: CurrencyCode = missingRate ? 'USD' : viewCurrency
   const activeRate = missingRate ? null : requestedRate
@@ -336,6 +348,106 @@ export default function DashboardPage() {
             })}
           />
         </div>
+
+        {canViewShift ? (
+          <Card className="mt-4 border-brand/25 p-5">
+            <CardHeader
+              title={s.drawer.title}
+              subtitle={openShift ? s.drawer.subtitleOpen : s.drawer.subtitleClosed}
+              icon={<Wallet className="size-5" />}
+              action={
+                openShift ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    iconEnd={<ForwardIcon className="size-3.5" />}
+                    onClick={() => navigate('shifts')}
+                  >
+                    {s.drawer.openShifts}
+                  </Button>
+                ) : undefined
+              }
+            />
+            {shiftLoad.loading && shiftLoad.data === null ? (
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <Skeleton className="h-24 rounded-2xl" />
+                <Skeleton className="h-24 rounded-2xl" />
+                <Skeleton className="h-24 rounded-2xl" />
+              </div>
+            ) : openShift ? (
+              <div className="mt-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+                  <Badge tone="success" dot>
+                    {s.drawer.openBadge}
+                  </Badge>
+                  <span>
+                    {fill(s.drawer.startedBy, {
+                      time: formatDateTime(openShift.openedAt, lang),
+                      by: openShift.openedBy || s.drawer.unknownUser,
+                    })}
+                  </span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {drawer.rows.map((row) => {
+                    const meta = CURRENCY_META[row.currency]
+                    return (
+                      <div
+                        key={row.currency}
+                        className="rounded-2xl border border-line bg-surface-2/50 p-4"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="size-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: meta.color }}
+                            aria-hidden="true"
+                          />
+                          <p className="truncate text-[12px] font-medium text-muted">
+                            {tr(meta.name, lang)}{' '}
+                            <span className="num" dir="ltr">
+                              {row.currency}
+                            </span>
+                          </p>
+                        </div>
+                        <p className="num mt-2 font-display text-[20px] font-semibold text-ink">
+                          {formatMoney(row.expectedCashMinor, row.currency, lang)}
+                        </p>
+                      </div>
+                    )
+                  })}
+                  <div className="rounded-2xl border border-brand/20 bg-brand-soft/60 p-4">
+                    <p className="text-[12px] font-medium text-brand">{s.drawer.totalApprox}</p>
+                    {drawer.totalUsdCents !== null ? (
+                      <p className="num mt-2 font-display text-[20px] font-semibold text-ink">
+                        {drawer.sypCashMinor !== 0 ? '≈ ' : ''}
+                        {formatMoney(drawer.totalUsdCents, 'USD', lang)}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-[11.5px] leading-5 text-warning">
+                        {s.drawer.missingRate}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <EmptyState
+                compact
+                icon={<Wallet className="size-5" />}
+                title={s.drawer.noOpenTitle}
+                description={s.drawer.noOpenDescription}
+                action={
+                  <Button
+                    size="sm"
+                    icon={<Wallet className="size-4" />}
+                    onClick={() => navigate('shifts')}
+                  >
+                    {s.drawer.openDrawer}
+                  </Button>
+                }
+              />
+            )}
+          </Card>
+        ) : null}
 
         <div className="stagger-children mt-4 grid gap-4 xl:grid-cols-3">
           <Card className="p-5 xl:col-span-2">

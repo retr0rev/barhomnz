@@ -31,6 +31,7 @@ import {
   Star,
   Tag,
   Trash2,
+  Users,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -43,6 +44,7 @@ import {
   productImageUrl,
   productsApi,
   promotionsApi,
+  type CustomerDto,
   type HeldCartDto,
   type ProductSummary,
   type PromotionDto,
@@ -66,7 +68,7 @@ import {
   type PricingMode,
   type PricingOptions,
 } from '../lib/cartV2'
-import { CURRENCIES, CURRENCY_META, UNIT_LABELS } from '../lib/constants'
+import { CURRENCIES, CURRENCY_META, UNIT_LABELS, type ActiveCurrencyCode } from '../lib/constants'
 import {
   formatItemCount,
   formatMoney,
@@ -101,6 +103,7 @@ import { Modal } from '../components/kit/Modal'
 import { PageHeader } from '../components/kit/PageHeader'
 import { Segmented } from '../components/kit/Segmented'
 import { Skeleton } from '../components/kit/Skeleton'
+import { CustomerPickerModal } from '../components/pos/CustomerPickerModal'
 import { DiscountModal } from '../components/pos/DiscountModal'
 import { HeldCartsModal } from '../components/pos/HeldCartsModal'
 import { PaymentModal } from '../components/pos/PaymentModal'
@@ -456,7 +459,9 @@ export default function PosPage() {
   const [priceTexts, setPriceTexts] = useState<Record<number, string>>({})
   const [discount, setDiscount] = useState<DiscountState>(null)
   const [note, setNote] = useState('')
-  const [currency, setCurrency] = useState<CurrencyCode>(settings.defaultCurrency)
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerDto | null>(null)
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false)
+  const [currency, setCurrency] = useState<CurrencyCode>(settings.defaultCurrency === 'SYP' ? 'SYP' : 'USD')
   const [pricingMode, setPricingMode] = useState<PricingMode>(readStoredPricingMode)
   const [promotions, setPromotions] = useState<PromotionRule[]>([])
   const [displayHold, setDisplayHold] = useState(false)
@@ -514,7 +519,7 @@ export default function PosPage() {
   /* ----------------------------- pricing ---------------------------- */
 
   const rateFor = (code: CurrencyCode) =>
-    code === 'USD' ? null : ((rates ? rates[code] : null) ?? null)
+    code === 'SYP' ? ((rates ? rates.SYP : null) ?? null) : null
   const rate = rateFor(currency)
   const effectiveRate = currency === 'USD' ? null : rate
   const calcRate = effectiveRate
@@ -524,11 +529,10 @@ export default function PosPage() {
   const pricingOptions = useMemo<PricingOptions>(
     () => ({
       mode: pricingMode,
-      rates: { TL: rates?.TL ?? null, SYP: rates?.SYP ?? null },
-      roundingStepTl: settings.roundingStepTl,
+      rates: { SYP: rates?.SYP ?? null },
       roundingStepSyp: settings.roundingStepSyp,
     }),
-    [pricingMode, rates, settings.roundingStepTl, settings.roundingStepSyp],
+    [pricingMode, rates, settings.roundingStepSyp],
   )
 
   const calcLines = useMemo<SaleCalcLineInput[]>(
@@ -635,7 +639,6 @@ export default function PosPage() {
   ): DisplaySnapshotInput => {
     const total = totals.totalDueMinor
     const usd = safeMinorToUsd(total, currency)
-    const tl = currency === 'TL' ? total : usd !== null ? (safeUsdToMinor(usd, 'TL') ?? 0) : 0
     const syp = currency === 'SYP' ? total : usd !== null ? (safeUsdToMinor(usd, 'SYP') ?? 0) : 0
     const displayLines = lines.flatMap((line, index) => {
       const product = productsById.get(line.productId)
@@ -670,7 +673,7 @@ export default function PosPage() {
       taxMinor: totals.taxPaymentMinor,
       totalMinor: total,
       usdEquivalentMinor: usd,
-      equivalents: { USD: usd ?? 0, TL: tl, SYP: syp },
+      equivalents: { USD: usd ?? 0, SYP: syp },
       state,
       receiptNo: extra?.receiptNo ?? null,
       changeMinor: extra?.changeMinor ?? null,
@@ -745,7 +748,8 @@ export default function PosPage() {
     holdOpen ||
     paymentOpen ||
     receiptOpen ||
-    clearOpen
+    clearOpen ||
+    customerPickerOpen
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => searchRef.current?.focus())
@@ -899,6 +903,7 @@ export default function PosPage() {
     setDiscount(null)
     setNote('')
     setQuery('')
+    setSelectedCustomer(null)
   }
 
   const applyLineDefaults = (nextCurrency: CurrencyCode, options: PricingOptions) => {
@@ -1140,6 +1145,7 @@ export default function PosPage() {
     setDiscount(payload.discount)
     setCurrency(targetCurrency)
     setNote(payload.note)
+    setSelectedCustomer(null)
     setQuery('')
     setCategoryId('all')
     setFavoritesOnly(false)
@@ -1475,27 +1481,18 @@ export default function PosPage() {
               )
               const name = productName(product)
               const resolved = resolveBasePrices(product, pricingOptions)
-              const activePrice =
-                currency === 'USD'
-                  ? resolved.usdMinor
-                  : currency === 'TL'
-                    ? resolved.tlMinor
-                    : resolved.sypMinor
+              const activePrice = currency === 'USD' ? resolved.usdMinor : resolved.sypMinor
               const fallbackUsdPrice =
                 activePrice === null && resolved.usdMinor !== null ? resolved.usdMinor : null
               const hasSalePrice = activePrice !== null || fallbackUsdPrice !== null
               const equivalents = CURRENCIES.filter((code) => code !== currency)
                 .map((code) => ({
                   code,
-                  minor:
-                    code === 'USD'
-                      ? resolved.usdMinor
-                      : code === 'TL'
-                        ? resolved.tlMinor
-                        : resolved.sypMinor,
+                  minor: code === 'USD' ? resolved.usdMinor : resolved.sypMinor,
                 }))
                 .filter(
-                  (entry): entry is { code: CurrencyCode; minor: number } => entry.minor !== null,
+                  (entry): entry is { code: ActiveCurrencyCode; minor: number } =>
+                    entry.minor !== null,
                 )
               const equivalentList =
                 fallbackUsdPrice !== null
@@ -1668,6 +1665,50 @@ export default function PosPage() {
                 <Trash2 className="size-4" />
               </Button>
             </div>
+          </div>
+
+          <div
+            className={cn(
+              'flex items-center gap-1 border-b border-line px-4 py-1.5 text-[12px] transition',
+              selectedCustomer ? 'bg-brand-soft/60' : 'bg-surface',
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => setCustomerPickerOpen(true)}
+              aria-label={
+                selectedCustomer
+                  ? fill(s.cart.customerSelectedAria, { name: selectedCustomer.name })
+                  : s.cart.customerNone
+              }
+              title={
+                selectedCustomer
+                  ? fill(s.cart.customerSelectedAria, { name: selectedCustomer.name })
+                  : s.cart.customerNone
+              }
+              className={cn(
+                'flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                selectedCustomer
+                  ? 'text-brand hover:bg-brand/10'
+                  : 'text-muted hover:bg-surface-2 hover:text-ink',
+              )}
+            >
+              <Users className="size-3.5 shrink-0" />
+              <span className="truncate font-medium">
+                {selectedCustomer ? selectedCustomer.name : s.cart.customerNone}
+              </span>
+            </button>
+            {selectedCustomer ? (
+              <button
+                type="button"
+                onClick={() => setSelectedCustomer(null)}
+                aria-label={s.cart.clearCustomerAria}
+                title={s.cart.clearCustomerTitle}
+                className="flex size-6 shrink-0 items-center justify-center rounded-lg text-brand/80 transition hover:bg-brand/10 hover:text-brand"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
           </div>
 
           <div className="flex items-center justify-between gap-2 border-b border-line bg-surface-2/40 px-4 py-2">
@@ -1971,11 +2012,28 @@ export default function PosPage() {
         totals={totals}
         currency={currency}
         rate={calcRate}
-        rates={rates ? { TL: rates.TL, SYP: rates.SYP } : null}
+        rates={rates ?? null}
         note={note}
         onNoteChange={setNote}
         onSuccess={handleSaleSuccess}
         onErrorCode={handleSaleErrorCode}
+        customer={selectedCustomer}
+        onPickCustomer={() => setCustomerPickerOpen(true)}
+        customerPickerOpen={customerPickerOpen}
+      />
+
+      <CustomerPickerModal
+        open={customerPickerOpen}
+        onClose={() => {
+          setCustomerPickerOpen(false)
+          if (!paymentOpen) requestAnimationFrame(() => searchRef.current?.focus())
+        }}
+        selectedCustomerId={selectedCustomer?.id ?? null}
+        onSelect={(customer) => {
+          setSelectedCustomer(customer)
+          setCustomerPickerOpen(false)
+          if (!paymentOpen) requestAnimationFrame(() => searchRef.current?.focus())
+        }}
       />
 
       <ReceiptModal

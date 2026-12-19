@@ -13,7 +13,6 @@ import {
   convertCurrencyMinorToUsdCents,
   formatRateDisplay,
 } from '../../lib/rates'
-import type { CurrencyCode } from '../../../shared/types'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import accountingStrings from '../../i18n/v2/accounting'
@@ -55,9 +54,11 @@ export function ChequeModal({
   )
   const [partyName, setPartyName] = useState(cheque?.partyName ?? '')
   const [bankName, setBankName] = useState(cheque?.bankName ?? '')
-  const [currency, setCurrency] = useState<CurrencyCode>(cheque?.currency ?? 'USD')
+  const [currency, setCurrency] = useState<'USD' | 'SYP'>(
+    cheque?.currency === 'SYP' ? 'SYP' : 'USD',
+  )
   const [amount, setAmount] = useState(() =>
-    cheque && cheque.amountMinor > 0
+    cheque && cheque.currency === currency && cheque.amountMinor > 0
       ? toMajorInput(cheque.amountMinor, cheque.currency)
       : '',
   )
@@ -88,14 +89,15 @@ export function ChequeModal({
     })
   }
 
-  const rate = currency === 'USD' ? null : rates?.[currency] ?? null
+  const rateFor = (code: 'USD' | 'SYP') => (code === 'SYP' ? (rates?.SYP ?? null) : null)
+  const rate = rateFor(currency)
   const rateText = rate?.unitsPerUsd ?? ''
 
-  function autoUsdText(amountText: string, curr: CurrencyCode): string {
+  function autoUsdText(amountText: string, curr: 'USD' | 'SYP'): string {
     const minor = parseCurrencyMinorText(amountText, curr)
     if (minor === null || minor <= 0) return ''
     if (curr === 'USD') return amountText.trim()
-    const r = rates?.[curr]
+    const r = rateFor(curr)
     if (!r) return ''
     try {
       const cents = convertCurrencyMinorToUsdCents(minor, curr, r.unitsPerUsd)
@@ -118,7 +120,7 @@ export function ChequeModal({
     }
   }
 
-  function handleCurrencyChange(nextCurrency: CurrencyCode) {
+  function handleCurrencyChange(nextCurrency: 'USD' | 'SYP') {
     setCurrency(nextCurrency)
     setUsdManual(false)
     clearError('amount', 'usd')
@@ -368,7 +370,7 @@ export function ChequeModal({
               <Select
                 id="cheque-currency"
                 value={currency}
-                onChange={(e) => handleCurrencyChange(e.target.value as CurrencyCode)}
+                onChange={(e) => handleCurrencyChange(e.target.value as 'USD' | 'SYP')}
                 disabled={saving}
               >
                 {CURRENCIES.map((code) => (

@@ -6,7 +6,7 @@
 const ar = {
   title: 'الصندوق',
   subtitle:
-    'الورديات والنقدية — كل قيمة تُعرض بعملتها الأصلية (دولار أمريكي، ليرة تركية، ليرة سورية) والإجماليات بالدولار الأمريكي (العملة الأساس)',
+    'الورديات والنقدية — كل قيمة تُعرض بعملتها الأصلية (دولار أمريكي، ليرة سورية) والإجماليات بالدولار الأمريكي (العملة الأساس)',
   refresh: 'تحديث',
   retry: 'إعادة المحاولة',
   loadErrorTitle: 'تعذّر تحميل بيانات الصندوق',
@@ -19,7 +19,6 @@ const ar = {
     'افتح وردية جديدة لربط المبيعات بالصندوق ومتابعة النقد المتوقع لكل عملة. يمكنك البيع دون فتح وردية، لكن الوردية تمنحك رقابة أدق على الدرج.',
   openingFloat: 'الرصيد الافتتاحي',
   openFloatHintUsd: 'النقدية الموجودة في الدرج بالدولار الأمريكي عند بدء الوردية.',
-  openFloatHintTl: 'النقدية الموجودة في الدرج بالليرة التركية عند بدء الوردية.',
   openFloatHintSyp: 'النقدية الموجودة في الدرج بالليرة السورية عند بدء الوردية.',
   openShiftButton: 'فتح وردية جديدة',
   openErrorAlreadyOpen: 'توجد وردية مفتوحة بالفعل — تم تحديث البيانات لعرضها.',
@@ -46,7 +45,16 @@ const ar = {
   invoicesMany: '{n} فاتورة',
   invoicesTemplate: '{n} فواتير',
 
-  expectedTitle: 'التوقعات حسب العملة',
+  drawerNowTitle: 'النقد في الدرج الآن',
+  drawerNowSubtitle:
+    'النقد المتوقع في الدرج للوردية المفتوحة (بدون شام كاش) — USD و SYP والإجمالي التقريبي بالدولار',
+  drawerNowCashLabel: 'النقد المتوقع في الدرج',
+  drawerNowTotal: 'الإجمالي التقريبي (دولار أمريكي)',
+  drawerNowRateHint: 'تحويل تقريبي بسعر صرف الليرة السورية الحالي',
+  drawerNowMissingRate:
+    'سعر صرف الليرة السورية غير متوفر — تعذّر حساب الإجمالي التقريبي بالدولار.',
+
+  expectedTitle: 'النقد والشام كاش المتوقعان حسب العملة',
   expectedSubtitle: 'المتوقع في الدرج وشام كاش لكل عملة — كل قيمة بعملتها الأصلية',
   expectedCash: 'النقد المتوقع',
   expectedShamCash: 'شام كاش المتوقع',
@@ -62,7 +70,7 @@ const ar = {
   explainShamCash:
     'شام كاش المتوقع = مبيعات شام كاش − مرتجعات شام كاش − المصروفات بشام كاش، لكل عملة على حدة.',
   explainBuckets:
-    'كل عملة (USD، TL، SYP) تُحسب في درجها الخاص ولا تُحوَّل إلى عملة أخرى؛ إجماليات الوردية في الأعلى معروضة بالدولار الأمريكي.',
+    'كل عملة (USD، SYP) تُحسب في درجها الخاص ولا تُحوَّل إلى عملة أخرى؛ إجماليات الوردية في الأعلى معروضة بالدولار الأمريكي.',
   explainClosed:
     'عند الإغلاق تُحفظ القيم النهائية ولا تتأثر بتغيّر أسعار الصرف لاحقًا. الفرق الموجب يعني زيادة في الدرج، والسالب يعني عجزًا يحتاج مراجعة.',
 
@@ -105,7 +113,7 @@ const ar = {
 const en: typeof ar = {
   title: 'Register',
   subtitle:
-    'Shifts and drawer — every amount is shown in its own currency (US Dollar, Turkish Lira, Syrian Pound); overall totals are in USD base',
+    'Shifts and drawer — every amount is shown in its own currency (US Dollar, Syrian Pound); overall totals are in USD base',
   refresh: 'Refresh',
   retry: 'Retry',
   loadErrorTitle: 'Could not load register data',
@@ -118,7 +126,6 @@ const en: typeof ar = {
     'Open a new shift to link sales to the register and track expected cash per currency. You can sell without an open shift, but a shift gives you tighter drawer control.',
   openingFloat: 'Opening float',
   openFloatHintUsd: 'Cash in the drawer in US dollars when the shift starts.',
-  openFloatHintTl: 'Cash in the drawer in Turkish lira when the shift starts.',
   openFloatHintSyp: 'Cash in the drawer in Syrian pounds when the shift starts.',
   openShiftButton: 'Open new shift',
   openErrorAlreadyOpen: 'A shift is already open — data refreshed to show it.',
@@ -145,7 +152,16 @@ const en: typeof ar = {
   invoicesMany: '{n} invoices',
   invoicesTemplate: '{n} invoices',
 
-  expectedTitle: 'Expected by currency',
+  drawerNowTitle: 'Cash in drawer now',
+  drawerNowSubtitle:
+    'Expected drawer cash for the open shift (excluding ShamCash) — USD and SYP plus the approximate USD total',
+  drawerNowCashLabel: 'Expected cash in drawer',
+  drawerNowTotal: 'Approximate total (USD)',
+  drawerNowRateHint: 'Approximate conversion at the current Syrian pound rate',
+  drawerNowMissingRate:
+    'SYP exchange rate is unavailable — could not compute the approximate USD total.',
+
+  expectedTitle: 'Expected cash and ShamCash by currency',
   expectedSubtitle: 'Expected drawer cash and ShamCash per currency — each in its own currency',
   expectedCash: 'Expected cash',
   expectedShamCash: 'Expected ShamCash',
@@ -161,7 +177,7 @@ const en: typeof ar = {
   explainShamCash:
     'Expected ShamCash = ShamCash sales − ShamCash refunds − ShamCash expenses, per currency.',
   explainBuckets:
-    'Each currency (USD, TL, SYP) is tracked in its own drawer bucket and never converted into another currency; the shift totals above are shown in US dollars.',
+    'Each currency (USD, SYP) is tracked in its own drawer bucket and never converted into another currency; the shift totals above are shown in US dollars.',
   explainClosed:
     'On close the final values are stored and later exchange-rate changes do not affect them. A positive variance means extra cash in the drawer; a negative one means a shortage that needs review.',
 

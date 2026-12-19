@@ -1,5 +1,5 @@
 /**
- * Daily USD→TL / USD→SYP rate revisions (Task 9, spec §6/§7).
+ * Daily USD→SYP rate revisions (Task 9, spec §6/§7; TL retired in 4.1).
  *
  * Routes:
  *
@@ -8,11 +8,13 @@
  *   LIMIT 1` among that date's revisions; spec §7/C1 — no silent
  *   stale-rate reuse). `date` defaults to today's business date in
  *   `settings.timezone` (fallback `Asia/Damascus`). Response:
- *   `{ date, rates: { TL: FxRate | null, SYP: FxRate | null } }` — a
- *   currency with no revision effective exactly on `date` is `null`.
- *   Each FxRate carries `createdAt` from `exchange_rates.created_at` (v2).
+ *   `{ date, rates: { TL: null, SYP: FxRate | null } }` — `TL` is always
+ *   null (legacy shape kept for compatibility); SYP with no revision
+ *   effective exactly on `date` is `null`. Each FxRate carries `createdAt`
+ *   from `exchange_rates.created_at` (v2).
  * - `POST /api/rates` — append a revision (`{ currency, effectiveDate,
- *   unitsPerUsd }`, validated by `rateCreate` in shared/validation.ts).
+ *   unitsPerUsd }`, validated by `rateCreate` in shared/validation.ts; SYP
+ *   only, TL returns 422 `UNSUPPORTED_CURRENCY`).
  *   Rates are append-only: correcting a rate inserts a new row; history is
  *   never edited. A rate `< 1` is rejected `400 VALIDATION_ERROR` with
  *   `details { reason: 'RATE_TOO_SMALL' }` (M6). Returns `201 FxRate`.
@@ -104,16 +106,30 @@ export async function onRequestGet(context: RatesContext): Promise<Response> {
     });
   }
 
-  const [tl, syp] = await Promise.all([
-    latestRate(db, 'TL', date),
-    latestRate(db, 'SYP', date),
-  ]);
+  // Turkish Lira is retired: never serve TL rate values to new clients.
+  const syp = await latestRate(db, 'SYP', date);
 
-  return json({ date, rates: { TL: tl, SYP: syp } });
+  return json({ date, rates: { TL: null, SYP: syp } });
 }
 
 /** `POST /api/rates` — append-only revision; returns `201 FxRate`. */
 export async function onRequestPost(context: RatesContext): Promise<Response> {
+  // Turkish Lira is removed from all new operations: reject TL explicitly
+  // (422 UNSUPPORTED_CURRENCY) before schema validation can return a generic
+  // 400, while other bad bodies keep the existing VALIDATION_ERROR path.
+  let rawCurrency: unknown = undefined;
+  try {
+    const raw = (await context.request.clone().json()) as { currency?: unknown } | null;
+    rawCurrency = raw && typeof raw === 'object' ? raw.currency : undefined;
+  } catch {
+    rawCurrency = undefined;
+  }
+  if (rawCurrency === 'TL') {
+    return fail('UNSUPPORTED_CURRENCY', 422, 'Turkish Lira is no longer supported', {
+      currency: 'TL',
+    });
+  }
+
   const parsed = await parseBody(rateCreate, context.request);
   if (!parsed.ok) return parsed.response;
 

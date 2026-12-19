@@ -5,8 +5,8 @@
  * Field names align field-for-field with the DTOs in `./types` and the
  * constraints in `migrations/0001_init.sql`:
  *
- * - Money is integer minor units (USD cents / TL minor / SYP whole
- *   pounds), always `>= 0` and a safe integer — never floats.
+ * - Money is integer minor units (USD cents / SYP whole pounds; legacy TL
+ *   minor units still parse for historical rows), always `>= 0` and a safe integer — never floats.
  * - Quantities are positive safe integers.
  * - `unitsPerUsd` is a canonical decimal TEXT string (regex + positive),
  *   matching the parser in `./money`.
@@ -52,7 +52,10 @@ import type {
 /* Enum tuples mirroring shared/types.ts (single source of truth).     */
 /* ------------------------------------------------------------------ */
 
+/** Legacy read set (includes Turkish Lira for historical rows/DTOs). */
 export const CURRENCY_CODES = ['USD', 'TL', 'SYP'] as const satisfies readonly CurrencyCode[];
+/** Active currencies accepted by every new write/UI selector (TL removed in 4.1). */
+export const ACTIVE_CURRENCY_CODES = ['USD', 'SYP'] as const satisfies readonly CurrencyCode[];
 export const PAYMENT_METHODS = ['cash', 'shamcash'] as const satisfies readonly PaymentMethod[];
 export const SALE_PAYMENT_METHODS = [
   'cash',
@@ -89,7 +92,8 @@ export const EXPENSE_CATEGORIES = [
   'marketing',
   'other',
 ] as const satisfies readonly ExpenseCategory[];
-export const RATE_CURRENCIES = ['TL', 'SYP'] as const satisfies readonly FxRate['currency'][];
+/** New rates are only published for SYP (TL removed in 4.1). */
+export const RATE_CURRENCIES = ['SYP'] as const satisfies readonly FxRate['currency'][];
 
 /* ------------------------------------------------------------------ */
 /* Primitive helpers (mirror money.ts / migration CHECK constraints).  */
@@ -143,10 +147,14 @@ function optionalText(max: number) {
   return z.string().trim().max(max).nullable().optional();
 }
 
-/** All-three-currencies minor amounts (floats / drawer counts). */
+/**
+ * Active-currency minor amounts for new writes (floats / drawer counts).
+ * `TL` is accepted only as a legacy zero so older clients still validate;
+ * any non-zero TL value is rejected.
+ */
 const currencyMinorRecord = z.object({
   USD: nonNegativeInt,
-  TL: nonNegativeInt,
+  TL: z.literal(0).optional(),
   SYP: nonNegativeInt,
 });
 
@@ -346,7 +354,7 @@ export const saleCreate = z.object({
     )
     .min(1),
   paymentMethod: z.enum(PAYMENT_METHODS),
-  paymentCurrency: z.enum(CURRENCY_CODES),
+  paymentCurrency: z.enum(ACTIVE_CURRENCY_CODES),
   tenderedMinor: nonNegativeInt.nullable().optional(),
   shamcashReceiptNo: z.string().trim().max(100).nullable().optional(),
   acknowledgeDuplicateShamcash: z.boolean().optional(),
@@ -390,7 +398,7 @@ export const expenseCreate = z.object({
   clientRequestId,
   category: z.enum(EXPENSE_CATEGORIES),
   amountMinor: positiveInt,
-  currency: z.enum(CURRENCY_CODES),
+  currency: z.enum(ACTIVE_CURRENCY_CODES),
   paymentMethod: z.enum(PAYMENT_METHODS),
   note: optionalText(500),
 });

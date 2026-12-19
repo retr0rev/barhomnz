@@ -24,6 +24,8 @@
  * - `409 ACCOUNT_HAS_ENTRIES` delete while the account has journal lines
  * - `422 ACCOUNT_HAS_CHILDREN` delete while child accounts point at it
  * - `422 INVALID_PARENT` parent missing, self, or a descendant (cycle)
+ * - `422 VALIDATION_ERROR` create cannot set `isGroup: true`; patch cannot
+ *   change `isGroup` (seeded group header accounts are read-only groups)
  */
 import type { Actor } from './_lib/auth';
 import { writeAudit } from './_lib/audit';
@@ -53,6 +55,7 @@ export interface AccountDto {
   parentId: number | null;
   systemKey: string | null;
   isSystem: boolean;
+  isGroup: boolean;
   active: boolean;
   note: string | null;
   debitUsdCents: number;
@@ -71,6 +74,7 @@ interface AccountRow {
   parent_id: number | null;
   system_key: string | null;
   is_system: number;
+  is_group: number;
   active: number;
   note: string | null;
   created_at: string;
@@ -89,7 +93,7 @@ const ACCOUNT_TYPES: readonly AccountType[] = [
 
 const ACCOUNT_SELECT = `
   SELECT a.id, a.code, a.name_ar, a.name_en, a.type, a.parent_id, a.system_key,
-         a.is_system, a.active, a.note, a.created_at, a.updated_at,
+         a.is_system, a.is_group, a.active, a.note, a.created_at, a.updated_at,
          COALESCE((
            SELECT SUM(l.debit_usd_cents)
              FROM journal_lines l
@@ -120,6 +124,7 @@ function toDto(row: AccountRow): AccountDto {
     parentId: row.parent_id ?? null,
     systemKey: row.system_key ?? null,
     isSystem: row.is_system === 1,
+    isGroup: row.is_group === 1,
     active: row.active === 1,
     note: row.note ?? null,
     debitUsdCents: debit,
@@ -371,6 +376,12 @@ async function handleCreate(context: AccountingAccountsContext): Promise<Respons
     active = body.active;
   }
 
+  // Group header accounts are seeded system accounts; custom accounts are
+  // always posting (leaf) accounts.
+  if (hasOwn(body, 'isGroup') && body.isGroup !== undefined && body.isGroup !== false) {
+    return validationError('isGroup', 'isGroup is read-only');
+  }
+
   const db = dbFromEnv(context.env);
 
   if (parentId !== null) {
@@ -510,6 +521,18 @@ async function handlePatch(context: AccountingAccountsContext): Promise<Response
       return validationError('active', 'active must be a boolean');
     }
     nextActive = body.active;
+  }
+
+  if (hasOwn(body, 'isGroup') && body.isGroup !== undefined) {
+    if (typeof body.isGroup !== 'boolean') {
+      return validationError('isGroup', 'isGroup must be a boolean');
+    }
+    if (body.isGroup !== existing.isGroup) {
+      return fail('VALIDATION_ERROR', 422, 'isGroup cannot be changed', {
+        field: 'isGroup',
+        reason: 'isGroup is read-only',
+      });
+    }
   }
 
   const systemKeyRequested = hasOwn(body, 'systemKey');

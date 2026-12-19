@@ -60,14 +60,29 @@ const BUSINESS_TABLES_DELETE_ORDER = [
   'sales',
   'debt_payments',
   'held_carts',
+  'fiscal_closings',
+  'vouchers',
+  'fixed_asset_depreciations',
+  'fixed_assets',
+  'cheques',
+  'journal_lines',
+  'journal_entries',
+  'accounts',
   'supplier_payments',
+  'purchase_return_items',
+  'purchase_returns',
   'purchase_edits',
   'purchase_items',
   'purchases',
   'purchase_order_items',
   'purchase_orders',
   'expenses',
+  'cash_movements',
+  'stocktake_items',
+  'stocktake_sessions',
+  'promotions',
   'inventory_movements',
+  'product_images',
   'product_units',
   'products',
   'customers',
@@ -75,6 +90,89 @@ const BUSINESS_TABLES_DELETE_ORDER = [
   'categories',
   'shift_currency_totals',
   'shifts',
+  'audit_log',
+] as const;
+
+/**
+ * Self-referencing foreign keys (`parent_id`, reversal links) would reject a
+ * bulk delete when a child row still points at a sibling, so clear those
+ * pointers before removing the rows.
+ */
+const PRE_DELETE_UPDATE_SQL = [
+  'UPDATE journal_entries SET reverses_entry_id = NULL, voided_by_entry_id = NULL',
+  'UPDATE accounts SET parent_id = NULL',
+  'UPDATE categories SET parent_id = NULL',
+] as const;
+
+interface DefaultAccountSeed {
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  type: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
+  systemKey: string | null;
+  isGroup: 0 | 1;
+}
+
+/** Default chart of accounts (migrations 0018 + 0020); reseeded after a reset. */
+const DEFAULT_ACCOUNTS: readonly DefaultAccountSeed[] = [
+  { code: '1', nameAr: 'الأصول', nameEn: 'Assets', type: 'asset', systemKey: null, isGroup: 1 },
+  { code: '11', nameAr: 'الأصول المتداولة', nameEn: 'Current assets', type: 'asset', systemKey: null, isGroup: 1 },
+  { code: '13', nameAr: 'الأصول الثابتة', nameEn: 'Fixed assets', type: 'asset', systemKey: null, isGroup: 1 },
+  { code: '2', nameAr: 'الخصوم', nameEn: 'Liabilities', type: 'liability', systemKey: null, isGroup: 1 },
+  { code: '21', nameAr: 'الخصوم المتداولة', nameEn: 'Current liabilities', type: 'liability', systemKey: null, isGroup: 1 },
+  { code: '3', nameAr: 'حقوق الملكية', nameEn: 'Equity', type: 'equity', systemKey: null, isGroup: 1 },
+  { code: '4', nameAr: 'الإيرادات', nameEn: 'Revenue', type: 'revenue', systemKey: null, isGroup: 1 },
+  { code: '5', nameAr: 'المصروفات', nameEn: 'Expenses', type: 'expense', systemKey: null, isGroup: 1 },
+  { code: '50', nameAr: 'تكلفة المبيعات', nameEn: 'Cost of sales', type: 'expense', systemKey: null, isGroup: 1 },
+  { code: '51', nameAr: 'مصروفات تشغيلية', nameEn: 'Operating expenses', type: 'expense', systemKey: null, isGroup: 1 },
+  { code: '52', nameAr: 'تسويات وإهلاك', nameEn: 'Adjustments & depreciation', type: 'expense', systemKey: null, isGroup: 1 },
+  { code: '1000', nameAr: 'النقدية بالدرج', nameEn: 'Cash on hand', type: 'asset', systemKey: 'cash', isGroup: 0 },
+  { code: '1010', nameAr: 'شام كاش', nameEn: 'ShamCash wallet', type: 'asset', systemKey: 'shamcash', isGroup: 0 },
+  { code: '1020', nameAr: 'البنك والبطاقات', nameEn: 'Bank & cards', type: 'asset', systemKey: 'bank', isGroup: 0 },
+  { code: '1030', nameAr: 'المحافظ الإلكترونية', nameEn: 'E-wallets', type: 'asset', systemKey: 'wallet', isGroup: 0 },
+  { code: '1040', nameAr: 'الخزنة', nameEn: 'Safe', type: 'asset', systemKey: 'safe', isGroup: 0 },
+  { code: '1100', nameAr: 'الذمم المدينة (العملاء)', nameEn: 'Accounts receivable', type: 'asset', systemKey: 'ar', isGroup: 0 },
+  { code: '1200', nameAr: 'المخزون', nameEn: 'Inventory', type: 'asset', systemKey: 'inventory', isGroup: 0 },
+  { code: '1300', nameAr: 'الأصول الثابتة', nameEn: 'Fixed assets', type: 'asset', systemKey: 'fixed_assets', isGroup: 0 },
+  { code: '1390', nameAr: 'مجمع إهلاك الأصول الثابتة', nameEn: 'Accumulated depreciation', type: 'asset', systemKey: 'accum_depreciation', isGroup: 0 },
+  { code: '2100', nameAr: 'الذمم الدائنة (الموردون)', nameEn: 'Accounts payable', type: 'liability', systemKey: 'ap', isGroup: 0 },
+  { code: '2200', nameAr: 'ضريبة المبيعات المستحقة', nameEn: 'Sales tax payable', type: 'liability', systemKey: 'tax_payable', isGroup: 0 },
+  { code: '2300', nameAr: 'تكاليف ومستحقات أخرى', nameEn: 'Accrued liabilities', type: 'liability', systemKey: 'accrued_liabilities', isGroup: 0 },
+  { code: '2400', nameAr: 'أرصدة العملاء', nameEn: 'Store credit', type: 'liability', systemKey: 'store_credit', isGroup: 0 },
+  { code: '3100', nameAr: 'رأس المال', nameEn: 'Capital', type: 'equity', systemKey: 'capital', isGroup: 0 },
+  { code: '3200', nameAr: 'الأرباح المحتجزة', nameEn: 'Retained earnings', type: 'equity', systemKey: 'retained_earnings', isGroup: 0 },
+  { code: '3300', nameAr: 'جاري المالك', nameEn: 'Owner current account', type: 'equity', systemKey: 'owner_current', isGroup: 0 },
+  { code: '3900', nameAr: 'الأرصدة الافتتاحية', nameEn: 'Opening balance equity', type: 'equity', systemKey: 'opening_equity', isGroup: 0 },
+  { code: '4000', nameAr: 'إيرادات المبيعات', nameEn: 'Sales revenue', type: 'revenue', systemKey: 'sales_revenue', isGroup: 0 },
+  { code: '4010', nameAr: 'مرتجعات المبيعات', nameEn: 'Sales returns', type: 'revenue', systemKey: 'sales_returns', isGroup: 0 },
+  { code: '4020', nameAr: 'خصومات المبيعات', nameEn: 'Sales discounts', type: 'revenue', systemKey: 'sales_discounts', isGroup: 0 },
+  { code: '4900', nameAr: 'إيرادات أخرى', nameEn: 'Other income', type: 'revenue', systemKey: 'other_income', isGroup: 0 },
+  { code: '5000', nameAr: 'تكلفة المبيعات', nameEn: 'Cost of goods sold', type: 'expense', systemKey: 'cogs', isGroup: 0 },
+  { code: '5100', nameAr: 'إيجار', nameEn: 'Rent expense', type: 'expense', systemKey: 'exp_rent', isGroup: 0 },
+  { code: '5110', nameAr: 'رواتب وأجور', nameEn: 'Salaries & wages', type: 'expense', systemKey: 'exp_salaries', isGroup: 0 },
+  { code: '5120', nameAr: 'كهرباء وماء', nameEn: 'Utilities', type: 'expense', systemKey: 'exp_utilities', isGroup: 0 },
+  { code: '5130', nameAr: 'نقل وشحن', nameEn: 'Transport & delivery', type: 'expense', systemKey: 'exp_transport', isGroup: 0 },
+  { code: '5140', nameAr: 'صيانة وإصلاحات', nameEn: 'Maintenance & repairs', type: 'expense', systemKey: 'exp_maintenance', isGroup: 0 },
+  { code: '5150', nameAr: 'مستلزمات ونظافة', nameEn: 'Supplies & cleaning', type: 'expense', systemKey: 'exp_supplies', isGroup: 0 },
+  { code: '5160', nameAr: 'تسويق وإعلان', nameEn: 'Marketing & advertising', type: 'expense', systemKey: 'exp_marketing', isGroup: 0 },
+  { code: '5170', nameAr: 'مصروفات متنوعة', nameEn: 'Other expenses', type: 'expense', systemKey: 'exp_other', isGroup: 0 },
+  { code: '5180', nameAr: 'فروقات وتسويات المخزون', nameEn: 'Inventory adjustments', type: 'expense', systemKey: 'inventory_adjustments', isGroup: 0 },
+  { code: '5190', nameAr: 'إهلاك الأصول الثابتة', nameEn: 'Depreciation expense', type: 'expense', systemKey: 'depreciation_expense', isGroup: 0 },
+  { code: '5200', nameAr: 'عجز وزيادة الصندوق', nameEn: 'Cash over & short', type: 'expense', systemKey: 'cash_over_short', isGroup: 0 },
+];
+
+const ACCOUNT_PARENT_SQL = [
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '1') WHERE code IN ('11', '13')",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '2') WHERE code = '21'",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '5') WHERE code IN ('50', '51', '52')",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '11') WHERE is_system = 1 AND is_group = 0 AND code GLOB '[0-9][0-9][0-9][0-9]' AND CAST(code AS INTEGER) BETWEEN 1000 AND 1290",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '13') WHERE is_system = 1 AND is_group = 0 AND code IN ('1300', '1390')",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '21') WHERE is_system = 1 AND is_group = 0 AND code GLOB '[0-9][0-9][0-9][0-9]' AND CAST(code AS INTEGER) BETWEEN 2100 AND 2490",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '3') WHERE is_system = 1 AND is_group = 0 AND code GLOB '[0-9][0-9][0-9][0-9]' AND CAST(code AS INTEGER) BETWEEN 3100 AND 3990",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '4') WHERE is_system = 1 AND is_group = 0 AND code GLOB '[0-9][0-9][0-9][0-9]' AND CAST(code AS INTEGER) BETWEEN 4000 AND 4990",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '50') WHERE is_system = 1 AND is_group = 0 AND code = '5000'",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '51') WHERE is_system = 1 AND is_group = 0 AND code GLOB '[0-9][0-9][0-9][0-9]' AND CAST(code AS INTEGER) BETWEEN 5100 AND 5170",
+  "UPDATE accounts SET parent_id = (SELECT id FROM accounts WHERE code = '52') WHERE is_system = 1 AND is_group = 0 AND code GLOB '[0-9][0-9][0-9][0-9]' AND CAST(code AS INTEGER) BETWEEN 5180 AND 5200",
 ] as const;
 
 const DEMO_CATEGORIES = [
@@ -180,9 +278,11 @@ export async function onRequestReset(context: SystemContext): Promise<Response> 
     }
   }
 
-  const statements: PreparedStatement[] = BUSINESS_TABLES_DELETE_ORDER.map((table) =>
-    db.prepare(`DELETE FROM ${table}`).bind(),
-  );
+  const statements: PreparedStatement[] = [
+    ...PRE_DELETE_UPDATE_SQL.map((sql) => db.prepare(sql).bind()),
+    ...BUSINESS_TABLES_DELETE_ORDER.map((table) => db.prepare(`DELETE FROM ${table}`).bind()),
+    ...buildDefaultAccountSeedStatements(db),
+  ];
 
   if (parsed.data.mode === 'demo') {
     appendDemoSeedStatements(db, statements);
@@ -196,6 +296,30 @@ export async function onRequestReset(context: SystemContext): Promise<Response> 
   }
 
   return json({ ok: true, backupFile });
+}
+
+/** Re-insert the seeded system chart of accounts after the tables are cleared. */
+function buildDefaultAccountSeedStatements(db: DatabaseHandle): PreparedStatement[] {
+  const statements: PreparedStatement[] = DEFAULT_ACCOUNTS.map((account) =>
+    db
+      .prepare(
+        `INSERT INTO accounts
+           (code, name_ar, name_en, type, is_group, system_key, is_system, active)
+         VALUES (?, ?, ?, ?, ?, ?, 1, 1)`,
+      )
+      .bind(
+        account.code,
+        account.nameAr,
+        account.nameEn,
+        account.type,
+        account.isGroup,
+        account.systemKey,
+      ),
+  );
+  for (const sql of ACCOUNT_PARENT_SQL) {
+    statements.push(db.prepare(sql).bind());
+  }
+  return statements;
 }
 
 /** Append the deterministic demo catalog inserts to the reset batch. */

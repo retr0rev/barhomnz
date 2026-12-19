@@ -106,12 +106,10 @@ describe('settings v3 whitelist and validation', () => {
       label_height_mm: '40',
       blind_shift_close: '1',
       cash_denom_usd: ' 100, 50 ,25,5 ',
-      cash_denom_tl: ' 200,100 ',
       cash_denom_syp: '1000, 500',
       reorder_lead_days: '3',
       reorder_cover_days: '10',
       dead_stock_days: '90',
-      rounding_step_tl: '250',
       rounding_step_syp: '1000',
       label_show_cost: '1',
     };
@@ -123,7 +121,6 @@ describe('settings v3 whitelist and validation', () => {
       ...values,
       printer_port: '9101',
       cash_denom_usd: '100,50,25,5',
-      cash_denom_tl: '200,100',
       cash_denom_syp: '1000,500',
     };
     for (const [key, value] of Object.entries(expected)) {
@@ -174,12 +171,9 @@ describe('settings v3 whitelist and validation', () => {
       { reorder_cover_days: '365' },
       { dead_stock_days: '1' },
       { dead_stock_days: '3650' },
-      { rounding_step_tl: '0' },
-      { rounding_step_tl: '500' },
       { rounding_step_syp: '0' },
       { rounding_step_syp: '1000000' },
       { cash_denom_usd: '1' },
-      { cash_denom_tl: '1' },
       { cash_denom_syp: '1' },
     ];
     for (const values of validCases) {
@@ -190,13 +184,11 @@ describe('settings v3 whitelist and validation', () => {
     const thirty = Array.from({ length: 30 }, (_, index) => String(30 - index));
     const listResponse = await putValues(testDb.db, {
       cash_denom_usd: ` ${thirty.join(' , ')} `,
-      cash_denom_tl: ` ${thirty.join(', ')}`,
       cash_denom_syp: thirty.join(','),
     });
     expect(listResponse.status).toBe(200);
     const saved = (await listResponse.json()) as Record<string, string>;
     expect(saved.cash_denom_usd).toBe(thirty.join(','));
-    expect(saved.cash_denom_tl).toBe(thirty.join(','));
     expect(saved.cash_denom_syp).toBe(thirty.join(','));
 
     // An empty batch stays a no-op success.
@@ -210,7 +202,7 @@ describe('settings v3 whitelist and validation', () => {
     const valid = await putValues(testDb.db, {
       tax_rate_bp: '1500',
       tax_inclusive: '1',
-      default_currency: 'TL',
+      default_currency: 'SYP',
       receipt_footer: 'Thanks',
       low_stock_threshold: '5',
       loyalty_earn_rate: '2',
@@ -227,7 +219,7 @@ describe('settings v3 whitelist and validation', () => {
     expect(saved).toMatchObject({
       tax_rate_bp: '1500',
       tax_inclusive: '1',
-      default_currency: 'TL',
+      default_currency: 'SYP',
       return_window_days: '30',
       unit_factor_dozen: '12',
       timezone: 'UTC',
@@ -238,6 +230,10 @@ describe('settings v3 whitelist and validation', () => {
       { values: { tax_rate_bp: '99999' }, status: 422, code: 'VALIDATION_ERROR' },
       { values: { tax_inclusive: '2' }, status: 422, code: 'VALIDATION_ERROR' },
       { values: { default_currency: 'EUR' }, status: 422, code: 'VALIDATION_ERROR' },
+      // Turkish Lira retired: rejected explicitly, never saved.
+      { values: { default_currency: 'TL' }, status: 422, code: 'UNSUPPORTED_CURRENCY' },
+      { values: { rounding_step_tl: '0' }, status: 422, code: 'UNSUPPORTED_CURRENCY' },
+      { values: { cash_denom_tl: '200,100' }, status: 422, code: 'UNSUPPORTED_CURRENCY' },
       { values: { tax_number: 'x'.repeat(65) }, status: 422, code: 'VALIDATION_ERROR' },
       { values: { return_window_days: '9999' }, status: 422, code: 'INVALID_RETURN_WINDOW' },
       { values: { unit_factor_dozen: '0' }, status: 422, code: 'INVALID_UNIT_FACTOR' },
@@ -300,8 +296,6 @@ describe('settings v3 whitelist and validation', () => {
       { key: 'reorder_cover_days', value: '366' },
       { key: 'dead_stock_days', value: '0' },
       { key: 'dead_stock_days', value: '3651' },
-      { key: 'rounding_step_tl', value: '-1' },
-      { key: 'rounding_step_tl', value: '1.5' },
       { key: 'rounding_step_syp', value: '-1' },
       { key: 'rounding_step_syp', value: 'abc' },
       // cash denomination lists
@@ -314,8 +308,6 @@ describe('settings v3 whitelist and validation', () => {
       { key: 'cash_denom_usd', value: '100,abc' },
       { key: 'cash_denom_usd', value: '10.5,5' },
       { key: 'cash_denom_usd', value: list31 },
-      { key: 'cash_denom_tl', value: '200,0' },
-      { key: 'cash_denom_tl', value: '200, 100,' },
       { key: 'cash_denom_syp', value: '1000, 500, ' },
       { key: 'cash_denom_syp', value: list31 },
     ];
@@ -342,6 +334,9 @@ describe('settings v3 whitelist and validation', () => {
     expect(settings.printer_port).toBe('9200');
     expect(settings.printer_cols).toBe('42');
     expect(settings.cash_denom_usd).toBe('100,50');
+    // Legacy TL keys were never written by the rejected requests.
+    expect(settings.rounding_step_tl).toBe('0');
+    expect(settings.cash_denom_tl).toBe('20000,10000,5000,2000,1000,500,200,100,50,25,10,5,1');
   });
 
   it('rejects unknown keys atomically and oversized values with 400 VALIDATION_ERROR', async () => {

@@ -39,7 +39,8 @@ export function AccountModal({
   const s = tr(accountingStrings, lang)
 
   const isEdit = mode === 'edit' && account !== null
-  const isSystem = isEdit && account.isSystem
+  const isGroup = isEdit && account.isGroup === true
+  const isSystem = isEdit && (account.isSystem || isGroup)
 
   const [code, setCode] = useState(account?.code ?? '')
   const [nameAr, setNameAr] = useState(account?.nameAr ?? '')
@@ -224,8 +225,12 @@ export function AccountModal({
       <form id={formId} onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         {isSystem ? (
           <InlineAlert tone="info" icon={<Lock className="size-4" />}>
-            <span className="font-medium text-ink">{s.accountForm.systemTitle}</span>
-            <span className="block text-[12px] text-muted">{s.accountForm.systemHint}</span>
+            <span className="font-medium text-ink">
+              {isGroup ? s.accountForm.groupTitle : s.accountForm.systemTitle}
+            </span>
+            <span className="block text-[12px] text-muted">
+              {isGroup ? s.accountForm.groupHint : s.accountForm.systemHint}
+            </span>
           </InlineAlert>
         ) : null}
 
@@ -335,6 +340,7 @@ export function AccountModal({
                   {group.items.map((a) => (
                     <option key={a.id} value={String(a.id)}>
                       {a.code} — {localizedPair(a, lang)}
+                      {a.isGroup === true ? ` (${s.accountForm.parentGroupTag})` : ''}
                       {a.active ? '' : ` (${s.common.inactive})`}
                     </option>
                   ))}

@@ -1,0 +1,254 @@
+/**
+ * Create/edit customer modal for the Customers page.
+ *
+ * Validates the local field limits (matching the shared `customerCreate` /
+ * `customerUpdate` schemas), calls `customersApi.create` / `.update`, toasts
+ * and reports the saved `CustomerDto` back to the page.
+ */
+import { useEffect, useId, useState } from 'react'
+import { UserRound } from 'lucide-react'
+import { toast } from 'sonner'
+import { ApiRequestError, customersApi, type CustomerDto } from '../../lib/api'
+import { apiErrorText } from '../../lib/cartV2'
+import { useI18n } from '../../i18n'
+import { fill, tr } from '../../i18n/v2/tr'
+import customersStrings from '../../i18n/v2/customers'
+import { Button } from '../kit/Button'
+import { Field } from '../kit/Field'
+import { Input } from '../kit/Input'
+import { Modal } from '../kit/Modal'
+import { Textarea } from '../kit/Textarea'
+
+export interface CustomerPrefill {
+  name?: string
+  phone?: string | null
+  email?: string | null
+  address?: string | null
+  notes?: string | null
+}
+
+export interface CustomerModalProps {
+  open: boolean
+  onClose: () => void
+  /** Customer being edited, or `null` when creating a new one. */
+  customer: CustomerDto | null
+  /** Optional initial values for a new customer (e.g. imported from a supplier). */
+  prefill?: CustomerPrefill | null
+  onSaved: (customer: CustomerDto) => void
+}
+
+interface FieldErrors {
+  name?: string
+  phone?: string
+  email?: string
+  address?: string
+  notes?: string
+}
+
+export function CustomerModal({
+  open,
+  onClose,
+  customer,
+  prefill = null,
+  onSaved,
+}: CustomerModalProps) {
+  const { lang } = useI18n()
+  const s = tr(customersStrings, lang)
+  const formId = useId()
+
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
+  const [address, setAddress] = useState('')
+  const [notes, setNotes] = useState('')
+  const [errors, setErrors] = useState<FieldErrors>({})
+  const [apiError, setApiError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  const isEdit = customer !== null
+
+  useEffect(() => {
+    if (!open) return
+    const source: CustomerPrefill | CustomerDto | null = customer ?? prefill ?? null
+    setName(source?.name ?? '')
+    setPhone(source?.phone ?? '')
+    setEmail(source?.email ?? '')
+    setAddress(source?.address ?? '')
+    setNotes(source?.notes ?? '')
+    setErrors({})
+    setApiError(null)
+    setSubmitting(false)
+  }, [open, customer, prefill])
+
+  const validate = (): boolean => {
+    const next: FieldErrors = {}
+    const trimmedName = name.trim()
+    if (!trimmedName) next.name = s.modal.nameRequired
+    else if (trimmedName.length > 120) next.name = s.modal.nameTooLong
+    if (phone.trim().length > 50) next.phone = fill(s.modal.maxLength, { max: 50 })
+    if (email.trim().length > 160) next.email = fill(s.modal.maxLength, { max: 160 })
+    if (address.trim().length > 240) next.address = fill(s.modal.maxLength, { max: 240 })
+    if (notes.trim().length > 1000) next.notes = fill(s.modal.maxLength, { max: 1000 })
+    setErrors(next)
+    return Object.keys(next).length === 0
+  }
+
+  const submit = async () => {
+    if (submitting) return
+    if (!validate()) return
+    setSubmitting(true)
+    setApiError(null)
+    const input = {
+      name: name.trim(),
+      phone: phone.trim() ? phone.trim() : null,
+      email: email.trim() ? email.trim() : null,
+      address: address.trim() ? address.trim() : null,
+      notes: notes.trim() ? notes.trim() : null,
+    }
+    try {
+      const saved = customer
+        ? await customersApi.update(customer.id, input)
+        : await customersApi.create(input)
+      toast.success(
+        customer
+          ? fill(s.modal.updatedToast, { name: saved.name })
+          : fill(s.modal.createdToast, { name: saved.name }),
+      )
+      onSaved(saved)
+    } catch (e) {
+      const message =
+        e instanceof ApiRequestError && e.message
+          ? e.message
+          : apiErrorText(e, s.modal.saveError)
+      setApiError(message)
+      toast.error(message)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={isEdit ? s.modal.editTitle : s.modal.createTitle}
+      description={isEdit ? s.modal.editDesc : s.modal.createDesc}
+      icon={<UserRound className="size-5" />}
+      size="md"
+      dismissible={!submitting}
+      closeLabel={s.close}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+            {s.delete.cancel}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            loading={submitting}
+            disabled={submitting}
+          >
+            {isEdit ? s.modal.save : s.modal.create}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        <Field label={s.modal.name} required error={errors.name}>
+          <Input
+            autoFocus
+            data-autofocus
+            value={name}
+            maxLength={160}
+            onChange={(event) => {
+              setName(event.target.value)
+              if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }))
+            }}
+            placeholder={s.modal.namePlaceholder}
+            aria-label={s.modal.name}
+            invalid={Boolean(errors.name)}
+          />
+        </Field>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label={s.modal.phone} error={errors.phone}>
+            <Input
+              value={phone}
+              maxLength={80}
+              inputMode="tel"
+              onChange={(event) => {
+                setPhone(event.target.value)
+                if (errors.phone) setErrors((prev) => ({ ...prev, phone: undefined }))
+              }}
+              placeholder={s.modal.phonePlaceholder}
+              aria-label={s.modal.phone}
+              invalid={Boolean(errors.phone)}
+            />
+          </Field>
+          <Field label={s.modal.email} error={errors.email}>
+            <Input
+              value={email}
+              maxLength={200}
+              type="email"
+              dir="ltr"
+              onChange={(event) => {
+                setEmail(event.target.value)
+                if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }))
+              }}
+              placeholder={s.modal.emailPlaceholder}
+              aria-label={s.modal.email}
+              invalid={Boolean(errors.email)}
+            />
+          </Field>
+        </div>
+
+        <Field label={s.modal.address} error={errors.address}>
+          <Input
+            value={address}
+            maxLength={300}
+            onChange={(event) => {
+              setAddress(event.target.value)
+              if (errors.address) setErrors((prev) => ({ ...prev, address: undefined }))
+            }}
+            placeholder={s.modal.addressPlaceholder}
+            aria-label={s.modal.address}
+            invalid={Boolean(errors.address)}
+          />
+        </Field>
+
+        <Field label={s.modal.notes} error={errors.notes}>
+          <Textarea
+            value={notes}
+            maxLength={1200}
+            rows={3}
+            onChange={(event) => {
+              setNotes(event.target.value)
+              if (errors.notes) setErrors((prev) => ({ ...prev, notes: undefined }))
+            }}
+            placeholder={s.modal.notesPlaceholder}
+            aria-label={s.modal.notes}
+            invalid={Boolean(errors.notes)}
+          />
+        </Field>
+
+        {apiError ? (
+          <div
+            role="alert"
+            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-[12px] text-danger"
+          >
+            {apiError}
+          </div>
+        ) : null}
+      </form>
+    </Modal>
+  )
+}
+
+export default CustomerModal

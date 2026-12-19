@@ -21,7 +21,8 @@ import {
 } from '../lib/api'
 import { useLoad } from '../lib/hooks'
 import { useAppStore } from '../store/useAppStore'
-import { CURRENCIES, CURRENCY_META } from '../lib/constants'
+import { summarizeDrawerCash } from '../lib/drawer'
+import { CURRENCIES, CURRENCY_META, type ActiveCurrencyCode } from '../lib/constants'
 import { cn } from '../lib/cn'
 import {
   formatBusinessDate,
@@ -52,7 +53,7 @@ import {
 } from '../components/kit'
 
 type ShiftsStrings = typeof shiftsStrings.ar
-type AmountTexts = Record<CurrencyCode, string>
+type AmountTexts = Record<ActiveCurrencyCode, string>
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -61,7 +62,6 @@ type AmountTexts = Record<CurrencyCode, string>
 function zeroTexts(): AmountTexts {
   return {
     USD: toMajorInput(0, 'USD'),
-    TL: toMajorInput(0, 'TL'),
     SYP: toMajorInput(0, 'SYP'),
   }
 }
@@ -353,6 +353,7 @@ export default function ShiftsPage() {
 
   const dataVersion = useAppStore((state) => state.dataVersion)
   const bumpData = useAppStore((state) => state.bumpData)
+  const rates = useAppStore((state) => state.rates)
 
   const { data, loading, error, reload } = useLoad(
     () => Promise.all([fetchCurrentShift(), fetchShiftHistory()]),
@@ -363,12 +364,13 @@ export default function ShiftsPage() {
   const history = data?.[1] ?? []
   const open = current?.open ?? null
   const summary = current?.summary ?? null
+  const drawerNow = summarizeDrawerCash(current, rates)
 
   /* ---- open shift form ---- */
   const [openTexts, setOpenTexts] = useState<AmountTexts>(zeroTexts)
-  const [openFieldErrors, setOpenFieldErrors] = useState<Partial<Record<CurrencyCode, string>>>(
-    {},
-  )
+  const [openFieldErrors, setOpenFieldErrors] = useState<
+    Partial<Record<ActiveCurrencyCode, string>>
+  >({})
   const [openError, setOpenError] = useState<string | null>(null)
   const [openSaving, setOpenSaving] = useState(false)
 
@@ -390,8 +392,8 @@ export default function ShiftsPage() {
     event.preventDefault()
     if (openSaving) return
 
-    const parsed: Record<CurrencyCode, number> = { USD: 0, TL: 0, SYP: 0 }
-    const nextErrors: Partial<Record<CurrencyCode, string>> = {}
+    const parsed: Record<ActiveCurrencyCode, number> = { USD: 0, SYP: 0 }
+    const nextErrors: Partial<Record<ActiveCurrencyCode, string>> = {}
     for (const code of CURRENCIES) {
       const amount = parseMoneyInput(openTexts[code], code)
       if (!Number.isFinite(amount) || amount < 0) nextErrors[code] = s.invalidAmount
@@ -428,8 +430,8 @@ export default function ShiftsPage() {
 
   function startClose() {
     if (!open) return
-    const nextCash: Record<CurrencyCode, string> = { USD: '', TL: '', SYP: '' }
-    const nextSham: Record<CurrencyCode, string> = { USD: '', TL: '', SYP: '' }
+    const nextCash: Record<ActiveCurrencyCode, string> = { USD: '', SYP: '' }
+    const nextSham: Record<ActiveCurrencyCode, string> = { USD: '', SYP: '' }
     for (const code of CURRENCIES) {
       const match = currencyMatch(summary, code, open)
       nextCash[code] = toMajorInput(match.expectedCashMinor, code)
@@ -463,8 +465,8 @@ export default function ShiftsPage() {
     event.preventDefault()
     if (!open || closeSaving || !closeAllValid) return
 
-    const countedCash: Record<CurrencyCode, number> = { USD: 0, TL: 0, SYP: 0 }
-    const countedShamCash: Record<CurrencyCode, number> = { USD: 0, TL: 0, SYP: 0 }
+    const countedCash: Record<ActiveCurrencyCode, number> = { USD: 0, SYP: 0 }
+    const countedShamCash: Record<ActiveCurrencyCode, number> = { USD: 0, SYP: 0 }
     for (const row of closeRows) {
       countedCash[row.code] = row.cashMinor
       countedShamCash[row.code] = row.shamMinor
@@ -664,6 +666,72 @@ export default function ShiftsPage() {
                     </div>
                   </div>
 
+                  <Card className="mt-4 border-brand/25 p-5">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                        <Banknote className="size-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-display text-[16px] font-semibold leading-6 text-ink">
+                          {s.drawerNowTitle}
+                        </h3>
+                        <p className="mt-0.5 text-[12.5px] leading-5 text-muted">
+                          {s.drawerNowSubtitle}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                      {drawerNow.rows.map((row) => {
+                        const meta = CURRENCY_META[row.currency]
+                        return (
+                          <div
+                            key={row.currency}
+                            className="rounded-2xl border border-line bg-surface-2/50 p-4"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="size-2.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: meta.color }}
+                                aria-hidden="true"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-[12.5px] font-semibold text-ink">
+                                  {tr(meta.name, lang)}
+                                </p>
+                                <p className="text-[10.5px] text-muted">
+                                  {row.currency} ·{' '}
+                                  <span className="bidi-ltr">{meta.symbol}</span>
+                                </p>
+                              </div>
+                            </div>
+                            <p className="num mt-2 font-display text-[20px] font-semibold text-ink">
+                              {formatMoney(row.expectedCashMinor, row.currency, lang)}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-muted">
+                              {s.drawerNowCashLabel}
+                            </p>
+                          </div>
+                        )
+                      })}
+                      <div className="rounded-2xl border border-brand/20 bg-brand-soft/60 p-4">
+                        <p className="text-[12px] font-medium text-brand">{s.drawerNowTotal}</p>
+                        {drawerNow.totalUsdCents !== null ? (
+                          <>
+                            <p className="num mt-2 font-display text-[20px] font-semibold text-ink">
+                              {drawerNow.sypCashMinor !== 0 ? '≈ ' : ''}
+                              {formatMoney(drawerNow.totalUsdCents, 'USD', lang)}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-muted">{s.drawerNowRateHint}</p>
+                          </>
+                        ) : (
+                          <p className="mt-2 text-[11.5px] leading-5 text-warning">
+                            {s.drawerNowMissingRate}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+
                   <div className="mt-4 grid gap-4 xl:grid-cols-3">
                     <Card className="p-5 xl:col-span-2">
                       <CardHeader
@@ -671,7 +739,7 @@ export default function ShiftsPage() {
                         subtitle={s.expectedSubtitle}
                         icon={<Wallet className="size-5" />}
                       />
-                      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
                         {CURRENCIES.map((code) => {
                           const match = currencyMatch(summary, code, open)
                           const meta = CURRENCY_META[code]
@@ -807,15 +875,10 @@ export default function ShiftsPage() {
                       onSubmit={(event) => void handleOpenSubmit(event)}
                       noValidate
                     >
-                      <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
                         {CURRENCIES.map((code) => {
                           const meta = CURRENCY_META[code]
-                          const hint =
-                            code === 'USD'
-                              ? s.openFloatHintUsd
-                              : code === 'TL'
-                                ? s.openFloatHintTl
-                                : s.openFloatHintSyp
+                          const hint = code === 'USD' ? s.openFloatHintUsd : s.openFloatHintSyp
                           return (
                             <Field
                               key={code}

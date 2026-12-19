@@ -68,6 +68,24 @@ export interface ShiftMathCashMovementRow {
   amountMinor: number;
 }
 
+/** Voucher kind as stored in `vouchers.kind` (v4.1). */
+export type ShiftMathVoucherKind = 'receipt' | 'payment';
+
+/** One active receipt/payment voucher attached to a shift (v4.1). */
+export interface ShiftMathVoucherRow {
+  kind: ShiftMathVoucherKind;
+  method: string;
+  currency: CurrencyCode;
+  amountMinor: number;
+}
+
+/** One active supplier payment attached to a shift (v4.1, USD base). */
+export interface ShiftMathSupplierPaymentRow {
+  method: string;
+  currency: CurrencyCode;
+  totalDueMinor: number;
+}
+
 /** Pure input to {@link computeExpectedFromRows}. */
 export interface ShiftMathInput {
   floats: Record<CurrencyCode, number>;
@@ -81,6 +99,18 @@ export interface ShiftMathInput {
    * changes any bucket.
    */
   cashMovements?: readonly ShiftMathCashMovementRow[];
+  /**
+   * Active receipt/payment vouchers attached to the shift (v4.1): receipt
+   * cash adds expected cash, receipt shamcash adds expected ShamCash;
+   * payment vouchers subtract the matching bucket. Card/wallet vouchers
+   * never move the drawer buckets.
+   */
+  vouchers?: readonly ShiftMathVoucherRow[];
+  /**
+   * Active (non-voided) supplier payments attached to the shift (v4.1):
+   * cash/shamcash payments subtract from the matching bucket (USD base).
+   */
+  supplierPayments?: readonly ShiftMathSupplierPaymentRow[];
 }
 
 /** Expected drawer + ShamCash bucket per currency (never summed together). */
@@ -204,6 +234,60 @@ export function computeExpectedFromRows(input: ShiftMathInput): ExpectedBuckets 
     throw new RangeError(`Unknown cash movement kind: "${String(movement.kind)}"`);
   }
 
+  for (const voucher of input.vouchers ?? []) {
+    const currency = assertCurrency(voucher.currency);
+    assertSafeInteger(voucher.amountMinor, 'vouchers.amountMinor');
+    if (voucher.amountMinor < 0) {
+      throw new RangeError(
+        `vouchers.amountMinor must be non-negative, got ${voucher.amountMinor}`,
+      );
+    }
+    if (voucher.kind !== 'receipt' && voucher.kind !== 'payment') {
+      throw new RangeError(`Unknown voucher kind: "${String(voucher.kind)}"`);
+    }
+    const delta = (voucher.kind === 'receipt' ? 1 : -1) * voucher.amountMinor;
+    if (voucher.method === 'cash') {
+      buckets[currency].expectedCash += delta;
+      continue;
+    }
+    if (voucher.method === 'shamcash') {
+      buckets[currency].expectedShamCash += delta;
+      continue;
+    }
+    if (voucher.method === 'card' || voucher.method === 'wallet') {
+      // Non-drawer voucher methods never move the cash/ShamCash buckets.
+      continue;
+    }
+    throw new RangeError(`Unknown voucher method: "${voucher.method}"`);
+  }
+
+  for (const payment of input.supplierPayments ?? []) {
+    const currency = assertCurrency(payment.currency);
+    assertSafeInteger(payment.totalDueMinor, 'supplierPayments.totalDueMinor');
+    if (payment.totalDueMinor < 0) {
+      throw new RangeError(
+        `supplierPayments.totalDueMinor must be non-negative, got ${payment.totalDueMinor}`,
+      );
+    }
+    if (payment.method === 'cash') {
+      buckets[currency].expectedCash -= payment.totalDueMinor;
+      continue;
+    }
+    if (payment.method === 'shamcash') {
+      buckets[currency].expectedShamCash -= payment.totalDueMinor;
+      continue;
+    }
+    if (
+      payment.method === 'card' ||
+      payment.method === 'wallet' ||
+      payment.method === 'credit' ||
+      payment.method === 'points'
+    ) {
+      continue;
+    }
+    throw new RangeError(`Unknown payment method: "${payment.method}"`);
+  }
+
   return buckets;
 }
 
@@ -225,6 +309,20 @@ export interface ShiftCashMovementDbRow {
   kind: ShiftCashMovementKind;
   currency: string;
   amount_minor: number;
+}
+
+/** Raw `vouchers` row shape used by {@link computeShiftTotals} (v4.1). */
+export interface ShiftVoucherDbRow {
+  kind: string;
+  method: string;
+  currency: string;
+  amount_minor: number;
+}
+
+/** Raw `supplier_payments` row shape used by {@link computeShiftTotals} (v4.1). */
+export interface ShiftSupplierPaymentDbRow {
+  method: string;
+  amount_usd_cents: number;
 }
 
 function toInputRow(row: ShiftPaymentDbRow): ShiftMathPaymentRow {
@@ -322,6 +420,43 @@ export async function computeShiftTotals(
     if (!/no such table|unexpected query/i.test(message)) throw error;
   }
 
+  // v4.1 vouchers (receipt/payment) attached to the shift. Guarded in its
+  // own query so pre-0020 fixtures / minimal test doubles degrade to none.
+  let voucherRows: ShiftVoucherDbRow[] = [];
+  try {
+    const voucherResult = await db
+      .prepare(
+        `SELECT kind, method, currency, amount_minor
+           FROM vouchers
+          WHERE shift_id = ? AND status = 'active'
+          ORDER BY id ASC`,
+      )
+      .bind(shiftId)
+      .all();
+    voucherRows = voucherResult.results as ShiftVoucherDbRow[];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/no such table|no such column|unexpected query/i.test(message)) throw error;
+  }
+
+  // v4.1 supplier payments attached to the shift (non-voided, USD base).
+  let supplierPaymentRows: ShiftSupplierPaymentDbRow[] = [];
+  try {
+    const supplierPaymentResult = await db
+      .prepare(
+        `SELECT method, amount_usd_cents
+           FROM supplier_payments
+          WHERE shift_id = ? AND voided_at IS NULL
+          ORDER BY id ASC`,
+      )
+      .bind(shiftId)
+      .all();
+    supplierPaymentRows = supplierPaymentResult.results as ShiftSupplierPaymentDbRow[];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/no such table|no such column|unexpected query/i.test(message)) throw error;
+  }
+
   const floats: Record<CurrencyCode, number> = { USD: 0, TL: 0, SYP: 0 };
   for (const row of floatResult.results as ShiftFloatRow[]) {
     floats[assertCurrency(row.currency)] = row.opening_float_minor;
@@ -336,6 +471,17 @@ export async function computeShiftTotals(
       kind: row.kind,
       currency: assertCurrency(row.currency),
       amountMinor: row.amount_minor,
+    })),
+    vouchers: voucherRows.map((row) => ({
+      kind: row.kind as ShiftMathVoucherKind,
+      method: row.method,
+      currency: assertCurrency(row.currency),
+      amountMinor: row.amount_minor,
+    })),
+    supplierPayments: supplierPaymentRows.map((row) => ({
+      method: row.method,
+      currency: 'USD' as CurrencyCode,
+      totalDueMinor: row.amount_usd_cents,
     })),
   });
 }

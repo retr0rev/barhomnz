@@ -10,6 +10,7 @@
  * - `GET  /api/accounting/reports/balance-sheet?asOf=`
  * - `GET  /api/accounting/reports/cash-flow?from=&to=`
  * - `GET  /api/accounting/reports/parties?type=all|customer|supplier`
+ * - `GET  /api/accounting/reports/statement?partyType=customer|supplier&partyId=&from=&to=`
  *
  * Every GET report calls `syncAccounting(db)` first. All report queries sum
  * only active entries — `voided_by_entry_id IS NULL` AND
@@ -498,6 +499,22 @@ async function handleTrialBalance(
     const openingCredit = Math.max(-openingNet, 0);
     const closingDebit = Math.max(closingNet, 0);
     const closingCredit = Math.max(-closingNet, 0);
+    if (
+      ![
+        openingNet,
+        periodDebit,
+        periodCredit,
+        closingNet,
+        openingDebit,
+        openingCredit,
+        closingDebit,
+        closingCredit,
+      ].every((value) => Number.isSafeInteger(value))
+    ) {
+      return fail('INTERNAL_ERROR', 500, 'Trial balance amounts exceed the safe integer range', {
+        accountId: row.account_id,
+      });
+    }
     rows.push({
       accountId: row.account_id,
       code: row.code,
@@ -519,12 +536,31 @@ async function handleTrialBalance(
     totals.closingCreditUsdCents += closingCredit;
   }
 
+  const totalValues = [
+    totals.openingDebitUsdCents,
+    totals.openingCreditUsdCents,
+    totals.periodDebitUsdCents,
+    totals.periodCreditUsdCents,
+    totals.closingDebitUsdCents,
+    totals.closingCreditUsdCents,
+  ];
+  if (!totalValues.every((value) => Number.isSafeInteger(value))) {
+    return fail('INTERNAL_ERROR', 500, 'Trial balance totals exceed the safe integer range');
+  }
+
+  const openingBalanced = totals.openingDebitUsdCents === totals.openingCreditUsdCents;
+  const periodBalanced = totals.periodDebitUsdCents === totals.periodCreditUsdCents;
+  const closingBalanced = totals.closingDebitUsdCents === totals.closingCreditUsdCents;
+
   return json({
     from,
     to,
     rows,
     totals,
-    balanced: totals.closingDebitUsdCents === totals.closingCreditUsdCents,
+    openingBalanced,
+    periodBalanced,
+    closingBalanced,
+    balanced: openingBalanced && periodBalanced && closingBalanced,
   });
 }
 
@@ -685,6 +721,7 @@ async function fetchPeriodAccountBalances(
          JOIN journal_entries e ON e.id = l.entry_id
          JOIN accounts a ON a.id = l.account_id
         WHERE e.voided_by_entry_id IS NULL AND e.reverses_entry_id IS NULL
+          AND COALESCE(e.source_type, '') <> 'closing_entry'
           AND e.entry_date >= ? AND e.entry_date <= ?
         GROUP BY a.id
         ORDER BY a.code COLLATE NOCASE ASC, a.id ASC`,
@@ -1098,6 +1135,455 @@ async function handleParties(db: DatabaseHandle, url: URL): Promise<Response> {
 }
 
 /* ------------------------------------------------------------------ */
+/* Detailed party statement (customer AR / supplier AP)               */
+/* ------------------------------------------------------------------ */
+
+interface StatementPartyRow {
+  id: number;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  credit_balance_usd_cents?: number;
+}
+
+interface StatementLineRow {
+  line_id: number;
+  entry_id: number;
+  entry_no: string;
+  entry_date: string;
+  source_type: string | null;
+  source_id: number | null;
+  source_ref: string | null;
+  description: string;
+  memo: string | null;
+  debit_usd_cents: number;
+  credit_usd_cents: number;
+}
+
+interface StatementSaleItem {
+  sku: string;
+  nameAr: string | null;
+  nameEn: string | null;
+  qty: number;
+  unit: string | null;
+  unitPriceUsdCents: number;
+  lineTotalUsdCents: number;
+}
+
+interface StatementSalePayment {
+  method: string;
+  currency: string | null;
+  amountMinor: number | null;
+  usdCents: number;
+}
+
+interface StatementSaleDetail {
+  receiptNo: string;
+  saleId: number;
+  customerName: string | null;
+  items: StatementSaleItem[];
+  payments: StatementSalePayment[];
+}
+
+interface StatementPurchaseItem {
+  sku: string;
+  nameAr: string | null;
+  nameEn: string | null;
+  qty: number;
+  unit: string | null;
+  unitCostUsdCents: number;
+  lineTotalUsdCents: number;
+}
+
+interface StatementPurchaseDetail {
+  purchaseId: number;
+  invoiceRef: string | null;
+  supplierName: string | null;
+  items: StatementPurchaseItem[];
+}
+
+interface StatementVoucherDetail {
+  voucherNo: string;
+  kind: string;
+  voucherDate: string;
+  partyType: string | null;
+  partyId: number | null;
+  partyName: string | null;
+  contraAccountId: number;
+  method: string;
+  currency: string;
+  amountMinor: number;
+  amountUsdCents: number;
+  shiftId: number | null;
+  reference: string | null;
+  description: string;
+  note: string | null;
+}
+
+type StatementRowDetail =
+  | StatementSaleDetail
+  | StatementPurchaseDetail
+  | StatementVoucherDetail
+  | null;
+
+function trimmedOrNull(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? '';
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+async function loadSaleDetail(
+  db: DatabaseHandle,
+  saleId: number,
+): Promise<StatementSaleDetail | null> {
+  const sale = await db
+    .prepare(
+      `SELECT s.id, s.receipt_no,
+              COALESCE(NULLIF(TRIM(s.customer_name), ''), c.name) AS customer_name,
+              s.payment_method, s.payment_currency, s.total_due_minor, s.net_usd_cents
+         FROM sales s
+         LEFT JOIN customers c ON c.id = s.customer_id
+        WHERE s.id = ?`,
+    )
+    .bind(saleId)
+    .first<{
+      id: number;
+      receipt_no: string;
+      customer_name: string | null;
+      payment_method: string;
+      payment_currency: string;
+      total_due_minor: number;
+      net_usd_cents: number;
+    }>();
+  if (!sale) return null;
+
+  const { results: itemRows } = await db
+    .prepare(
+      `SELECT sku, name_ar, name_en, qty, unit, unit_price_usd_cents,
+              net_line_total_usd_cents
+         FROM sale_items WHERE sale_id = ? ORDER BY id ASC`,
+    )
+    .bind(saleId)
+    .all<{
+      sku: string;
+      name_ar: string | null;
+      name_en: string | null;
+      qty: number;
+      unit: string | null;
+      unit_price_usd_cents: number;
+      net_line_total_usd_cents: number;
+    }>();
+
+  const { results: paymentRows } = await db
+    .prepare(
+      `SELECT method, currency, amount_payment_minor, usd_cents
+         FROM sale_payments WHERE sale_id = ? ORDER BY id ASC`,
+    )
+    .bind(saleId)
+    .all<{
+      method: string;
+      currency: string | null;
+      amount_payment_minor: number;
+      usd_cents: number;
+    }>();
+
+  const payments: StatementSalePayment[] =
+    paymentRows.length > 0
+      ? paymentRows.map((row) => ({
+          method: row.method,
+          currency: row.currency ?? null,
+          amountMinor: Number(row.amount_payment_minor ?? 0),
+          usdCents: Number(row.usd_cents ?? 0),
+        }))
+      : [
+          {
+            method: sale.payment_method,
+            currency: sale.payment_currency,
+            amountMinor: Number(sale.total_due_minor ?? 0),
+            usdCents: Number(sale.net_usd_cents ?? 0),
+          },
+        ];
+
+  return {
+    receiptNo: sale.receipt_no,
+    saleId: sale.id,
+    customerName: trimmedOrNull(sale.customer_name),
+    items: itemRows.map((row) => ({
+      sku: row.sku,
+      nameAr: trimmedOrNull(row.name_ar),
+      nameEn: trimmedOrNull(row.name_en),
+      qty: Number(row.qty ?? 0),
+      unit: trimmedOrNull(row.unit),
+      unitPriceUsdCents: Number(row.unit_price_usd_cents ?? 0),
+      lineTotalUsdCents: Number(row.net_line_total_usd_cents ?? 0),
+    })),
+    payments,
+  };
+}
+
+async function loadPurchaseDetail(
+  db: DatabaseHandle,
+  purchaseId: number,
+): Promise<StatementPurchaseDetail | null> {
+  const purchase = await db
+    .prepare(
+      `SELECT p.id, p.invoice_ref, s.name AS supplier_name
+         FROM purchases p
+         JOIN suppliers s ON s.id = p.supplier_id
+        WHERE p.id = ?`,
+    )
+    .bind(purchaseId)
+    .first<{ id: number; invoice_ref: string | null; supplier_name: string | null }>();
+  if (!purchase) return null;
+
+  const { results: itemRows } = await db
+    .prepare(
+      `SELECT pr.sku, pr.name_ar, pr.name_en, pi.qty, pi.unit,
+              pi.unit_cost_usd_cents, pi.line_total_usd_cents
+         FROM purchase_items pi
+         JOIN products pr ON pr.id = pi.product_id
+        WHERE pi.purchase_id = ? ORDER BY pi.id ASC`,
+    )
+    .bind(purchaseId)
+    .all<{
+      sku: string;
+      name_ar: string | null;
+      name_en: string | null;
+      qty: number;
+      unit: string | null;
+      unit_cost_usd_cents: number;
+      line_total_usd_cents: number;
+    }>();
+
+  return {
+    purchaseId: purchase.id,
+    invoiceRef: trimmedOrNull(purchase.invoice_ref),
+    supplierName: trimmedOrNull(purchase.supplier_name),
+    items: itemRows.map((row) => ({
+      sku: row.sku,
+      nameAr: trimmedOrNull(row.name_ar),
+      nameEn: trimmedOrNull(row.name_en),
+      qty: Number(row.qty ?? 0),
+      unit: trimmedOrNull(row.unit),
+      unitCostUsdCents: Number(row.unit_cost_usd_cents ?? 0),
+      lineTotalUsdCents: Number(row.line_total_usd_cents ?? 0),
+    })),
+  };
+}
+
+async function loadVoucherDetail(
+  db: DatabaseHandle,
+  voucherId: number,
+): Promise<StatementVoucherDetail | null> {
+  try {
+    const row = await db
+      .prepare(
+        `SELECT voucher_no, kind, voucher_date, party_type, party_id, party_name,
+                contra_account_id, method, currency, amount_minor, amount_usd_cents,
+                shift_id, reference, description, note
+           FROM vouchers WHERE id = ?`,
+      )
+      .bind(voucherId)
+      .first<{
+        voucher_no: string;
+        kind: string;
+        voucher_date: string;
+        party_type: string | null;
+        party_id: number | null;
+        party_name: string | null;
+        contra_account_id: number;
+        method: string;
+        currency: string;
+        amount_minor: number;
+        amount_usd_cents: number;
+        shift_id: number | null;
+        reference: string | null;
+        description: string;
+        note: string | null;
+      }>();
+    if (!row) return null;
+    return {
+      voucherNo: row.voucher_no,
+      kind: row.kind,
+      voucherDate: row.voucher_date,
+      partyType: row.party_type ?? null,
+      partyId: row.party_id ?? null,
+      partyName: trimmedOrNull(row.party_name),
+      contraAccountId: Number(row.contra_account_id ?? 0),
+      method: row.method,
+      currency: row.currency,
+      amountMinor: Number(row.amount_minor ?? 0),
+      amountUsdCents: Number(row.amount_usd_cents ?? 0),
+      shiftId: row.shift_id ?? null,
+      reference: trimmedOrNull(row.reference),
+      description: row.description,
+      note: trimmedOrNull(row.note),
+    };
+  } catch {
+    // Pre-migration databases have no `vouchers` table: detail is omitted.
+    return null;
+  }
+}
+
+async function loadStatementDetail(
+  db: DatabaseHandle,
+  sourceType: string | null,
+  sourceId: number | null,
+  cache: Map<string, StatementRowDetail>,
+): Promise<StatementRowDetail> {
+  const type = trimmedOrNull(sourceType);
+  if (type === null || sourceId === null || !Number.isSafeInteger(sourceId)) return null;
+  const cacheKey = `${type}:${sourceId}`;
+  if (cache.has(cacheKey)) return cache.get(cacheKey) ?? null;
+
+  let detail: StatementRowDetail = null;
+  if (type === 'sale') detail = await loadSaleDetail(db, sourceId);
+  else if (type === 'purchase') detail = await loadPurchaseDetail(db, sourceId);
+  else if (type === 'receipt_voucher' || type === 'payment_voucher') {
+    detail = await loadVoucherDetail(db, sourceId);
+  }
+  cache.set(cacheKey, detail);
+  return detail;
+}
+
+async function handleStatement(db: DatabaseHandle, url: URL): Promise<Response> {
+  const rawPartyType = (url.searchParams.get('partyType') ?? '').trim().toLowerCase();
+  if (rawPartyType !== 'customer' && rawPartyType !== 'supplier') {
+    return validationError('partyType', 'partyType must be customer or supplier');
+  }
+  const partyType: 'customer' | 'supplier' = rawPartyType;
+
+  const partyIdParsed = parsePositiveIntParam(url.searchParams.get('partyId'));
+  if (!partyIdParsed.ok) {
+    return validationError('partyId', 'partyId must be a positive integer');
+  }
+  if (partyIdParsed.value === null) {
+    return validationError('partyId', 'partyId is required');
+  }
+  const partyId = partyIdParsed.value;
+
+  const rangeResult = await resolveRange(db, url);
+  if (!rangeResult.ok) return rangeResult.response;
+  const { from, to } = rangeResult.range;
+
+  const party: StatementPartyRow | null =
+    partyType === 'customer'
+      ? await db
+          .prepare(
+            `SELECT id, name, phone, email, address, credit_balance_usd_cents
+               FROM customers WHERE id = ?`,
+          )
+          .bind(partyId)
+          .first<StatementPartyRow>()
+      : await db
+          .prepare('SELECT id, name, phone, email, address FROM suppliers WHERE id = ?')
+          .bind(partyId)
+          .first<StatementPartyRow>();
+  if (!party) {
+    return fail('PARTY_NOT_FOUND', 404, 'Party not found', { partyType, partyId });
+  }
+
+  const systemKey = partyType === 'customer' ? 'ar' : 'ap';
+  const matchClause = `(l.party_id = ? OR (l.party_id IS NULL AND lower(trim(COALESCE(l.party_name, ''))) = lower(trim(?))))`;
+
+  const openingRow = await db
+    .prepare(
+      `SELECT COALESCE(SUM(l.debit_usd_cents), 0) AS debit,
+              COALESCE(SUM(l.credit_usd_cents), 0) AS credit
+         FROM journal_lines l
+         JOIN journal_entries e ON e.id = l.entry_id
+         JOIN accounts a ON a.id = l.account_id
+        WHERE a.system_key = ?
+          AND e.voided_by_entry_id IS NULL AND e.reverses_entry_id IS NULL
+          AND ${matchClause}
+          AND e.entry_date < ?`,
+    )
+    .bind(systemKey, partyId, party.name, from)
+    .first<{ debit: number; credit: number }>();
+  const openingDebit = Number(openingRow?.debit ?? 0);
+  const openingCredit = Number(openingRow?.credit ?? 0);
+  const opening = partyType === 'customer'
+    ? openingDebit - openingCredit
+    : openingCredit - openingDebit;
+
+  const { results: lineRows } = await db
+    .prepare(
+      `SELECT l.id AS line_id, l.entry_id, e.entry_no, e.entry_date, e.source_type,
+              e.source_id, e.source_ref, e.description, l.memo,
+              l.debit_usd_cents, l.credit_usd_cents
+         FROM journal_lines l
+         JOIN journal_entries e ON e.id = l.entry_id
+         JOIN accounts a ON a.id = l.account_id
+        WHERE a.system_key = ?
+          AND e.voided_by_entry_id IS NULL AND e.reverses_entry_id IS NULL
+          AND ${matchClause}
+          AND e.entry_date >= ? AND e.entry_date <= ?
+        ORDER BY e.entry_date ASC, e.id ASC, l.id ASC`,
+    )
+    .bind(systemKey, partyId, party.name, from, to)
+    .all<StatementLineRow>();
+
+  let running = opening;
+  let totalDebit = 0;
+  let totalCredit = 0;
+  const detailCache = new Map<string, StatementRowDetail>();
+  const rows = [];
+  for (const row of lineRows) {
+    const debit = Number(row.debit_usd_cents ?? 0);
+    const credit = Number(row.credit_usd_cents ?? 0);
+    totalDebit += debit;
+    totalCredit += credit;
+    running += partyType === 'customer' ? debit - credit : credit - debit;
+    const sourceType = trimmedOrNull(row.source_type);
+    const detail = await loadStatementDetail(db, sourceType, row.source_id, detailCache);
+    rows.push({
+      entryId: row.entry_id,
+      entryNo: row.entry_no,
+      entryDate: row.entry_date,
+      sourceType,
+      sourceRef: trimmedOrNull(row.source_ref),
+      description: row.description,
+      memo: trimmedOrNull(row.memo),
+      debitUsdCents: debit,
+      creditUsdCents: credit,
+      runningBalanceUsdCents: running,
+      detail,
+    });
+  }
+
+  const closing = running;
+  const storedLegacyBalanceUsdCents =
+    partyType === 'customer' ? Number(party.credit_balance_usd_cents ?? 0) : null;
+  const ledgerDifferenceUsdCents =
+    storedLegacyBalanceUsdCents === null
+      ? null
+      : storedLegacyBalanceUsdCents - closing;
+  const reconciled =
+    ledgerDifferenceUsdCents === null ? null : ledgerDifferenceUsdCents === 0;
+
+  return json({
+    partyType,
+    party: {
+      id: party.id,
+      name: party.name,
+      phone: trimmedOrNull(party.phone),
+      email: trimmedOrNull(party.email),
+      address: trimmedOrNull(party.address),
+    },
+    from,
+    to,
+    openingBalanceUsdCents: opening,
+    closingBalanceUsdCents: closing,
+    totalDebitUsdCents: totalDebit,
+    totalCreditUsdCents: totalCredit,
+    rows,
+    storedLegacyBalanceUsdCents,
+    ledgerDifferenceUsdCents,
+    reconciled,
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* Reports dispatcher                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -1137,6 +1623,8 @@ export async function onRequestGet(
       return handleCashFlow(db, url);
     case 'parties':
       return handleParties(db, url);
+    case 'statement':
+      return handleStatement(db, url);
     default:
       return fail('NOT_FOUND', 404, 'Unknown report', { report: name });
   }

@@ -5,7 +5,7 @@
  * the CSV export points at `exportCsvUrl` with the SAME params, so screen and
  * file can never disagree. PDF summaries exist for the daily and profit tabs.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Archive,
   BadgeDollarSign,
@@ -15,6 +15,7 @@ import {
   Hourglass,
   Package,
   Percent,
+  Printer,
   ReceiptText,
   RefreshCw,
   ShoppingCart,
@@ -28,10 +29,13 @@ import type { CurrencyCode, ProductUnit } from '../../../shared/types'
 import {
   exportCsvUrl,
   reportsApi,
+  type CategorySummary,
   type DailyReport,
   type DeadStockReportDto,
   type InventoryAgeBucketKey,
   type InventoryAgeReportDto,
+  type InventoryStatementDto,
+  type InventoryStatementMovementsDto,
   type LowStockRow,
   type ProfitReport,
   type PurchaseReportRow,
@@ -58,11 +62,16 @@ import {
   generateProfitPdf,
 } from '../../lib/reportPdf'
 import { saveBlob, saveUrl } from '../../lib/download'
+import { printDocumentHtml } from '../../lib/printHtml'
 import { navigate } from '../../lib/router'
 import { useAppStore } from '../../store/useAppStore'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import reportsStrings from '../../i18n/v2/reports'
+import {
+  InventoryStatementView,
+  buildInventoryStatementPrintHtml,
+} from './InventoryStatementView'
 import {
   Badge,
   Button,
@@ -76,7 +85,7 @@ import {
   type BadgeTone,
 } from '../kit'
 
-type DetailedTab =
+export type DetailedTab =
   | 'daily'
   | 'profit'
   | 'top'
@@ -87,6 +96,7 @@ type DetailedTab =
   | 'reorder'
   | 'dead'
   | 'aging'
+  | 'inventory-statement'
 
 const TABS: readonly DetailedTab[] = [
   'daily',
@@ -99,9 +109,11 @@ const TABS: readonly DetailedTab[] = [
   'reorder',
   'dead',
   'aging',
+  'inventory-statement',
 ]
 
-const EXPORT_TYPES: Record<DetailedTab, ReportExportType> = {
+/** CSV export types; the detailed inventory statement has no CSV endpoint. */
+const EXPORT_TYPES: Partial<Record<DetailedTab, ReportExportType>> = {
   daily: 'daily',
   profit: 'profit',
   top: 'top-sellers',
@@ -142,9 +154,62 @@ interface Filters {
   to: string
   limit: number
   shiftId: string
+  inventoryCategoryId: string
+  inventoryQ: string
+  includeZero: boolean
 }
 
-const EMPTY_FILTERS: Filters = { date: '', from: '', to: '', limit: 10, shiftId: '' }
+const EMPTY_FILTERS: Filters = {
+  date: '',
+  from: '',
+  to: '',
+  limit: 10,
+  shiftId: '',
+  inventoryCategoryId: '',
+  inventoryQ: '',
+  includeZero: false,
+}
+
+/** Flatten categories in parent→child order with depth for indentation. */
+function categoryTreeOptions(
+  list: readonly CategorySummary[],
+  lang: 'ar' | 'en',
+): Array<{ cat: CategorySummary; depth: number }> {
+  const byId = new Map<number, CategorySummary>()
+  for (const cat of list) byId.set(cat.id, cat)
+  const children = new Map<number, CategorySummary[]>()
+  const roots: CategorySummary[] = []
+  for (const cat of list) {
+    const pid = cat.parentId ?? null
+    if (pid !== null && pid !== cat.id && byId.has(pid)) {
+      const siblings = children.get(pid) ?? []
+      siblings.push(cat)
+      children.set(pid, siblings)
+    } else {
+      roots.push(cat)
+    }
+  }
+  const cmp = (a: CategorySummary, b: CategorySummary): number =>
+    (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+    displayName(a, lang, `#${a.id}`).localeCompare(
+      displayName(b, lang, `#${b.id}`),
+      lang === 'ar' ? 'ar' : 'en',
+    )
+  roots.sort(cmp)
+  for (const siblings of children.values()) siblings.sort(cmp)
+  const out: Array<{ cat: CategorySummary; depth: number }> = []
+  const seen = new Set<number>()
+  const walk = (cat: CategorySummary, depth: number): void => {
+    if (seen.has(cat.id)) return
+    seen.add(cat.id)
+    out.push({ cat, depth })
+    for (const child of children.get(cat.id) ?? []) walk(child, depth + 1)
+  }
+  for (const root of roots) walk(root, 0)
+  // Cycles/orphans that were never reached become roots so nothing is hidden.
+  for (const cat of list) if (!seen.has(cat.id)) walk(cat, 0)
+  return out
+}
 
 /** Response of the active tab; the tag drives the render switch. */
 type ReportData =
@@ -158,6 +223,7 @@ type ReportData =
   | { tab: 'reorder'; reorder: ReorderReportDto }
   | { tab: 'dead'; dead: DeadStockReportDto }
   | { tab: 'aging'; aging: InventoryAgeReportDto }
+  | { tab: 'inventory-statement'; inventoryStatement: InventoryStatementDto }
 
 /** Only the params the current report understands, empty values omitted. */
 function csvParams(tab: DetailedTab, filters: Filters, deadDays: number): ReportParams {
@@ -229,12 +295,12 @@ function ReportTable({
   )
 }
 
-export function DetailedReports() {
+export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {}) {
   const { lang } = useI18n()
   const strings = tr(reportsStrings, lang)
   const s = strings.detailed
 
-  const [tab, setTab] = useState<DetailedTab>('daily')
+  const [tab, setTab] = useState<DetailedTab>(initialTab ?? 'daily')
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -244,8 +310,20 @@ export function DetailedReports() {
   const [fileError, setFileError] = useState<string | null>(null)
   const [csvBusy, setCsvBusy] = useState(false)
   const [pdfBusy, setPdfBusy] = useState(false)
+  const [printBusy, setPrintBusy] = useState(false)
 
   const settings = useAppStore((state) => state.settings)
+  const categories = useAppStore((state) => state.categories)
+  const categoryOptions = useMemo(
+    () => categoryTreeOptions(categories, lang),
+    [categories, lang],
+  )
+
+  // Follow deep-link tab changes while the page stays mounted.
+  useEffect(() => {
+    if (!initialTab) return
+    setTab((current) => (current === initialTab ? current : initialTab))
+  }, [initialTab])
   const defaultDeadDays = settings?.deadStockDays ?? 60
   const [deadDaysInput, setDeadDaysInput] = useState(() => String(defaultDeadDays))
   const [deadDays, setDeadDays] = useState(defaultDeadDays)
@@ -331,6 +409,23 @@ export function DetailedReports() {
             if (!cancelled) setData({ tab: 'aging', aging })
             break
           }
+          case 'inventory-statement': {
+            const categoryId = applied.inventoryCategoryId
+              ? Number(applied.inventoryCategoryId)
+              : undefined
+            const statement = await reportsApi.inventoryStatement({
+              from: applied.from || undefined,
+              to: applied.to || undefined,
+              categoryId:
+                categoryId !== undefined && Number.isFinite(categoryId)
+                  ? categoryId
+                  : undefined,
+              q: applied.inventoryQ.trim() || undefined,
+              includeZero: applied.includeZero,
+            })
+            if (!cancelled) setData({ tab: 'inventory-statement', inventoryStatement: statement })
+            break
+          }
         }
       } catch {
         if (cancelled) return
@@ -380,10 +475,13 @@ export function DetailedReports() {
   }
 
   const dailyShownDate = filters.date || (data?.tab === 'daily' ? data.daily.date : '')
-  const csvHref = exportCsvUrl(EXPORT_TYPES[tab], csvParams(tab, applied, deadDays))
+  const exportType = EXPORT_TYPES[tab]
+  const csvHref = exportType
+    ? exportCsvUrl(exportType, csvParams(tab, applied, deadDays))
+    : null
 
   async function handleDownloadCsv(): Promise<void> {
-    if (csvBusy) return
+    if (csvBusy || !csvHref) return
     setCsvBusy(true)
     setFileError(null)
     try {
@@ -461,6 +559,55 @@ export function DetailedReports() {
       toast.error(s.pdfError)
     } finally {
       setPdfBusy(false)
+    }
+  }
+
+  async function handlePrintInventory(report: InventoryStatementDto): Promise<void> {
+    if (printBusy) return
+    setPrintBusy(true)
+    setFileError(null)
+    try {
+      // Fetch the movement ledger for every shown product so the printed
+      // statement matches the screen (totals + per-product details).
+      const entries = await Promise.all(
+        report.rows.map(async (row) => {
+          const movements = await reportsApi.inventoryStatementMovements({
+            productId: row.productId,
+            from: report.from,
+            to: report.to,
+          })
+          return [row.productId, movements] as const
+        }),
+      )
+      const movementsByProduct = new Map<number, InventoryStatementMovementsDto>(entries)
+      const selectedCategory = applied.inventoryCategoryId
+        ? categories.find((c) => String(c.id) === applied.inventoryCategoryId)
+        : undefined
+      const categoryName = applied.inventoryCategoryId
+        ? selectedCategory
+          ? displayName(selectedCategory, lang, `#${selectedCategory.id}`)
+          : `#${applied.inventoryCategoryId}`
+        : undefined
+      const html = buildInventoryStatementPrintHtml({
+        report,
+        movementsByProduct,
+        lang,
+        s,
+        shopName:
+          lang === 'ar' ? (settings?.shopNameAr ?? '') : (settings?.shopNameEn ?? ''),
+        categoryName,
+        search: applied.inventoryQ,
+        includeZero: applied.includeZero,
+      })
+      printDocumentHtml(html, {
+        title: s.tabs.inventoryStatement,
+        pageCss: 'size: A4 landscape; margin: 10mm;',
+      })
+    } catch {
+      setFileError(s.inventory.printError)
+      toast.error(s.inventory.printError)
+    } finally {
+      setPrintBusy(false)
     }
   }
 
@@ -582,6 +729,79 @@ export function DetailedReports() {
             </Button>
           </>
         )
+      case 'inventory-statement':
+        return (
+          <>
+            <Field label={s.from} htmlFor="report-from" className="w-full sm:w-44">
+              <Input
+                id="report-from"
+                type="date"
+                value={filters.from}
+                onChange={(event) => updateFilters({ from: event.target.value })}
+                className="num"
+              />
+            </Field>
+            <Field label={s.to} htmlFor="report-to" className="w-full sm:w-44">
+              <Input
+                id="report-to"
+                type="date"
+                value={filters.to}
+                onChange={(event) => updateFilters({ to: event.target.value })}
+                className="num"
+              />
+            </Field>
+            <Field
+              label={s.inventory.category}
+              htmlFor="report-inventory-category"
+              className="w-full sm:w-52"
+            >
+              <Select
+                id="report-inventory-category"
+                value={filters.inventoryCategoryId}
+                onChange={(event) =>
+                  updateFilters({ inventoryCategoryId: event.target.value })
+                }
+              >
+                <option value="">{s.inventory.categoryAll}</option>
+                {categoryOptions.map(({ cat, depth }) => (
+                  <option key={cat.id} value={String(cat.id)}>
+                    {`${'— '.repeat(depth)}${displayName(cat, lang, `#${cat.id}`)}`}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field
+              label={s.inventory.search}
+              htmlFor="report-inventory-search"
+              className="w-full sm:w-52"
+            >
+              <Input
+                id="report-inventory-search"
+                type="search"
+                value={filters.inventoryQ}
+                onChange={(event) => updateFilters({ inventoryQ: event.target.value })}
+                placeholder={s.inventory.searchPlaceholder}
+                autoComplete="off"
+              />
+            </Field>
+            <label
+              htmlFor="report-include-zero"
+              className="inline-flex h-10 cursor-pointer select-none items-center gap-2 self-end text-[12.5px] text-ink"
+            >
+              <input
+                id="report-include-zero"
+                type="checkbox"
+                checked={filters.includeZero}
+                onChange={(event) => updateFilters({ includeZero: event.target.checked })}
+                className="size-4 accent-[var(--brand)]"
+              />
+              {s.inventory.includeZero}
+            </label>
+            <Button icon={<Check className="size-4" />} onClick={applyFilters}>
+              {s.inventory.apply}
+            </Button>
+          </>
+        )
       case 'dead':
         return (
           <>
@@ -626,7 +846,9 @@ export function DetailedReports() {
         ? s.rangeHint
         : tab === 'dead'
           ? s.dead.daysHint
-          : null
+          : tab === 'inventory-statement'
+            ? s.inventory.hint
+            : null
 
   function renderDaily(report: DailyReport) {
     const cards = [
@@ -1707,6 +1929,15 @@ export function DetailedReports() {
         return renderDeadStock(data.dead)
       case 'aging':
         return renderInventoryAge(data.aging)
+      case 'inventory-statement':
+        return (
+          <InventoryStatementView
+            key={`${applied.from}|${applied.to}|${applied.inventoryCategoryId}|${applied.inventoryQ}|${applied.includeZero ? 1 : 0}|${refreshKey}`}
+            report={data.inventoryStatement}
+            lang={lang}
+            s={s}
+          />
+        )
     }
   }
 
@@ -1722,6 +1953,7 @@ export function DetailedReports() {
       >
         {TABS.map((id) => {
           const active = id === tab
+          const label = id === 'inventory-statement' ? s.tabs.inventoryStatement : s.tabs[id]
           return (
             <button
               key={id}
@@ -1735,7 +1967,7 @@ export function DetailedReports() {
                   : 'border-line bg-surface text-muted hover:bg-surface-2 hover:text-ink'
               }`}
             >
-              {s.tabs[id]}
+              {label}
             </button>
           )
         })}
@@ -1755,6 +1987,21 @@ export function DetailedReports() {
             >
               {s.refresh}
             </Button>
+            {tab === 'inventory-statement' ? (
+              <Button
+                variant="secondary"
+                icon={<Printer className="size-4" />}
+                onClick={() => {
+                  if (data?.tab === 'inventory-statement') {
+                    void handlePrintInventory(data.inventoryStatement)
+                  }
+                }}
+                loading={printBusy}
+                disabled={loading || !data || data.tab !== 'inventory-statement'}
+              >
+                {printBusy ? s.inventory.printing : s.inventory.printButton}
+              </Button>
+            ) : null}
             {pdfTab ? (
               <Button
                 variant="secondary"
@@ -1766,14 +2013,16 @@ export function DetailedReports() {
                 {s.downloadPdf}
               </Button>
             ) : null}
-            <Button
-              variant="secondary"
-              icon={<Download className="size-4" />}
-              onClick={() => void handleDownloadCsv()}
-              loading={csvBusy}
-            >
-              {s.downloadCsv}
-            </Button>
+            {exportType ? (
+              <Button
+                variant="secondary"
+                icon={<Download className="size-4" />}
+                onClick={() => void handleDownloadCsv()}
+                loading={csvBusy}
+              >
+                {s.downloadCsv}
+              </Button>
+            ) : null}
           </div>
         </div>
         {hint ? <p className="mt-2 text-[11.5px] text-muted">{hint}</p> : null}

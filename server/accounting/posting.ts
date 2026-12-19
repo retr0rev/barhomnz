@@ -12,6 +12,11 @@
  * Reversals swap the original entry's debit/credit lines, link back via
  * `reverses_entry_id`, and mark the original `voided_by_entry_id` atomically;
  * reports include both rows but filter on `voided_by_entry_id IS NULL`.
+ *
+ * Group header accounts (`accounts.is_group = 1`) are never valid posting
+ * accounts: any line referencing one is rejected with `ACCOUNT_IS_GROUP`
+ * (422). Vouchers post through `createJournalEntry` with source types
+ * `receipt_voucher` / `payment_voucher` and `sourceId = voucher.id`.
  */
 import { netUsdCentsFromPaymentMinor } from '../../shared/money';
 import type { FxRate } from '../../shared/types';
@@ -166,7 +171,7 @@ function isInTransaction(db: DatabaseHandle): boolean {
 
 const transactionDepth = new WeakMap<object, number>();
 
-async function withTransaction<T>(db: DatabaseHandle, fn: () => Promise<T>): Promise<T> {
+export async function withTransaction<T>(db: DatabaseHandle, fn: () => Promise<T>): Promise<T> {
   if (isInTransaction(db)) return fn();
   if (typeof db.exec === 'function') {
     await db.exec('BEGIN IMMEDIATE');
@@ -420,23 +425,37 @@ async function validateEntryInput(
 
   // Verify every referenced account exists (and is active for normal posting).
   const accountIds = [...new Set(lines.map((line) => line.accountId))];
-  const accountState = new Map<number, number>();
+  const accountState = new Map<number, { active: number; isGroup: number }>();
   for (let offset = 0; offset < accountIds.length; offset += 90) {
     const chunk = accountIds.slice(offset, offset + 90);
     const placeholders = chunk.map(() => '?').join(', ');
     const { results } = await db
-      .prepare(`SELECT id, active FROM accounts WHERE id IN (${placeholders})`)
+      .prepare(`SELECT id, active, is_group FROM accounts WHERE id IN (${placeholders})`)
       .bind(...chunk)
-      .all<{ id: number; active: number }>();
-    for (const row of results) accountState.set(Number(row.id), Number(row.active));
+      .all<{ id: number; active: number; is_group: number }>();
+    for (const row of results) {
+      accountState.set(Number(row.id), {
+        active: Number(row.active),
+        isGroup: Number(row.is_group ?? 0),
+      });
+    }
   }
   for (const line of lines) {
-    if (!accountState.has(line.accountId)) {
+    const state = accountState.get(line.accountId);
+    if (!state) {
       throw new AccountingError('ACCOUNT_NOT_FOUND', 422, `Account ${line.accountId} not found`, {
         accountId: line.accountId,
       });
     }
-    if (opts.requireActiveAccounts && accountState.get(line.accountId) !== 1) {
+    if (state.isGroup === 1) {
+      throw new AccountingError(
+        'ACCOUNT_IS_GROUP',
+        422,
+        `Account ${line.accountId} is a group account and cannot receive journal lines`,
+        { accountId: line.accountId },
+      );
+    }
+    if (opts.requireActiveAccounts && state.active !== 1) {
       throw new AccountingError('ACCOUNT_INACTIVE', 422, `Account ${line.accountId} is inactive`, {
         accountId: line.accountId,
       });
@@ -948,14 +967,26 @@ async function buildSaleEntry(
     payments = [{ method: sale.payment_method, usdCents: net }];
   }
 
+  const customerName = trimmedOrNull(sale.customer_name);
   const lines: PostingLineInput[] = [];
   for (const payment of payments) {
     if (!isPositiveSafeInt(payment.usdCents)) continue;
     const accountKey = METHOD_ACCOUNT[payment.method];
     if (!accountKey) continue;
+    // Credit (store account / آجل) posts to AR and must carry the customer
+    // party tag so party statements include the invoice.
+    const partyFields: Partial<PostingLineInput> =
+      payment.method === 'credit'
+        ? {
+            partyType: 'customer',
+            partyId: sale.customer_id ?? null,
+            partyName: customerName,
+          }
+        : {};
     lines.push({
       accountId: await systemAccountId(db, accountKey),
       debitUsdCents: payment.usdCents,
+      ...partyFields,
     });
   }
 
@@ -1888,12 +1919,17 @@ export async function syncAccounting(
   let posted = 0;
   let skipped = 0;
 
-  // Opening cash balance: posted once (no entry of any kind for this source).
+  // Opening cash balance: posted once (no entry of any kind for this source),
+  // and skipped entirely once the owner has posted an opening entry.
   const openingRow = await db
     .prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE source_type = 'opening_balance'")
     .bind()
     .first<{ n: number }>();
-  if (Number(openingRow?.n ?? 0) === 0) {
+  const openingEntryRow = await db
+    .prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE source_type = 'opening_entry'")
+    .bind()
+    .first<{ n: number }>();
+  if (Number(openingRow?.n ?? 0) === 0 && Number(openingEntryRow?.n ?? 0) === 0) {
     try {
       const openingId = await postSource(db, 'opening_balance', 1, { createdBy });
       if (openingId !== null) {

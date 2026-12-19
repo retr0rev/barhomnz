@@ -6,10 +6,9 @@
  *
  * Default prices (contract Feature 2 / 9):
  *   USD = salePriceUsdCents when > 0 else costUsdCents (legacy "cost" price).
- *   TL  = fixed salePriceTlMinor when set, else USD converted at today's TL
- *         rate and rounded to `roundingStepTl` (0 = off).
  *   SYP = fixed salePriceSypMinor when set, else USD converted at today's SYP
  *         rate and rounded to `roundingStepSyp` (0 = off).
+ * Turkish Lira was retired in 4.1 (legacy `salePriceTlMinor` is ignored).
  * A missing rate leaves that currency at 0 (the UI can still edit it).
  */
 import type { ProductSummary } from './api'
@@ -18,10 +17,9 @@ import { convertUsdCentsToCurrencyMinor, roundToStep } from './rates'
 export type LabelTemplate = 'product' | 'shelf'
 export type LabelLang = 'ar' | 'en'
 
-/** Prices printed on one label, in each currency's minor units. */
+/** Prices printed on one label, in each active currency's minor units. */
 export interface LabelPrices {
   usdMinor: number
-  tlMinor: number
   sypMinor: number
 }
 
@@ -36,15 +34,13 @@ export interface LabelItemInput {
 /** Alias for callers that name the expanded print model `LabelData`. */
 export type LabelData = LabelItemInput
 
-/** Rate input: a `{ TL, SYP }` map of `{ unitsPerUsd }` (AppRates is compatible). */
+/** Rate input: `{ SYP: { unitsPerUsd } }` (AppRates is compatible). */
 export interface LabelRatesInput {
-  TL?: { unitsPerUsd?: string | null } | null
   SYP?: { unitsPerUsd?: string | null } | null
 }
 
 /** Subset of settings that affects label default prices. */
 export interface LabelSettingsInput {
-  roundingStepTl?: number | null
   roundingStepSyp?: number | null
 }
 
@@ -56,13 +52,12 @@ function nonNegativeInt(value: unknown): number {
 
 function convertRounded(
   usdCents: number,
-  currency: 'TL' | 'SYP',
   unitsPerUsd: string | null | undefined,
   step: number | null | undefined,
 ): number {
   if (!unitsPerUsd) return 0
   try {
-    const converted = convertUsdCentsToCurrencyMinor(usdCents, currency, unitsPerUsd)
+    const converted = convertUsdCentsToCurrencyMinor(usdCents, 'SYP', unitsPerUsd)
     return roundToStep(converted, typeof step === 'number' && Number.isFinite(step) ? step : 0)
   } catch {
     return 0
@@ -70,8 +65,8 @@ function convertRounded(
 }
 
 /**
- * Default label prices for a product: fixed per-currency prices when set,
- * otherwise converted from USD and rounded to the configured step.
+ * Default label prices for a product: fixed SYP price when set, otherwise
+ * converted from USD and rounded to the configured step.
  */
 export function defaultLabelPrices(
   product: ProductSummary,
@@ -82,12 +77,6 @@ export function defaultLabelPrices(
   const cost = nonNegativeInt(product.costUsdCents)
   const usdMinor = salePrice > 0 ? salePrice : cost
 
-  const tlFixed =
-    typeof product.salePriceTlMinor === 'number' &&
-    Number.isFinite(product.salePriceTlMinor) &&
-    product.salePriceTlMinor >= 0
-      ? Math.trunc(product.salePriceTlMinor)
-      : null
   const sypFixed =
     typeof product.salePriceSypMinor === 'number' &&
     Number.isFinite(product.salePriceSypMinor) &&
@@ -95,16 +84,12 @@ export function defaultLabelPrices(
       ? Math.trunc(product.salePriceSypMinor)
       : null
 
-  const tlMinor =
-    tlFixed !== null
-      ? tlFixed
-      : convertRounded(usdMinor, 'TL', rates?.TL?.unitsPerUsd, settings?.roundingStepTl)
   const sypMinor =
     sypFixed !== null
       ? sypFixed
-      : convertRounded(usdMinor, 'SYP', rates?.SYP?.unitsPerUsd, settings?.roundingStepSyp)
+      : convertRounded(usdMinor, rates?.SYP?.unitsPerUsd, settings?.roundingStepSyp)
 
-  return { usdMinor, tlMinor, sypMinor }
+  return { usdMinor, sypMinor }
 }
 
 /** EAN-13 check digit for the first 12 digits, or null if not 12 digits. */

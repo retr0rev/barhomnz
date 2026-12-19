@@ -32,7 +32,7 @@ const baseCreate = {
   description: 'Legacy fields intact',
 };
 
-describe('product pricing fields (v3 wholesale + fixed TL/SYP prices)', () => {
+describe('product pricing fields (v3 wholesale + fixed SYP price; TL retired)', () => {
   it('creates with explicit pricing fields and defaults others to null', async () => {
     const testDb = await createMigratedDb();
     open.push(testDb);
@@ -44,7 +44,6 @@ describe('product pricing fields (v3 wholesale + fixed TL/SYP prices)', () => {
         jsonRequest('http://127.0.0.1/api/products', 'POST', {
           ...baseCreate,
           wholesalePriceUsdCents: 750,
-          salePriceTlMinor: 25000,
           salePriceSypMinor: 150000,
         }),
       ),
@@ -56,7 +55,7 @@ describe('product pricing fields (v3 wholesale + fixed TL/SYP prices)', () => {
       costUsdCents: 500,
       salePriceUsdCents: 900,
       wholesalePriceUsdCents: 750,
-      salePriceTlMinor: 25000,
+      salePriceTlMinor: null,
       salePriceSypMinor: 150000,
       hasImage: false,
       imageUpdatedAt: null,
@@ -120,7 +119,7 @@ describe('product pricing fields (v3 wholesale + fixed TL/SYP prices)', () => {
     const list = await readJson<ProductDto[]>(listRes);
     expect(list.find((row) => row.id === created.id)).toMatchObject({
       wholesalePriceUsdCents: 750,
-      salePriceTlMinor: 25000,
+      salePriceTlMinor: null,
       salePriceSypMinor: 150000,
       hasImage: false,
       imageUpdatedAt: null,
@@ -149,12 +148,26 @@ describe('product pricing fields (v3 wholesale + fixed TL/SYP prices)', () => {
     expect(createRes.status).toBe(201);
     const created = await readJson<ProductDto>(createRes);
 
-    // Omitted fields stay unchanged; supplied ones update.
-    const patchSet = await productsApi.onRequestPatch(
+    // Omitted fields stay unchanged; supplied ones update. A numeric TL
+    // fixed price is rejected (Turkish Lira retired).
+    const tlAttempt = await productsApi.onRequestPatch(
       ctx(
         db,
         jsonRequest(`http://127.0.0.1/api/products/${created.id}`, 'PATCH', {
           salePriceTlMinor: 19999,
+        }),
+        { id: String(created.id) },
+      ),
+    );
+    expect(tlAttempt.status).toBe(400);
+    expect((await readJson<{ error: { code: string } }>(tlAttempt)).error.code).toBe(
+      'VALIDATION_ERROR',
+    );
+
+    const patchSet = await productsApi.onRequestPatch(
+      ctx(
+        db,
+        jsonRequest(`http://127.0.0.1/api/products/${created.id}`, 'PATCH', {
           salePriceSypMinor: 99000,
         }),
         { id: String(created.id) },
@@ -163,7 +176,7 @@ describe('product pricing fields (v3 wholesale + fixed TL/SYP prices)', () => {
     expect(patchSet.status).toBe(200);
     expect(await readJson<ProductDto>(patchSet)).toMatchObject({
       wholesalePriceUsdCents: 700,
-      salePriceTlMinor: 19999,
+      salePriceTlMinor: null,
       salePriceSypMinor: 99000,
     });
 
@@ -303,6 +316,13 @@ describe('product pricing fields (v3 wholesale + fixed TL/SYP prices)', () => {
       productPatchV2.safeParse({
         wholesalePriceUsdCents: null,
         salePriceTlMinor: 500,
+        salePriceSypMinor: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      productPatchV2.safeParse({
+        wholesalePriceUsdCents: null,
+        salePriceTlMinor: null,
         salePriceSypMinor: null,
       }).success,
     ).toBe(true);

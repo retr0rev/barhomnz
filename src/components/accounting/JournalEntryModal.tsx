@@ -68,7 +68,10 @@ export function JournalEntryModal({
   const s = tr(accountingStrings, lang)
   const today = todayIso()
 
-  const activeAccounts = useMemo(() => accounts.filter((a) => a.active), [accounts])
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => a.active && a.isGroup !== true),
+    [accounts],
+  )
   const accountGroups = useMemo(
     () =>
       ACCOUNT_TYPES.map((t) => ({

@@ -37,6 +37,8 @@ export const CURRENCY_META: Record<
     name: { ar: 'دولار أمريكي', en: 'US Dollar' },
     color: '#001b2e',
   },
+  // Legacy-only entry: historical TL rows still format/display defensively;
+  // Turkish Lira is not selectable for any new operation.
   TL: {
     symbol: '₺',
     nameAr: 'ليرة تركية',
@@ -53,7 +55,9 @@ export const CURRENCY_META: Record<
   },
 }
 
-export const CURRENCIES: readonly CurrencyCode[] = ['USD', 'TL', 'SYP']
+/** Active currencies for every UI selector/form/new write (TL retired). */
+export type ActiveCurrencyCode = 'USD' | 'SYP'
+export const CURRENCIES: readonly ActiveCurrencyCode[] = ['USD', 'SYP']
 
 /* ------------------------------------------------------------------ */
 /* Payments / sales                                                    */
@@ -252,21 +256,20 @@ export const ADJUSTMENT_KIND_LABELS: Record<AdjustmentKind, Bi> = {
 /* Cash / currencies                                                   */
 /* ------------------------------------------------------------------ */
 
-/** Quick-tender suggestions in major units of each currency. */
-export const QUICK_CASH_MAJOR: Record<CurrencyCode, number[]> = {
+/** Quick-tender suggestions in major units of each active currency. */
+export const QUICK_CASH_MAJOR: Partial<Record<CurrencyCode, number[]>> = {
   USD: [5, 10, 20, 50, 100, 200],
-  TL: [50, 100, 200, 500, 1000, 2000],
   SYP: [10000, 25000, 50000, 100000, 200000, 500000],
 }
 
-const MINOR_SCALE: Record<CurrencyCode, number> = { USD: 100, TL: 100, SYP: 1 }
-const ROUND_STEP_MAJOR: Record<CurrencyCode, number> = { USD: 10, TL: 100, SYP: 10000 }
+const MINOR_SCALE: Partial<Record<CurrencyCode, number>> = { USD: 100, SYP: 1 }
+const ROUND_STEP_MAJOR: Partial<Record<CurrencyCode, number>> = { USD: 10, SYP: 10000 }
 
 /** Nice cash tender suggestions (in minor units), at or above the total. */
 export function quickCashOptions(code: CurrencyCode, totalMinor: number): number[] {
   const scale = MINOR_SCALE[code] ?? 100
   const safeTotal = Number.isFinite(totalMinor) ? Math.max(0, Math.trunc(totalMinor)) : 0
-  const candidates = (QUICK_CASH_MAJOR[code] ?? QUICK_CASH_MAJOR.USD).map(v => v * scale)
+  const candidates = (QUICK_CASH_MAJOR[code] ?? QUICK_CASH_MAJOR.USD ?? []).map(v => v * scale)
   const above = candidates.filter(v => v >= safeTotal).slice(0, 3)
   if (above.length > 0) return above
   const step = (ROUND_STEP_MAJOR[code] ?? 10) * scale

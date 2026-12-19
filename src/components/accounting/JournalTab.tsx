@@ -73,6 +73,10 @@ const SOURCE_FILTER_KEYS = [
   'fixed_asset',
   'fixed_asset_depreciation',
   'opening_balance',
+  'receipt_voucher',
+  'payment_voucher',
+  'opening_entry',
+  'closing_entry',
 ] as const
 
 export function JournalTab({

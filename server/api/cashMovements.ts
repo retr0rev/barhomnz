@@ -22,7 +22,7 @@
  */
 import { z } from 'zod';
 import type { CurrencyCode } from '../../shared/types';
-import { parseBody } from '../../shared/validation';
+import { ACTIVE_CURRENCY_CODES, parseBody } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { writeAudit } from './_lib/audit';
 import { dbFromEnv } from './_lib/db';
@@ -83,7 +83,7 @@ const CASH_MOVEMENT_SELECT = `
 const cashMovementCreate = z.object({
   clientRequestId: z.string().max(120).optional().nullable(),
   kind: z.enum(['pay_in', 'pay_out', 'drop', 'no_sale']),
-  currency: z.enum(['USD', 'TL', 'SYP']),
+  currency: z.enum(ACTIVE_CURRENCY_CODES),
   amountMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   reason: z.string().trim().min(1).max(200),
   note: z.string().max(500).optional().nullable(),

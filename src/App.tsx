@@ -22,6 +22,7 @@ import { BootErrorScreen, SplashScreen } from './components/Splash'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
 import PosPage from './pages/PosPage'
+import CustomersPage from './pages/CustomersPage'
 import ProductsPage from './pages/ProductsPage'
 import InventoryPage from './pages/InventoryPage'
 import StocktakesPage from './pages/StocktakesPage'
@@ -41,6 +42,8 @@ function renderPage(route: Route, params: Record<string, string>) {
       return <DashboardPage />
     case 'pos':
       return <PosPage />
+    case 'customers':
+      return <CustomersPage />
     case 'products':
       return <ProductsPage params={params} />
     case 'inventory':

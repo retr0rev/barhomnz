@@ -80,9 +80,8 @@ export function rateUnits(rate: RateInput): string | null {
 /** POS price list mode (Feature 6): retail or wholesale defaults. */
 export type PricingMode = 'retail' | 'wholesale'
 
-/** Today's TL/SYP rate inputs used for price resolution/display. */
+/** Today's SYP rate input used for price resolution/display. */
 export interface PricingRates {
-  TL?: RateInput
   SYP?: RateInput
 }
 
@@ -90,14 +89,12 @@ export interface PricingRates {
 export interface PricingOptions {
   mode?: PricingMode
   rates?: PricingRates | null
-  roundingStepTl?: number
   roundingStepSyp?: number
 }
 
-/** Resolved base-unit prices in minor units of each currency. */
+/** Resolved base-unit prices in minor units of each active currency. */
 export interface ResolvedBasePrices {
   usdMinor: number | null
-  tlMinor: number | null
   sypMinor: number | null
 }
 
@@ -128,13 +125,13 @@ function resolvePriceForFactor(
     const scaled = usd * factor
     return Number.isSafeInteger(scaled) ? scaled : null
   }
+  // Active pricing supports SYP only; legacy TL fixed prices are ignored
+  // and TL is not offered for new pricing.
+  if (currency !== 'SYP') return null
 
-  // Fixed per-currency retail prices win over USD conversion in retail mode.
+  // Fixed per-currency retail price wins over USD conversion in retail mode.
   if (mode === 'retail') {
-    const fixed =
-      currency === 'TL'
-        ? positiveMinor(product.salePriceTlMinor)
-        : positiveMinor(product.salePriceSypMinor)
+    const fixed = positiveMinor(product.salePriceSypMinor)
     if (fixed !== null) {
       const scaled = fixed * factor
       return Number.isSafeInteger(scaled) ? scaled : null
@@ -144,13 +141,12 @@ function resolvePriceForFactor(
   if (usd === null) return null
   const scaledUsd = usd * factor
   if (!Number.isSafeInteger(scaledUsd)) return null
-  const rate = currency === 'TL' ? options.rates?.TL : options.rates?.SYP
+  const rate = options.rates?.SYP
   const units = rateUnits(rate ?? null)
   if (!units) return null
   try {
     const converted = convertUsdCentsToCurrencyMinor(scaledUsd, currency, units)
-    const step =
-      currency === 'TL' ? (options.roundingStepTl ?? 0) : (options.roundingStepSyp ?? 0)
+    const step = options.roundingStepSyp ?? 0
     return roundToStep(converted, step)
   } catch {
     return null
@@ -159,9 +155,10 @@ function resolvePriceForFactor(
 
 /**
  * Default selling price of one `unit` in the chosen currency under the
- * active pricing mode: retail fixed TL/SYP prices when set (× unit factor),
- * otherwise the mode's USD price converted at today's rate and rounded to
- * the configured rounding step. Returns `null` when no price can be
+ * active pricing mode: retail fixed SYP price when set (× unit factor),
+ * otherwise the mode's USD price converted at today's SYP rate and rounded to
+ * the configured rounding step. Legacy fixed TL prices are ignored; TL is
+ * not offered for new pricing. Returns `null` when no price can be
  * resolved — the cashier must then type a manual price.
  */
 export function resolveUnitPriceMinor(
@@ -176,9 +173,9 @@ export function resolveUnitPriceMinor(
 }
 
 /**
- * Resolved base-unit prices for all three currencies: `usdMinor` is the
- * mode's base USD price; TL/SYP use the retail fixed price when present and
- * otherwise convert + round the USD base.
+ * Resolved base-unit prices for active currencies: `usdMinor` is the
+ * mode's base USD price; SYP uses the retail fixed price when present and
+ * otherwise converts + rounds the USD base.
  */
 export function resolveBasePrices(
   product: ProductSummary,
@@ -187,7 +184,6 @@ export function resolveBasePrices(
   const factor = productUnitFactor(product, productBaseUnit(product)) ?? 1
   return {
     usdMinor: resolvePriceForFactor(product, factor, 'USD', options),
-    tlMinor: resolvePriceForFactor(product, factor, 'TL', options),
     sypMinor: resolvePriceForFactor(product, factor, 'SYP', options),
   }
 }
@@ -206,8 +202,7 @@ export function defaultUnitPriceMinor(
   const roundingStep = options.roundingStepMinor ?? 0
   return resolveUnitPriceMinor(product, unit, currency, {
     mode: options.mode ?? 'retail',
-    rates: currency === 'TL' ? { TL: rate } : currency === 'SYP' ? { SYP: rate } : null,
-    roundingStepTl: currency === 'TL' ? roundingStep : 0,
+    rates: currency === 'SYP' ? { SYP: rate } : null,
     roundingStepSyp: currency === 'SYP' ? roundingStep : 0,
   })
 }
@@ -225,11 +220,10 @@ export function displayBasePriceMinor(
   const roundingStep = options.roundingStepMinor ?? 0
   const prices = resolveBasePrices(product, {
     mode: options.mode ?? 'retail',
-    rates: currency === 'TL' ? { TL: rate } : currency === 'SYP' ? { SYP: rate } : null,
-    roundingStepTl: currency === 'TL' ? roundingStep : 0,
+    rates: currency === 'SYP' ? { SYP: rate } : null,
     roundingStepSyp: currency === 'SYP' ? roundingStep : 0,
   })
-  return currency === 'USD' ? prices.usdMinor : currency === 'TL' ? prices.tlMinor : prices.sypMinor
+  return currency === 'USD' ? prices.usdMinor : currency === 'SYP' ? prices.sypMinor : null
 }
 
 /**
@@ -406,10 +400,9 @@ export function parseHeldPayload(
   }
 
   const currencyRaw = root.currency ?? root.currencyCode
+  const activeFallback: CurrencyCode = fallbackCurrency === 'SYP' ? 'SYP' : 'USD'
   const currency: CurrencyCode =
-    currencyRaw === 'USD' || currencyRaw === 'TL' || currencyRaw === 'SYP'
-      ? currencyRaw
-      : fallbackCurrency
+    currencyRaw === 'USD' || currencyRaw === 'SYP' ? currencyRaw : activeFallback
   const customerIdRaw = root.customerId
   const customerId =
     typeof customerIdRaw === 'number' && Number.isSafeInteger(customerIdRaw) && customerIdRaw > 0
@@ -466,6 +459,7 @@ export type SaleErrorStringKey =
   | 'nonCashExceedsTotal'
   | 'invalidPayment'
   | 'customerRequired'
+  | 'customerNotFound'
   | 'zeroTotalShamcash'
   | 'insufficientStock'
   | 'productNotFound'
@@ -488,6 +482,7 @@ const SALE_ERROR_KEYS: Readonly<Record<string, SaleErrorStringKey>> = {
   NON_CASH_EXCEEDS_TOTAL: 'nonCashExceedsTotal',
   INVALID_PAYMENT: 'invalidPayment',
   CUSTOMER_REQUIRED: 'customerRequired',
+  CUSTOMER_NOT_FOUND: 'customerNotFound',
   ZERO_TOTAL_SHAMCASH: 'zeroTotalShamcash',
   INSUFFICIENT_STOCK: 'insufficientStock',
   PRODUCT_NOT_FOUND: 'productNotFound',

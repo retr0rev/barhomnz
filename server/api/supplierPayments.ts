@@ -3,8 +3,14 @@
  *
  * Each voucher settles part or all of one purchase invoice. Active
  * (non-voided) payments reduce the invoice balance; deleting a voucher is
- * a soft void that keeps the audit trail. Vouchers are independent of the
- * daily sales shift: purchases are a payables ledger, not drawer cash.
+ * a soft void that keeps the audit trail.
+ *
+ * v4.1 (migration 0020): `supplier_payments.shift_id` links a new payment to
+ * the currently open shift when one exists, so cash/ShamCash supplier
+ * payments reduce the expected drawer buckets in shift reconciliation
+ * (see `_lib/shiftMath.ts`). Voided payments are always excluded from the
+ * drawer math. The queries tolerate databases where the additive column
+ * has not been migrated yet (shiftId is null).
  */
 import { parseBody, supplierPaymentCreate } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
@@ -38,6 +44,7 @@ interface PaymentRow {
   client_request_id: string;
   voided_at: string | null;
   created_at: string;
+  shift_id: number | null;
 }
 
 export interface SupplierPaymentDto {
@@ -54,14 +61,40 @@ export interface SupplierPaymentDto {
   clientRequestId: string;
   voidedAt: string | null;
   createdAt: string;
+  shiftId: number | null;
 }
 
-const PAYMENT_SELECT = `
+const supplierShiftColumnCache = new WeakMap<object, boolean>();
+
+/** True when migration 0020 added `supplier_payments.shift_id`. */
+async function hasShiftColumn(db: DatabaseHandle): Promise<boolean> {
+  const key = db as object;
+  const cached = supplierShiftColumnCache.get(key);
+  if (cached !== undefined) return cached;
+  let exists = false;
+  try {
+    const { results } = await db
+      .prepare('PRAGMA table_info(supplier_payments)')
+      .bind()
+      .all<{ name: string }>();
+    exists = results.some((row) => row.name === 'shift_id');
+  } catch {
+    exists = false;
+  }
+  supplierShiftColumnCache.set(key, exists);
+  return exists;
+}
+
+function paymentSelect(hasShift: boolean): string {
+  const shiftExpr = hasShift ? 'sp.shift_id' : 'NULL AS shift_id';
+  return `
   SELECT sp.id, sp.supplier_id, s.name AS supplier_name, sp.purchase_id,
          sp.amount_usd_cents, sp.method, sp.reference, sp.note, sp.paid_at,
-         sp.actor, sp.client_request_id, sp.voided_at, sp.created_at
+         sp.actor, sp.client_request_id, sp.voided_at, sp.created_at,
+         ${shiftExpr}
     FROM supplier_payments sp
     JOIN suppliers s ON s.id = sp.supplier_id`;
+}
 
 function toDto(row: PaymentRow): SupplierPaymentDto {
   return {
@@ -78,6 +111,7 @@ function toDto(row: PaymentRow): SupplierPaymentDto {
     clientRequestId: row.client_request_id,
     voidedAt: row.voided_at,
     createdAt: row.created_at,
+    shiftId: row.shift_id ?? null,
   };
 }
 
@@ -87,8 +121,9 @@ function normalizeText(value: string | null | undefined): string | null {
 }
 
 async function fetchById(db: DatabaseHandle, id: number): Promise<SupplierPaymentDto | null> {
+  const hasShift = await hasShiftColumn(db);
   const row = await db
-    .prepare(`${PAYMENT_SELECT} WHERE sp.id = ?`)
+    .prepare(`${paymentSelect(hasShift)} WHERE sp.id = ?`)
     .bind(id)
     .first<PaymentRow>();
   return row ? toDto(row) : null;
@@ -97,6 +132,7 @@ async function fetchById(db: DatabaseHandle, id: number): Promise<SupplierPaymen
 /** `GET /api/supplier-payments?purchaseId=&supplierId=` */
 export async function onRequestGet(context: SupplierPaymentsContext): Promise<Response> {
   const db = dbFromEnv(context.env);
+  const hasShift = await hasShiftColumn(db);
   const url = new URL(context.request.url);
   const conditions: string[] = ['sp.voided_at IS NULL'];
   const binds: unknown[] = [];
@@ -116,7 +152,9 @@ export async function onRequestGet(context: SupplierPaymentsContext): Promise<Re
   }
 
   const { results } = await db
-    .prepare(`${PAYMENT_SELECT} WHERE ${conditions.join(' AND ')} ORDER BY sp.paid_at DESC, sp.id DESC`)
+    .prepare(
+      `${paymentSelect(hasShift)} WHERE ${conditions.join(' AND ')} ORDER BY sp.paid_at DESC, sp.id DESC`,
+    )
     .bind(...binds)
     .all<PaymentRow>();
   return json(results.map(toDto));
@@ -128,9 +166,11 @@ export async function onRequestPost(context: SupplierPaymentsContext): Promise<R
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
   const db = dbFromEnv(context.env);
+  const hasShift = await hasShiftColumn(db);
+  const select = paymentSelect(hasShift);
 
   const replay = await db
-    .prepare(`${PAYMENT_SELECT} WHERE sp.client_request_id = ?`)
+    .prepare(`${select} WHERE sp.client_request_id = ?`)
     .bind(data.clientRequestId)
     .first<PaymentRow>();
   if (replay) {
@@ -178,31 +218,66 @@ export async function onRequestPost(context: SupplierPaymentsContext): Promise<R
 
   const actorEmail = context.data?.actor?.email ?? null;
   const paidAt = new Date().toISOString();
+
+  // Attach the currently open shift for cash/ShamCash payments (v4.1) so the
+  // expected drawer subtracts them. No open shift ? NULL (payment still valid).
+  let shiftId: number | null = null;
+  if (hasShift && (data.method === 'cash' || data.method === 'shamcash')) {
+    const openShift = await db
+      .prepare("SELECT id FROM shifts WHERE status = 'open' LIMIT 1")
+      .bind()
+      .first<{ id: number }>();
+    shiftId = openShift ? Number(openShift.id) : null;
+  }
+
   try {
-    await db
-      .prepare(
-        `INSERT INTO supplier_payments
-           (supplier_id, purchase_id, amount_usd_cents, method, reference, note,
-            paid_at, actor, client_request_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        purchase.supplier_id,
-        purchase.id,
-        data.amountUsdCents,
-        data.method,
-        normalizeText(data.reference),
-        normalizeText(data.note),
-        paidAt,
-        actorEmail,
-        data.clientRequestId,
-      )
-      .run();
+    if (hasShift) {
+      await db
+        .prepare(
+          `INSERT INTO supplier_payments
+             (supplier_id, purchase_id, amount_usd_cents, method, reference, note,
+              paid_at, actor, client_request_id, shift_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          purchase.supplier_id,
+          purchase.id,
+          data.amountUsdCents,
+          data.method,
+          normalizeText(data.reference),
+          normalizeText(data.note),
+          paidAt,
+          actorEmail,
+          data.clientRequestId,
+          shiftId,
+        )
+        .run();
+    } else {
+      await db
+        .prepare(
+          `INSERT INTO supplier_payments
+             (supplier_id, purchase_id, amount_usd_cents, method, reference, note,
+              paid_at, actor, client_request_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          purchase.supplier_id,
+          purchase.id,
+          data.amountUsdCents,
+          data.method,
+          normalizeText(data.reference),
+          normalizeText(data.note),
+          paidAt,
+          actorEmail,
+          data.clientRequestId,
+        )
+        .run();
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/unique/i.test(message)) {
       const original = await db
-        .prepare(`${PAYMENT_SELECT} WHERE sp.client_request_id = ?`)
+        .prepare(`${select} WHERE sp.client_request_id = ?`)
         .bind(data.clientRequestId)
         .first<PaymentRow>();
       if (original) return json(toDto(original), 200);
@@ -212,7 +287,7 @@ export async function onRequestPost(context: SupplierPaymentsContext): Promise<R
   }
 
   const created = await db
-    .prepare(`${PAYMENT_SELECT} WHERE sp.client_request_id = ?`)
+    .prepare(`${select} WHERE sp.client_request_id = ?`)
     .bind(data.clientRequestId)
     .first<PaymentRow>();
   if (!created) return fail('INTERNAL_ERROR', 500, 'Failed to record payment');

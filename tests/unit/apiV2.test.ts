@@ -163,6 +163,7 @@ describe('parseSettingsV2', () => {
       tax_inclusive: '1',
       low_stock_threshold: '5',
       receipt_footer: 'شكراً',
+      // Legacy TL setting is tolerated but ignored: active UI defaults to USD.
       default_currency: 'TL',
       loyalty_earn_rate: '2',
       loyalty_point_value_usd_cents: '5',
@@ -179,7 +180,7 @@ describe('parseSettingsV2', () => {
       taxInclusive: true,
       lowStockThreshold: 5,
       receiptFooter: 'شكراً',
-      defaultCurrency: 'TL',
+      defaultCurrency: 'USD',
       loyaltyEarnRate: 2,
       loyaltyPointValueUsdCents: 5,
       unitFactors: { dozen: 12, set: 1, pack: 1, carton: 24 },
@@ -192,7 +193,7 @@ describe('parseSettingsV2', () => {
 })
 
 describe('v2 endpoints over mocked fetch', () => {
-  it('fetchRates keeps createdAt on each rate and tolerates missing rates', async () => {
+  it('fetchRates keeps createdAt on the SYP rate, ignores legacy TL and tolerates missing rates', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -206,15 +207,21 @@ describe('v2 endpoints over mocked fetch', () => {
               unitsPerUsd: '38.50',
               createdAt: '2026-12-18T08:00:00Z',
             },
-            SYP: null,
+            SYP: {
+              id: 5,
+              currency: 'SYP',
+              effectiveDate: '2026-12-18',
+              unitsPerUsd: '14500',
+              createdAt: '2026-12-18T09:00:00Z',
+            },
           },
         }),
       ),
     )
     const res = await fetchRates('2026-12-18')
     expect(res.date).toBe('2026-12-18')
-    expect(res.rates.TL).toMatchObject({ unitsPerUsd: '38.50', createdAt: '2026-12-18T08:00:00Z' })
-    expect(res.rates.SYP).toBeNull()
+    expect(res.rates.SYP).toMatchObject({ unitsPerUsd: '14500', createdAt: '2026-12-18T09:00:00Z' })
+    expect('TL' in res.rates).toBe(false)
   })
 
   it('salesApi.list sends v2 query params and maps rows', async () => {

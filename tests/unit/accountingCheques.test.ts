@@ -261,17 +261,27 @@ describe('accounting cheques API', () => {
     expect(mismatch.status).toBe(422);
     expect((await errorOf(mismatch)).code).toBe('VALIDATION_ERROR');
 
-    // Non-USD currency allows a different USD equivalent.
+    // Non-USD active currency allows a different USD equivalent.
+    const syp = await createCheque(db, {
+      chequeNo: 'SYP-1',
+      currency: 'SYP',
+      amountMinor: 500000,
+      amountUsdCents: 10000,
+    });
+    expect(syp.response.status).toBe(201);
+    expect(syp.dto.currency).toBe('SYP');
+    expect(syp.dto.amountMinor).toBe(500000);
+    expect(syp.dto.amountUsdCents).toBe(10000);
+
+    // Turkish Lira is retired for new writes (legacy rows remain readable).
     const tl = await createCheque(db, {
       chequeNo: 'TL-1',
       currency: 'TL',
       amountMinor: 500000,
       amountUsdCents: 10000,
     });
-    expect(tl.response.status).toBe(201);
-    expect(tl.dto.currency).toBe('TL');
-    expect(tl.dto.amountMinor).toBe(500000);
-    expect(tl.dto.amountUsdCents).toBe(10000);
+    expect(tl.response.status).toBe(422);
+    expect((await errorOf(tl.response)).code).toBe('UNSUPPORTED_CURRENCY');
 
     const invalidCases: Array<Record<string, unknown>> = [
       { dueDate: '2025-02-30' },
@@ -476,19 +486,24 @@ describe('accounting cheques API', () => {
     const audits = await auditActions(db);
     expect(audits.some((row) => row.action === 'cheque.update' && row.entity_id === String(dto.id))).toBe(true);
 
-    // Merged USD rule: switch TL cheque to USD without fixing USD amount → 422.
-    const tl = await createCheque(db, {
-      chequeNo: 'TL-EDIT',
-      currency: 'TL',
+    // Merged USD rule: switch SYP cheque to USD without fixing USD amount → 422.
+    const syp = await createCheque(db, {
+      chequeNo: 'SYP-EDIT',
+      currency: 'SYP',
       amountMinor: 500000,
       amountUsdCents: 10000,
     });
-    const badCurrency = await patch(tl.dto.id, { currency: 'USD' });
+    const badCurrency = await patch(syp.dto.id, { currency: 'USD' });
     expect(badCurrency.status).toBe(422);
     expect((await errorOf(badCurrency)).code).toBe('VALIDATION_ERROR');
-    const fixedCurrency = await patch(tl.dto.id, { currency: 'USD', amountUsdCents: 500000 });
+    const fixedCurrency = await patch(syp.dto.id, { currency: 'USD', amountUsdCents: 500000 });
     expect(fixedCurrency.status).toBe(200);
     expect((await readJson<ChequeDto>(fixedCurrency)).currency).toBe('USD');
+
+    // Switching any cheque to retired Turkish Lira is rejected.
+    const tlPatch = await patch(dto.id, { currency: 'TL', amountUsdCents: 1000 });
+    expect(tlPatch.status).toBe(422);
+    expect((await errorOf(tlPatch)).code).toBe('UNSUPPORTED_CURRENCY');
 
     const badSalvageLike = await patch(dto.id, { dueDate: '2026-02-30' });
     expect(badSalvageLike.status).toBe(422);

@@ -150,7 +150,7 @@ function barcodeWidthFor(value: string, widthMm: number): number {
   return Math.round(Math.min(format === 'EAN13' ? 2.2 : 2, Math.max(0.65, raw)) * 100) / 100
 }
 
-function labelMoney(minor: number, currency: 'USD' | 'TL' | 'SYP', lang: LabelLang): string {
+function labelMoney(minor: number, currency: 'USD' | 'SYP', lang: LabelLang): string {
   return formatMoney(minor, currency, lang).replace(/[\u2066\u2069]/g, '')
 }
 
@@ -162,7 +162,6 @@ function buildProductLabel(
   const product = item.product
   const name = escapeHtml(labelProductName(product, lang))
   const usd = labelMoney(item.prices.usdMinor, 'USD', lang)
-  const tl = labelMoney(item.prices.tlMinor, 'TL', lang)
   const syp = labelMoney(item.prices.sypMinor, 'SYP', lang)
   const cost = showCost
     ? labelMoney(
@@ -207,7 +206,7 @@ function buildProductLabel(
   <div class="bh-label-prices" style="display:flex;flex-direction:column;gap:1px;min-height:0">
     <div class="bh-label-price-usd" style="font-size:${usdSize}px;line-height:1.05;font-weight:800;color:#1d3f58;white-space:nowrap">${escapeHtml(usd)}</div>
     <div class="bh-label-price-alt" style="display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:${altSize}px;line-height:1.2;font-weight:600;color:#537692">
-      <span>${escapeHtml(tl)}</span><span style="color:#b3cde4">•</span><span>${escapeHtml(syp)}</span>
+      <span>${escapeHtml(syp)}</span>
     </div>
     ${cost !== null ? `<div class="bh-label-cost" style="font-size:8.5px;line-height:1.2;color:#537692">${escapeHtml(cost)}</div>` : ''}
   </div>
@@ -223,7 +222,6 @@ function buildShelfLabel(
   const product = item.product
   const name = escapeHtml(labelProductName(product, lang))
   const usd = labelMoney(item.prices.usdMinor, 'USD', lang)
-  const tl = labelMoney(item.prices.tlMinor, 'TL', lang)
   const syp = labelMoney(item.prices.sypMinor, 'SYP', lang)
   const cost = showCost
     ? labelMoney(
@@ -252,7 +250,6 @@ function buildShelfLabel(
 
   const nameSize = clampNumber(heightMm * 0.13, 8, 11).toFixed(1)
   const bigSize = clampNumber(heightMm * 0.28, 15, 28).toFixed(1)
-  const sypSize = clampNumber(heightMm * 0.13, 8, 12).toFixed(1)
   const pad = clampNumber(Math.min(widthMm, heightMm) * 0.06, 1, 2.5).toFixed(2)
 
   return `<div class="bh-label bh-label-shelf" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="width:${widthMm}mm;height:${heightMm}mm;box-sizing:border-box;overflow:hidden;padding:${pad}mm;display:flex;flex-direction:column;justify-content:space-between;page-break-after:always;break-after:page;background:#ffffff;color:#001b2e;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif">
@@ -260,9 +257,8 @@ function buildShelfLabel(
   <div class="bh-label-prices" style="display:flex;flex-direction:column;gap:1px;min-height:0">
     <div class="bh-label-price-row" style="display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap">
       <span class="bh-label-price-usd" style="font-size:${bigSize}px;line-height:1.05;font-weight:800;color:#1d3f58;white-space:nowrap">${escapeHtml(usd)}</span>
-      <span class="bh-label-price-tl" style="font-size:${bigSize}px;line-height:1.05;font-weight:800;color:#537692;white-space:nowrap">${escapeHtml(tl)}</span>
+      <span class="bh-label-price-syp" style="font-size:${bigSize}px;line-height:1.05;font-weight:800;color:#537692;white-space:nowrap">${escapeHtml(syp)}</span>
     </div>
-    <div class="bh-label-price-syp" style="font-size:${sypSize}px;line-height:1.2;font-weight:600;color:#537692;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(syp)}</div>
     ${cost !== null ? `<div class="bh-label-cost" style="font-size:8px;line-height:1.2;color:#537692">${escapeHtml(cost)}</div>` : ''}
   </div>
   ${barcodeHtml}

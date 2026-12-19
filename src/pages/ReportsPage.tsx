@@ -70,13 +70,13 @@ import {
 import { SalesChart } from '../components/SalesChart'
 import { DonutChart } from '../components/DonutChart'
 import { AddExpenseModal, VoidExpenseModal } from '../components/reports/ExpenseModals'
-import { DetailedReports } from '../components/reports/DetailedReports'
+import { DetailedReports, type DetailedTab } from '../components/reports/DetailedReports'
 
 type ViewMode = 'overview' | 'detailed'
 type RangeDays = 1 | 7 | 30 | 90 | 0
 
 const RANGE_VALUES: readonly RangeDays[] = [1, 7, 30, 90, 0]
-const VIEW_CURRENCIES: readonly CurrencyCode[] = ['USD', 'TL', 'SYP']
+const VIEW_CURRENCIES: readonly CurrencyCode[] = ['USD', 'SYP']
 const DASH = '—'
 
 function localizedName(
@@ -114,7 +114,14 @@ export default function ReportsPage({ params }: { params?: Record<string, string
   const rates = useAppStore((state) => state.rates)
   const bumpData = useAppStore((state) => state.bumpData)
 
-  const [view, setView] = useState<ViewMode>('overview')
+  // Deep link `#/reports?view=detailed&tab=inventory-statement` (e.g. from
+  // the Inventory page shortcut) opens the detailed view on that tab.
+  const deepLinkTab: DetailedTab | undefined =
+    params?.tab === 'inventory-statement' ? 'inventory-statement' : undefined
+
+  const [view, setView] = useState<ViewMode>(
+    params?.view === 'detailed' || deepLinkTab ? 'detailed' : 'overview',
+  )
   const [days, setDays] = useState<RangeDays>(7)
   const [viewCurrency, setViewCurrency] = useState<CurrencyCode>('USD')
   const [refreshKey, setRefreshKey] = useState(0)
@@ -137,7 +144,12 @@ export default function ReportsPage({ params }: { params?: Record<string, string
     }
   }, [params?.action])
 
-  const viewRate = viewCurrency === 'USD' ? null : (rates?.[viewCurrency] ?? null)
+  // Keep view/tab in sync when the deep link arrives while already mounted.
+  useEffect(() => {
+    if (params?.view === 'detailed' || deepLinkTab) setView('detailed')
+  }, [params?.view, deepLinkTab])
+
+  const viewRate = viewCurrency === 'SYP' ? (rates?.SYP ?? null) : null
   const rateAvailable =
     viewCurrency === 'USD' || (viewRate !== null && viewRate.unitsPerUsd.trim() !== '')
   const displayCurrency: CurrencyCode = rateAvailable ? viewCurrency : 'USD'
@@ -778,7 +790,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
           />
         </div>
 
-        {view === 'overview' ? renderOverview() : <DetailedReports />}
+        {view === 'overview' ? renderOverview() : <DetailedReports initialTab={deepLinkTab} />}
       </div>
 
       <AddExpenseModal

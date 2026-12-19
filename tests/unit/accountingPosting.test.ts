@@ -808,11 +808,21 @@ describe('shared/v4-accounting schemas', () => {
     const memoOk = journalEntryCreate.safeParse({
       ...base,
       lines: [
-        { accountId: 1, debitUsdCents: 100, currency: 'TL', amountMinor: 3850 },
+        { accountId: 1, debitUsdCents: 100, currency: 'SYP', amountMinor: 14500 },
         { accountId: 2, creditUsdCents: 100, partyType: 'supplier', partyName: 'Acme' },
       ],
     });
     expect(memoOk.success).toBe(true);
+    // New journal lines reject Turkish Lira (legacy DTO rows still read).
+    expect(
+      journalEntryCreate.safeParse({
+        ...base,
+        lines: [
+          { accountId: 1, debitUsdCents: 100, currency: 'TL', amountMinor: 3850 },
+          { accountId: 2, creditUsdCents: 100, partyType: 'supplier', partyName: 'Acme' },
+        ],
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -2630,5 +2640,79 @@ describe('handler accounting hooks', () => {
     const resilient = (await resilientRes.json()) as { id: number };
     expect(await activeEntryForSource(db, 'expense', resilient.id)).toBeNull();
     expect(errorSpy).toHaveBeenCalled();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 4.1 corrections: group accounts and credit-sale party tagging       */
+/* ------------------------------------------------------------------ */
+
+describe('group accounts and credit-sale party tagging', () => {
+  it('rejects journal lines posted to group accounts with ACCOUNT_IS_GROUP (422)', async () => {
+    const db = await freshDb();
+    const today = await todayStoreDate(db);
+    const group11 = await db
+      .prepare("SELECT id FROM accounts WHERE code = '11'")
+      .bind()
+      .first<{ id: number }>();
+    expect(group11).not.toBeNull();
+    const capitalId = await systemAccountId(db, 'capital');
+
+    const accountingError = await expectAccountingError(
+      createJournalEntry(db, {
+        entryDate: today,
+        description: 'posting to a group account',
+        lines: [
+          { accountId: Number(group11?.id), debitUsdCents: 1000 },
+          { accountId: capitalId, creditUsdCents: 1000 },
+        ],
+      }),
+      'ACCOUNT_IS_GROUP',
+      422,
+    );
+    expect(accountingError.details).toMatchObject({ accountId: Number(group11?.id) });
+
+    const count = await db
+      .prepare('SELECT COUNT(*) AS n FROM journal_entries')
+      .bind()
+      .first<{ n: number }>();
+    expect(Number(count?.n ?? 0)).toBe(0);
+  });
+
+  it('tags the AR line of a credit sale with customer partyType, partyId and partyName', async () => {
+    const db = await freshDb();
+    const shiftId = await insertShift(db);
+    const productId = await insertProduct(db, { cost_usd_cents: 100 });
+    const customerId = await insertRow(db, 'customers', { name: 'Ali Customer' });
+    const saleId = await insertSale(db, {
+      shiftId,
+      receiptNo: 'BH-CREDIT-1',
+      subtotal: 1000,
+      net: 1000,
+      customerId,
+      customerName: 'Ali Customer',
+    });
+    await insertSaleItem(db, {
+      saleId,
+      productId,
+      qty: 1,
+      unitPrice: 1000,
+      unitCost: 100,
+      netExTax: 1000,
+    });
+    await insertSalePayment(db, saleId, 'credit', 1000);
+
+    const entryId = (await postSource(db, 'sale', saleId)) as number;
+    const lines = await expectBalanced(db, entryId);
+    const arLine = lineFor(lines, 'ar');
+    expect(arLine).toMatchObject({
+      debit: 1000,
+      credit: 0,
+      partyType: 'customer',
+      partyId: customerId,
+      partyName: 'Ali Customer',
+    });
+    // Non-credit lines stay untagged.
+    expect(lineFor(lines, 'sales_revenue')).toMatchObject({ credit: 1000, partyName: null });
   });
 });

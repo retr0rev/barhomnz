@@ -12,10 +12,13 @@ import {
   Barcode,
   Boxes,
   Check,
+  ChevronDown,
+  ChevronRight,
   CircleAlert,
   Download,
   ImagePlus,
   Info,
+  ListTree,
   PackagePlus,
   PackageSearch,
   PackageX,
@@ -27,6 +30,7 @@ import {
   Search,
   SlidersHorizontal,
   Star,
+  Table2,
   Tags,
   Trash2,
   TriangleAlert,
@@ -94,7 +98,77 @@ import { Textarea } from '../components/kit/Textarea'
 type Lang = 'ar' | 'en'
 type StockState = 'in' | 'low' | 'out'
 type StockFilter = 'all' | StockState
+type ProductViewMode = 'table' | 'tree'
 type ProductsText = (typeof productsStrings)['ar']
+
+interface CategoryTreeItem {
+  id: number
+  parentId?: number | null
+  sortOrder?: number
+  nameAr?: string | null
+  nameEn?: string | null
+}
+
+/**
+ * Flatten categories in parent→child DFS order with depth for indentation.
+ * Cycles/orphans are still emitted as roots so nothing disappears.
+ */
+export function categoryTreeRows<T extends CategoryTreeItem>(
+  list: readonly T[],
+): Array<{ cat: T; depth: number }> {
+  const byId = new Map<number, T>()
+  for (const cat of list) byId.set(cat.id, cat)
+  const children = new Map<number, T[]>()
+  const roots: T[] = []
+  for (const cat of list) {
+    const pid = cat.parentId ?? null
+    if (pid !== null && pid !== cat.id && byId.has(pid)) {
+      const siblings = children.get(pid) ?? []
+      siblings.push(cat)
+      children.set(pid, siblings)
+    } else {
+      roots.push(cat)
+    }
+  }
+  const cmp = (a: T, b: T): number => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id
+  roots.sort(cmp)
+  for (const siblings of children.values()) siblings.sort(cmp)
+  const out: Array<{ cat: T; depth: number }> = []
+  const seen = new Set<number>()
+  const walk = (cat: T, depth: number): void => {
+    if (seen.has(cat.id)) return
+    seen.add(cat.id)
+    out.push({ cat, depth })
+    for (const child of children.get(cat.id) ?? []) walk(child, depth + 1)
+  }
+  for (const root of roots) walk(root, 0)
+  for (const cat of list) if (!seen.has(cat.id)) walk(cat, 0)
+  return out
+}
+
+/** All category ids in the subtree rooted at `rootId` (inclusive). */
+export function categoryDescendantIds(
+  list: readonly CategoryTreeItem[],
+  rootId: number,
+): Set<number> {
+  const children = new Map<number, number[]>()
+  for (const cat of list) {
+    const pid = cat.parentId ?? null
+    if (pid === null) continue
+    const siblings = children.get(pid) ?? []
+    siblings.push(cat.id)
+    children.set(pid, siblings)
+  }
+  const result = new Set<number>()
+  const stack: number[] = [rootId]
+  while (stack.length > 0) {
+    const id = stack.pop() as number
+    if (result.has(id)) continue
+    result.add(id)
+    for (const child of children.get(id) ?? []) stack.push(child)
+  }
+  return result
+}
 
 interface ProductModalState {
   mode: 'create' | 'edit'
@@ -137,12 +211,11 @@ function categoryInk(color: string | null | undefined): string {
 
 function priceEquivalents(usdCents: number, rates: AppRates | null, lang: Lang): string[] {
   const parts: string[] = []
-  for (const code of ['TL', 'SYP'] as const) {
-    const rate = rates?.[code]
-    if (!rate?.unitsPerUsd) continue
+  const rate = rates?.SYP
+  if (rate?.unitsPerUsd) {
     try {
-      const minor = convertUsdBaseToCurrencyMinor(usdCents, code, rate)
-      parts.push(formatMoney(minor, code, lang))
+      const minor = convertUsdBaseToCurrencyMinor(usdCents, 'SYP', rate)
+      parts.push(formatMoney(minor, 'SYP', lang))
     } catch {
       // Skip a missing or malformed rate gracefully.
     }
@@ -250,6 +323,10 @@ function apiErrorText(err: unknown, s: ProductsText): string {
         return s.errors.productInUse
       case 'CATEGORY_IN_USE':
         return s.errors.categoryInUse
+      case 'CATEGORY_HAS_CHILDREN':
+        return s.errors.categoryHasChildren
+      case 'INVALID_PARENT':
+        return s.errors.invalidParent
       case 'INVALID_UNIT':
       case 'INVALID_UNIT_FACTORS':
         return s.errors.invalidUnit
@@ -362,6 +439,7 @@ export default function ProductsPage({
   const [query, setQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [stockFilter, setStockFilter] = useState<StockFilter>('all')
+  const [viewMode, setViewMode] = useState<ProductViewMode>('table')
   const [showArchived, setShowArchived] = useState(false)
 
   const [productModal, setProductModal] = useState<ProductModalState | null>(null)
@@ -382,9 +460,24 @@ export default function ProductsPage({
   /* Category filter options: active store categories plus any archived
      category still referenced by a product (so those rows stay filterable). */
   const filterCategories = useMemo(() => {
-    const map = new Map<number, { id: number; nameAr: string | null; nameEn: string | null }>()
+    const map = new Map<
+      number,
+      {
+        id: number
+        nameAr: string | null
+        nameEn: string | null
+        parentId: number | null
+        sortOrder: number
+      }
+    >()
     for (const c of categories) {
-      map.set(c.id, { id: c.id, nameAr: c.nameAr, nameEn: c.nameEn })
+      map.set(c.id, {
+        id: c.id,
+        nameAr: c.nameAr,
+        nameEn: c.nameEn,
+        parentId: c.parentId ?? null,
+        sortOrder: c.sortOrder ?? 0,
+      })
     }
     for (const p of products) {
       if (p.categoryId === null || map.has(p.categoryId)) continue
@@ -392,16 +485,24 @@ export default function ProductsPage({
         id: p.categoryId,
         nameAr: p.categoryNameAr ?? null,
         nameEn: p.categoryNameEn ?? null,
+        parentId: null,
+        sortOrder: 0,
       })
     }
-    const locale = lang === 'ar' ? 'ar' : 'en'
-    return [...map.values()].sort((a, b) =>
-      localizedName(a, lang, `#${a.id}`).localeCompare(
-        localizedName(b, lang, `#${b.id}`),
-        locale,
-      ),
-    )
-  }, [categories, products, lang])
+    return [...map.values()]
+  }, [categories, products])
+
+  const filterCategoryTree = useMemo(
+    () => categoryTreeRows(filterCategories),
+    [filterCategories],
+  )
+
+  const selectedCategoryIds = useMemo(() => {
+    if (categoryFilter === 'all' || categoryFilter === 'none') return null
+    const id = Number(categoryFilter)
+    if (!Number.isFinite(id)) return null
+    return categoryDescendantIds(filterCategories, id)
+  }, [categoryFilter, filterCategories])
 
   const hasUncategorized = useMemo(
     () => products.some((p) => p.categoryId === null),
@@ -454,6 +555,9 @@ export default function ProductsPage({
         if (!showArchived && p.active === false) return false
         if (catValue === 'none') {
           if (p.categoryId !== null) return false
+        } else if (selectedCategoryIds) {
+          // Parent category selection includes all descendant categories.
+          if (p.categoryId === null || !selectedCategoryIds.has(p.categoryId)) return false
         } else if (typeof catValue === 'number' && !Number.isNaN(catValue)) {
           if (p.categoryId !== catValue) return false
         }
@@ -480,7 +584,16 @@ export default function ProductsPage({
           locale,
         )
       })
-  }, [products, query, categoryFilter, stockFilter, showArchived, globalThreshold, lang])
+  }, [
+    products,
+    query,
+    categoryFilter,
+    selectedCategoryIds,
+    stockFilter,
+    showArchived,
+    globalThreshold,
+    lang,
+  ])
 
   const hasActiveFilters =
     query.trim() !== '' || categoryFilter !== 'all' || stockFilter !== 'all'
@@ -736,9 +849,9 @@ export default function ProductsPage({
                     className="w-[170px] shrink-0"
                   >
                     <option value="all">{s.allCategories}</option>
-                    {filterCategories.map((c) => (
-                      <option key={c.id} value={String(c.id)}>
-                        {localizedName(c, lang, `#${c.id}`)}
+                    {filterCategoryTree.map(({ cat, depth }) => (
+                      <option key={cat.id} value={String(cat.id)}>
+                        {`${'— '.repeat(depth)}${localizedName(cat, lang, `#${cat.id}`)}`}
                       </option>
                     ))}
                     {hasUncategorized ? <option value="none">{s.uncategorized}</option> : null}
@@ -753,6 +866,24 @@ export default function ProductsPage({
                       { value: 'out', label: s.stockOut },
                     ]}
                   />
+                  <div role="group" aria-label={s.viewModeAria} className="ms-auto">
+                    <Segmented
+                      value={viewMode}
+                      onChange={(v) => setViewMode(v as ProductViewMode)}
+                      options={[
+                        {
+                          value: 'table',
+                          label: s.viewTable,
+                          icon: <Table2 className="size-3.5" />,
+                        },
+                        {
+                          value: 'tree',
+                          label: s.viewTree,
+                          icon: <ListTree className="size-3.5" />,
+                        },
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -800,6 +931,23 @@ export default function ProductsPage({
                     </div>
                   }
                 />
+              ) : viewMode === 'tree' ? (
+                showSkeleton ? (
+                  <div className="space-y-2 p-4" aria-hidden="true">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <Skeleton key={i} className="h-12 rounded-2xl" />
+                    ))}
+                  </div>
+                ) : (
+                  <ProductTreeView
+                    categories={categories}
+                    products={filtered}
+                    lang={lang}
+                    s={s}
+                    globalThreshold={globalThreshold}
+                    onEdit={(product) => setProductModal({ mode: 'edit', product })}
+                  />
+                )
               ) : (
                 <div className="thin-scroll overflow-x-auto px-2 pb-2">
                   <table className="w-full min-w-[980px] text-start">
@@ -1149,6 +1297,352 @@ export default function ProductsPage({
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Item tree view                                                             */
+/* -------------------------------------------------------------------------- */
+
+const UNCATEGORIZED_KEY = -1
+
+function ProductTreeView({
+  categories,
+  products,
+  lang,
+  s,
+  globalThreshold,
+  onEdit,
+}: {
+  categories: CategorySummary[]
+  products: ProductSummary[]
+  lang: Lang
+  s: ProductsText
+  globalThreshold: number
+  onEdit: (product: ProductSummary) => void
+}) {
+  // Default all branches expanded; only explicitly collapsed ids are stored.
+  const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set())
+
+  const model = useMemo(() => {
+    const list: CategorySummary[] = categories.filter((c) => c.active !== false)
+    const byId = new Map<number, CategorySummary>()
+    for (const cat of list) byId.set(cat.id, cat)
+    // Products may reference a category missing from the active store list
+    // (e.g. archived category shown via "Show archived"); keep them visible.
+    for (const p of products) {
+      if (p.categoryId === null || byId.has(p.categoryId)) continue
+      const fallback: CategorySummary = {
+        id: p.categoryId,
+        nameAr: p.categoryNameAr ?? null,
+        nameEn: p.categoryNameEn ?? null,
+        active: true,
+        color: p.categoryColor ?? '#1d3f58',
+        icon: p.categoryIcon ?? 'package',
+        sortOrder: 0,
+        parentId: null,
+      }
+      list.push(fallback)
+      byId.set(fallback.id, fallback)
+    }
+
+    const children = new Map<number, CategorySummary[]>()
+    const roots: CategorySummary[] = []
+    for (const cat of list) {
+      const pid = cat.parentId ?? null
+      if (pid !== null && pid !== cat.id && byId.has(pid)) {
+        const siblings = children.get(pid) ?? []
+        siblings.push(cat)
+        children.set(pid, siblings)
+      } else {
+        roots.push(cat)
+      }
+    }
+    const cmp = (a: CategorySummary, b: CategorySummary): number =>
+      (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id
+    roots.sort(cmp)
+    for (const siblings of children.values()) siblings.sort(cmp)
+
+    const productsByCat = new Map<number, ProductSummary[]>()
+    const uncategorized: ProductSummary[] = []
+    for (const p of products) {
+      if (p.categoryId !== null && byId.has(p.categoryId)) {
+        const bucket = productsByCat.get(p.categoryId) ?? []
+        bucket.push(p)
+        productsByCat.set(p.categoryId, bucket)
+      } else {
+        uncategorized.push(p)
+      }
+    }
+
+    const qtyOf = (items: ProductSummary[]): number =>
+      items.reduce((sum, p) => sum + (Number.isFinite(p.onHand) ? p.onHand : 0), 0)
+    const stats = new Map<number, { count: number; qty: number }>()
+    const visiting = new Set<number>()
+    const aggregate = (id: number): { count: number; qty: number } => {
+      const cached = stats.get(id)
+      if (cached) return cached
+      if (visiting.has(id)) return { count: 0, qty: 0 }
+      visiting.add(id)
+      const own = productsByCat.get(id) ?? []
+      let count = own.length
+      let qty = qtyOf(own)
+      for (const child of children.get(id) ?? []) {
+        const sub = aggregate(child.id)
+        count += sub.count
+        qty += sub.qty
+      }
+      visiting.delete(id)
+      const result = { count, qty }
+      stats.set(id, result)
+      return result
+    }
+    for (const root of roots) aggregate(root.id)
+    for (const cat of list) aggregate(cat.id)
+
+    return {
+      roots,
+      children,
+      productsByCat,
+      uncategorized,
+      stats,
+      uncategorizedCount: uncategorized.length,
+      uncategorizedQty: qtyOf(uncategorized),
+    }
+  }, [categories, products])
+
+  function toggle(id: number): void {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function renderProduct(p: ProductSummary): ReactNode {
+    const name = localizedName(p, lang, p.sku)
+    const archived = p.active === false
+    const st = stockStateOf(p, globalThreshold)
+    const baseUnit = productBaseUnit(p)
+    const openEdit = (): void => onEdit(p)
+    return (
+      <li key={p.id}>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={fill(s.editAria, { name })}
+          title={s.editTitle}
+          onClick={openEdit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              openEdit()
+            }
+          }}
+          className={cn(
+            'flex cursor-pointer items-center gap-3 rounded-xl border border-transparent px-2 py-2 transition-colors hover:border-line hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            archived && 'opacity-70',
+          )}
+        >
+          {p.hasImage ? (
+            <img
+              src={productImageUrl(p.id, p.imageUpdatedAt)}
+              alt=""
+              loading="lazy"
+              className="size-9 shrink-0 rounded-[11px] border border-line bg-surface-2 object-cover"
+            />
+          ) : (
+            <span
+              className="flex size-9 shrink-0 items-center justify-center rounded-[11px]"
+              style={{
+                backgroundColor: categorySoft(p.categoryColor, 14),
+                color: categoryInk(p.categoryColor),
+              }}
+              aria-hidden="true"
+            >
+              <CategoryIcon name={p.categoryIcon} className="size-[17px]" />
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span
+              className={cn(
+                'block max-w-[280px] truncate text-[12.5px] font-medium text-ink',
+                archived && 'text-muted',
+              )}
+              title={name}
+            >
+              {name}
+            </span>
+            <span dir="ltr" className="num mt-0.5 block text-[10.5px] leading-4 text-muted">
+              {p.sku}
+            </span>
+          </span>
+          <span className="num inline-flex shrink-0 items-baseline gap-1">
+            <span
+              className={cn(
+                'text-[12.5px] font-semibold',
+                st === 'out' ? 'text-danger' : st === 'low' ? 'text-warning' : 'text-ink',
+              )}
+            >
+              {formatQty(p.onHand, lang)}
+            </span>
+            <span className="text-[10.5px] text-muted">
+              {tr(UNIT_LABELS[baseUnit], lang)}
+            </span>
+          </span>
+          <span className="num w-24 shrink-0 text-end text-[12.5px] font-semibold text-ink">
+            {formatMoney(p.salePriceUsdCents ?? 0, 'USD', lang)}
+          </span>
+        </div>
+      </li>
+    )
+  }
+
+  function renderNode(cat: CategorySummary): ReactNode {
+    const childCats = model.children.get(cat.id) ?? []
+    const ownProducts = model.productsByCat.get(cat.id) ?? []
+    const aggregate = model.stats.get(cat.id) ?? { count: 0, qty: 0 }
+    const isCollapsed = collapsed.has(cat.id)
+    const name = localizedName(cat, lang, `#${cat.id}`)
+    return (
+      <li
+        key={cat.id}
+        className="overflow-hidden rounded-2xl border border-line/70 bg-surface"
+      >
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+          <button
+            type="button"
+            aria-expanded={!isCollapsed}
+            aria-label={
+              isCollapsed
+                ? fill(s.tree.expandAria, { name })
+                : fill(s.tree.collapseAria, { name })
+            }
+            title={
+              isCollapsed
+                ? fill(s.tree.expandAria, { name })
+                : fill(s.tree.collapseAria, { name })
+            }
+            onClick={() => toggle(cat.id)}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {isCollapsed ? (
+              <ChevronRight
+                className={cn('size-4', lang === 'ar' && 'rotate-180')}
+              />
+            ) : (
+              <ChevronDown className="size-4" />
+            )}
+          </button>
+          <span
+            className="flex size-8 shrink-0 items-center justify-center rounded-xl"
+            style={{
+              backgroundColor: categorySoft(cat.color, 14),
+              color: categoryInk(cat.color),
+            }}
+            aria-hidden="true"
+          >
+            <CategoryIcon name={cat.icon} className="size-[17px]" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <span className="truncate text-[13px] font-semibold text-ink" title={name}>
+              {name}
+            </span>
+            <Badge tone="neutral" className="num">
+              {fill(s.tree.productsCount, {
+                count: formatNumber(aggregate.count, 0, 0, lang),
+              })}
+            </Badge>
+            <Badge tone="info" className="num">
+              {fill(s.tree.stockQtyLabel, { qty: formatQty(aggregate.qty, lang) })}
+            </Badge>
+          </span>
+        </div>
+        {!isCollapsed ? (
+          <div className="border-t border-line/70 px-3 py-2">
+            {ownProducts.length === 0 && childCats.length === 0 ? (
+              <p className="px-2 py-1.5 text-[11.5px] text-muted">{s.tree.emptyCategory}</p>
+            ) : null}
+            {ownProducts.length > 0 ? (
+              <ul className="space-y-1">{ownProducts.map((p) => renderProduct(p))}</ul>
+            ) : null}
+            {childCats.length > 0 ? (
+              <ul className="mt-1.5 space-y-1.5 ps-4">{childCats.map((child) => renderNode(child))}</ul>
+            ) : null}
+          </div>
+        ) : null}
+      </li>
+    )
+  }
+
+  const uncategorizedCollapsed = collapsed.has(UNCATEGORIZED_KEY)
+
+  return (
+    <div className="px-3 pb-3">
+      <ul className="space-y-2">
+        {model.roots.map((root) => renderNode(root))}
+        {model.uncategorizedCount > 0 || products.length === 0 ? (
+          <li className="overflow-hidden rounded-2xl border border-dashed border-line bg-surface-2/30">
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+              <button
+                type="button"
+                aria-expanded={!uncategorizedCollapsed}
+                aria-label={
+                  uncategorizedCollapsed
+                    ? fill(s.tree.expandAria, { name: s.tree.uncategorized })
+                    : fill(s.tree.collapseAria, { name: s.tree.uncategorized })
+                }
+                onClick={() => toggle(UNCATEGORIZED_KEY)}
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {uncategorizedCollapsed ? (
+                  <ChevronRight
+                    className={cn('size-4', lang === 'ar' && 'rotate-180')}
+                  />
+                ) : (
+                  <ChevronDown className="size-4" />
+                )}
+              </button>
+              <span
+                className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-muted"
+                aria-hidden="true"
+              >
+                <Tags className="size-4" />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <span className="truncate text-[13px] font-semibold text-ink">
+                  {s.tree.uncategorized}
+                </span>
+                <Badge tone="neutral" className="num">
+                  {fill(s.tree.productsCount, {
+                    count: formatNumber(model.uncategorizedCount, 0, 0, lang),
+                  })}
+                </Badge>
+                <Badge tone="info" className="num">
+                  {fill(s.tree.stockQtyLabel, {
+                    qty: formatQty(model.uncategorizedQty, lang),
+                  })}
+                </Badge>
+              </span>
+            </div>
+            {!uncategorizedCollapsed ? (
+              <div className="border-t border-line/70 px-3 py-2">
+                {model.uncategorized.length === 0 ? (
+                  <p className="px-2 py-1.5 text-[11.5px] text-muted">
+                    {s.tree.emptyCategory}
+                  </p>
+                ) : (
+                  <ul className="space-y-1">
+                    {model.uncategorized.map((p) => renderProduct(p))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
+          </li>
+        ) : null}
+      </ul>
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Loading skeleton rows                                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -1207,7 +1701,6 @@ interface ProductFormErrors {
   cost?: string
   sale?: string
   wholesale?: string
-  saleTl?: string
   saleSyp?: string
   tax?: string
   threshold?: string
@@ -1271,9 +1764,6 @@ function ProductFormModal({
     product?.wholesalePriceUsdCents != null
       ? toMajorInput(product.wholesalePriceUsdCents, 'USD')
       : '',
-  )
-  const [saleTlStr, setSaleTlStr] = useState(
-    product?.salePriceTlMinor != null ? toMajorInput(product.salePriceTlMinor, 'TL') : '',
   )
   const [saleSypStr, setSaleSypStr] = useState(
     product?.salePriceSypMinor != null ? toMajorInput(product.salePriceSypMinor, 'SYP') : '',
@@ -1481,16 +1971,6 @@ function ProductFormModal({
       }
     }
 
-    let salePriceTlMinor: number | null = null
-    if (saleTlStr.trim() !== '') {
-      const parsed = parseMoneyInput(saleTlStr, 'TL')
-      if (!Number.isFinite(parsed) || parsed < 0) {
-        nextErrors.saleTl = s.validation.saleTlInvalid
-      } else {
-        salePriceTlMinor = parsed
-      }
-    }
-
     let salePriceSypMinor: number | null = null
     if (saleSypStr.trim() !== '') {
       const parsed = parseMoneyInput(saleSypStr, 'SYP')
@@ -1566,7 +2046,6 @@ function ProductFormModal({
         [!!nextErrors.cost, 'product-cost'],
         [!!nextErrors.sale, 'product-sale'],
         [!!nextErrors.wholesale, 'product-wholesale'],
-        [!!nextErrors.saleTl, 'product-sale-tl'],
         [!!nextErrors.saleSyp, 'product-sale-syp'],
         [!!nextErrors.tax, 'product-tax'],
         [!!nextErrors.threshold, 'product-threshold'],
@@ -1605,7 +2084,6 @@ function ProductFormModal({
           costUsdCents: costCents,
           salePriceUsdCents: saleCents,
           wholesalePriceUsdCents,
-          salePriceTlMinor,
           salePriceSypMinor,
           weightGrams: isKg ? weightGrams : null,
           unitFactors: isKg ? undefined : factors,
@@ -1633,7 +2111,6 @@ function ProductFormModal({
           costUsdCents: costCents,
           salePriceUsdCents: saleCents,
           wholesalePriceUsdCents,
-          salePriceTlMinor,
           salePriceSypMinor,
           weightGrams: isKg ? weightGrams : null,
           unitFactors: isKg ? undefined : factors,
@@ -2126,33 +2603,6 @@ function ProductFormModal({
               </Field>
 
               <Field
-                label={s.form.saleTl}
-                error={errors.saleTl}
-                htmlFor="product-sale-tl"
-                hint={s.form.saleTlHint}
-              >
-                <Input
-                  id="product-sale-tl"
-                  dir="ltr"
-                  inputMode="decimal"
-                  className="num text-left"
-                  leading={
-                    <span className="text-[12px] font-medium text-muted" aria-hidden="true">
-                      ₺
-                    </span>
-                  }
-                  value={saleTlStr}
-                  onChange={(e) => {
-                    setSaleTlStr(e.target.value)
-                    clearError('saleTl')
-                  }}
-                  placeholder="0.00"
-                  invalid={!!errors.saleTl}
-                  autoComplete="off"
-                />
-              </Field>
-
-              <Field
                 label={s.form.saleSyp}
                 error={errors.saleSyp}
                 htmlFor="product-sale-syp"
@@ -2361,6 +2811,7 @@ function CategoryManagerModal({
   const [color, setColor] = useState(CATEGORY_COLORS[0])
   const [icon, setIcon] = useState('package')
   const [sortOrderStr, setSortOrderStr] = useState('0')
+  const [parentIdStr, setParentIdStr] = useState('')
   const [errors, setErrors] = useState<CategoryFormErrors>({})
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -2368,13 +2819,19 @@ function CategoryManagerModal({
   const [togglingId, setTogglingId] = useState<number | null>(null)
   const nameArRef = useRef<HTMLInputElement>(null)
 
-  const sorted = useMemo(
-    () =>
-      [...categories].sort(
-        (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id,
-      ),
-    [categories],
-  )
+  const sorted = useMemo(() => categoryTreeRows(categories), [categories])
+
+  /* Parent picker: active categories except the edited one and its subtree. */
+  const parentOptions = useMemo(() => {
+    const excluded = new Set<number>()
+    if (editingId !== null) {
+      for (const id of categoryDescendantIds(categories, editingId)) excluded.add(id)
+      excluded.add(editingId)
+    }
+    return categoryTreeRows(
+      categories.filter((c) => c.active !== false && !excluded.has(c.id)),
+    )
+  }, [categories, editingId])
 
   const counts = useMemo(() => {
     const map = new Map<number, number>()
@@ -2401,6 +2858,7 @@ function CategoryManagerModal({
     setColor(CATEGORY_COLORS[0])
     setIcon('package')
     setSortOrderStr('0')
+    setParentIdStr('')
     setErrors({})
   }
 
@@ -2411,6 +2869,7 @@ function CategoryManagerModal({
     setColor(/^#[0-9a-fA-F]{6}$/.test(cat.color) ? cat.color : CATEGORY_COLORS[0])
     setIcon(CATEGORY_ICON_OPTIONS.some((o) => o.name === cat.icon) ? cat.icon : 'package')
     setSortOrderStr(String(cat.sortOrder ?? 0))
+    setParentIdStr(cat.parentId != null ? String(cat.parentId) : '')
     setErrors({})
   }
 
@@ -2455,6 +2914,7 @@ function CategoryManagerModal({
         color,
         icon,
         sortOrder,
+        parentId: parentIdStr ? Number(parentIdStr) : null,
       }
       if (editingId !== null) {
         await categoriesApi.update(editingId, input)
@@ -2580,13 +3040,14 @@ function CategoryManagerModal({
             </div>
           ) : (
             <ul className="thin-scroll max-h-[480px] space-y-1 overflow-y-auto pe-1">
-              {sorted.map((cat) => {
+              {sorted.map(({ cat, depth }) => {
                 const active = editingId === cat.id
                 const name = localizedName(cat, lang, `#${cat.id}`)
                 const count = counts.get(cat.id) ?? 0
                 return (
                   <li
                     key={cat.id}
+                    style={depth > 0 ? { marginInlineStart: depth * 16 } : undefined}
                     className={cn(
                       'flex items-center gap-2.5 rounded-2xl border px-2.5 py-2 transition-colors',
                       active
@@ -2733,6 +3194,28 @@ function CategoryManagerModal({
                   maxLength={120}
                   autoComplete="off"
                 />
+              </Field>
+            </div>
+
+            <div className="mt-4">
+              <Field
+                label={s.categories.parentLabel}
+                htmlFor="category-parent"
+                hint={s.categories.parentHint}
+              >
+                <Select
+                  id="category-parent"
+                  aria-label={s.categories.parentAria}
+                  value={parentIdStr}
+                  onChange={(e) => setParentIdStr(e.target.value)}
+                >
+                  <option value="">{s.categories.parentNone}</option>
+                  {parentOptions.map(({ cat, depth }) => (
+                    <option key={cat.id} value={String(cat.id)}>
+                      {`${'— '.repeat(depth)}${localizedName(cat, lang, `#${cat.id}`)}`}
+                    </option>
+                  ))}
+                </Select>
               </Field>
             </div>
 

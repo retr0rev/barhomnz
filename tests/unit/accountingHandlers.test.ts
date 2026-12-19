@@ -95,6 +95,7 @@ interface AccountDto {
   parentId: number | null;
   systemKey: string | null;
   isSystem: boolean;
+  isGroup: boolean;
   active: boolean;
   note: string | null;
   debitUsdCents: number;
@@ -318,14 +319,23 @@ describe('accounting accounts API', () => {
     const codes = accounts.map((account) => account.code.toLowerCase());
     expect(codes).toEqual([...codes].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
 
+    const group1 = accounts.find((account) => account.code === '1');
+    const group11 = accounts.find((account) => account.code === '11');
+    expect(group1?.isGroup).toBe(true);
+    expect(group1?.isSystem).toBe(true);
+    expect(group1?.parentId).toBeNull();
+    expect(group11?.isGroup).toBe(true);
+    expect(group11?.parentId).toBe(group1?.id ?? null);
+
     const cash = accounts.find((account) => account.systemKey === 'cash');
     expect(cash).toBeDefined();
     expect(cash?.code).toBe('1000');
     expect(cash?.nameEn).toBe('Cash on hand');
     expect(cash?.type).toBe('asset');
     expect(cash?.isSystem).toBe(true);
+    expect(cash?.isGroup).toBe(false);
     expect(cash?.active).toBe(true);
-    expect(cash?.parentId).toBeNull();
+    expect(cash?.parentId).toBe(group11?.id ?? null);
     expect(cash?.note).toBeNull();
     expect(cash?.debitUsdCents).toBe(0);
     expect(cash?.creditUsdCents).toBe(0);
@@ -343,6 +353,7 @@ describe('accounting accounts API', () => {
         'parentId',
         'systemKey',
         'isSystem',
+        'isGroup',
         'active',
         'note',
         'debitUsdCents',
@@ -380,6 +391,7 @@ describe('accounting accounts API', () => {
     expect(created.parentId).toBeNull();
     expect(created.systemKey).toBeNull();
     expect(created.isSystem).toBe(false);
+    expect(created.isGroup).toBe(false);
     expect(created.active).toBe(true);
     expect(created.note).toBe('note text');
     expect(created.debitUsdCents).toBe(0);
@@ -770,6 +782,67 @@ describe('accounting accounts API', () => {
     expect(deletes.some((row) => row.entity_id === String(unused.id))).toBe(true);
     const afterDelete = await getAccounts(db);
     expect(afterDelete.some((account) => account.id === unused.id)).toBe(false);
+  });
+
+  it('exposes isGroup, protects it on create/patch and rejects posting to group accounts', async () => {
+    const handle = await createMigratedDb();
+    open.push(handle);
+    const db = handle.db;
+
+    const accounts = await getAccounts(db);
+    const group11 = accounts.find((account) => account.code === '11');
+    expect(group11?.isGroup).toBe(true);
+    const cash = accounts.find((account) => account.systemKey === 'cash');
+    expect(cash?.isGroup).toBe(false);
+
+    // Creating a group account via the API is rejected.
+    const createGroup = await accountsApi.onRequestPost(
+      ctx(
+        db,
+        postReq(`${BASE}/api/accounting/accounts`, {
+          code: '6100',
+          nameAr: 'مجموعة',
+          nameEn: 'Group',
+          type: 'asset',
+          isGroup: true,
+        }),
+      ),
+    );
+    expect(createGroup.status).toBe(422);
+    expect((await errorOf(createGroup)).code).toBe('VALIDATION_ERROR');
+
+    // isGroup is read-only on patch (both directions).
+    const patchToGroup = await accountsApi.onRequestPatch(
+      ctx(
+        db,
+        patchReq(`${BASE}/api/accounting/accounts/${cash?.id}`, { isGroup: true }),
+        { id: String(cash?.id) },
+      ),
+    );
+    expect(patchToGroup.status).toBe(422);
+    expect((await errorOf(patchToGroup)).code).toBe('VALIDATION_ERROR');
+
+    const patchGroupToLeaf = await accountsApi.onRequestPatch(
+      ctx(
+        db,
+        patchReq(`${BASE}/api/accounting/accounts/${group11?.id}`, { isGroup: false }),
+        { id: String(group11?.id) },
+      ),
+    );
+    expect(patchGroupToLeaf.status).toBe(422);
+    expect((await errorOf(patchGroupToLeaf)).code).toBe('VALIDATION_ERROR');
+
+    // Manual journal postings to a group account surface ACCOUNT_IS_GROUP 422.
+    const manual = await createManual(db, {
+      entryDate: await today(db),
+      description: 'group posting',
+      lines: [
+        { accountId: group11?.id, debitUsdCents: 100 },
+        { accountId: cash?.id, creditUsdCents: 100 },
+      ],
+    });
+    expect(manual.status).toBe(422);
+    expect((await errorOf(manual)).code).toBe('ACCOUNT_IS_GROUP');
   });
 });
 

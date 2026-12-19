@@ -3,6 +3,7 @@ import {
   Banknote,
   BookOpenText,
   Check,
+  FileText,
   Landmark,
   Printer,
   RefreshCw,
@@ -12,6 +13,8 @@ import {
 } from 'lucide-react'
 import {
   accountingApi,
+  customersApi,
+  suppliersApi,
   type AccountDto,
   type BalanceSheetReportDto,
   type CashFlowReportDto,
@@ -49,6 +52,7 @@ import {
   BalancedBadge,
   firstOfMonthIso,
   formatUsd,
+  InlineAlert,
   isIsoDate,
   LoadErrorCard,
   localizedPair,
@@ -58,8 +62,15 @@ import {
   useAsyncData,
   type AccountingStrings,
 } from './shared'
+import { PartyStatementView } from './PartyStatementView'
 
-type Subtab = 'trial-balance' | 'income-statement' | 'balance-sheet' | 'cash-flow' | 'ledger'
+type Subtab =
+  | 'trial-balance'
+  | 'income-statement'
+  | 'balance-sheet'
+  | 'cash-flow'
+  | 'ledger'
+  | 'statement'
 type Lang = 'ar' | 'en'
 
 const SUBTABS: readonly { key: Subtab; icon: LucideIcon }[] = [
@@ -68,6 +79,7 @@ const SUBTABS: readonly { key: Subtab; icon: LucideIcon }[] = [
   { key: 'balance-sheet', icon: Landmark },
   { key: 'cash-flow', icon: Banknote },
   { key: 'ledger', icon: BookOpenText },
+  { key: 'statement', icon: FileText },
 ]
 
 interface Filters {
@@ -76,6 +88,8 @@ interface Filters {
   asOf: string
   ledgerAccountId: string
   ledgerParty: string
+  statementPartyType: 'customer' | 'supplier'
+  statementPartyId: string
 }
 
 function defaultFilters(): Filters {
@@ -85,6 +99,8 @@ function defaultFilters(): Filters {
     asOf: todayIso(),
     ledgerAccountId: '',
     ledgerParty: '',
+    statementPartyType: 'customer',
+    statementPartyId: '',
   }
 }
 
@@ -102,6 +118,7 @@ const EXPECTED_KIND: Record<Subtab, ReportResult['kind']> = {
   'balance-sheet': 'balance',
   'cash-flow': 'cash',
   ledger: 'ledger',
+  statement: 'idle',
 }
 
 /* -------------------------------------------------------------------------- */
@@ -204,6 +221,35 @@ function TrialBalanceView({
     to: formatBusinessDate(report.to, lang),
   })
   const totals = report.totals
+  const openingBalanced =
+    report.openingBalanced ?? totals.openingDebitUsdCents === totals.openingCreditUsdCents
+  const periodBalanced =
+    report.periodBalanced ?? totals.periodDebitUsdCents === totals.periodCreditUsdCents
+  const closingBalanced =
+    report.closingBalanced ?? totals.closingDebitUsdCents === totals.closingCreditUsdCents
+  const balanceFlags = [
+    {
+      key: 'opening',
+      ok: openingBalanced,
+      text: openingBalanced
+        ? s.reports.trial.openingBalanced
+        : s.reports.trial.openingUnbalanced,
+    },
+    {
+      key: 'period',
+      ok: periodBalanced,
+      text: periodBalanced
+        ? s.reports.trial.periodBalanced
+        : s.reports.trial.periodUnbalanced,
+    },
+    {
+      key: 'closing',
+      ok: closingBalanced,
+      text: closingBalanced
+        ? s.reports.trial.closingBalanced
+        : s.reports.trial.closingUnbalanced,
+    },
+  ]
   return (
     <Card className="overflow-hidden">
       <ReportCardHeader
@@ -314,13 +360,17 @@ function TrialBalanceView({
           </table>
         </div>
       )}
-      <div
-        className={
-          'border-t border-line px-4 py-3 text-[11.5px] leading-5 sm:px-5 ' +
-          (report.balanced ? 'text-success' : 'text-danger')
-        }
-      >
-        {report.balanced ? s.reports.trial.balancedNote : s.reports.trial.unbalancedNote}
+      <div className="space-y-2 border-t border-line px-4 py-3 text-[11.5px] leading-5 sm:px-5">
+        <div className={report.balanced ? 'text-success' : 'text-danger'}>
+          {report.balanced ? s.reports.trial.balancedNote : s.reports.trial.unbalancedNote}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {balanceFlags.map((flag) => (
+            <Badge key={flag.key} tone={flag.ok ? 'success' : 'danger'} dot>
+              {flag.text}
+            </Badge>
+          ))}
+        </div>
       </div>
     </Card>
   )
@@ -979,6 +1029,20 @@ export function ReportsTab() {
   const accounts = useMemo(() => accountsState.data ?? [], [accountsState.data])
 
   const [subtab, setSubtab] = useState<Subtab>('trial-balance')
+  const partyOptionsState = useAsyncData<{
+    customers: Array<{ id: number; name: string }>
+    suppliers: Array<{ id: number; name: string }>
+  }>(
+    async () => {
+      if (subtab !== 'statement') return { customers: [], suppliers: [] }
+      const [customers, suppliers] = await Promise.all([
+        customersApi.list(),
+        suppliersApi.list(),
+      ])
+      return { customers, suppliers }
+    },
+    [subtab],
+  )
   const [filters, setFilters] = useState<Filters>(defaultFilters)
   const [applied, setApplied] = useState<Filters>(defaultFilters)
   const [filterErrors, setFilterErrors] = useState<Record<string, string | undefined>>({})
@@ -1034,10 +1098,23 @@ export function ReportsTab() {
             }),
           }
         }
+        case 'statement':
+          return { kind: 'idle' }
       }
     },
     [subtab, applied],
   )
+
+  const statementPartyType = filters.statementPartyType
+  const statementPartyOptions = useMemo(() => {
+    const rows =
+      statementPartyType === 'customer'
+        ? partyOptionsState.data?.customers ?? []
+        : partyOptionsState.data?.suppliers ?? []
+    return rows.map((row) => ({ id: row.id, name: row.name }))
+  }, [statementPartyType, partyOptionsState.data])
+  const partyOptionsLoading =
+    subtab === 'statement' && partyOptionsState.loading
 
   const rangeInvalid =
     subtab !== 'balance-sheet' &&
@@ -1050,6 +1127,21 @@ export function ReportsTab() {
     setFilterErrors((prev) => {
       const nextErrors = { ...prev }
       delete nextErrors[key]
+      delete nextErrors.range
+      delete nextErrors.party
+      return nextErrors
+    })
+  }
+
+  function handleStatementPartyTypeChange(nextType: 'customer' | 'supplier') {
+    setFilters((prev) => ({
+      ...prev,
+      statementPartyType: nextType,
+      statementPartyId: '',
+    }))
+    setFilterErrors((prev) => {
+      const nextErrors = { ...prev }
+      delete nextErrors.party
       delete nextErrors.range
       return nextErrors
     })
@@ -1081,6 +1173,16 @@ export function ReportsTab() {
           accountNum < 1
         ) {
           next.ledgerAccountId = s.reports.filters.validationAccount
+        }
+      }
+      if (subtab === 'statement') {
+        const partyNum = Number(filters.statementPartyId)
+        if (
+          filters.statementPartyId === '' ||
+          !Number.isSafeInteger(partyNum) ||
+          partyNum < 1
+        ) {
+          next.party = s.reports.filters.validationParty
         }
       }
     }
@@ -1175,6 +1277,7 @@ export function ReportsTab() {
     'balance-sheet': s.reports.subtabs.balanceSheet,
     'cash-flow': s.reports.subtabs.cashFlow,
     ledger: s.reports.subtabs.ledger,
+    statement: s.reports.subtabs.statement,
   }
 
   return (
@@ -1265,6 +1368,68 @@ export function ReportsTab() {
               </>
             )}
 
+            {subtab === 'statement' ? (
+              <>
+                <Field
+                  label={s.reports.filters.partyType}
+                  htmlFor="report-party-type"
+                  className="lg:col-span-2"
+                >
+                  <Select
+                    id="report-party-type"
+                    value={filters.statementPartyType}
+                    onChange={(e) =>
+                      handleStatementPartyTypeChange(
+                        e.target.value as 'customer' | 'supplier',
+                      )
+                    }
+                  >
+                    <option value="customer">{s.statement.customerLabel}</option>
+                    <option value="supplier">{s.statement.supplierLabel}</option>
+                  </Select>
+                </Field>
+                <Field
+                  label={s.reports.filters.party}
+                  required
+                  error={filterErrors.party}
+                  hint={
+                    partyOptionsState.error !== null
+                      ? undefined
+                      : partyOptionsLoading
+                        ? s.reports.filters.partyLoading
+                        : !partyOptionsState.loading &&
+                            partyOptionsState.data !== null &&
+                            statementPartyOptions.length === 0
+                          ? statementPartyType === 'customer'
+                            ? s.reports.filters.partyEmptyCustomers
+                            : s.reports.filters.partyEmptySuppliers
+                          : undefined
+                  }
+                  htmlFor="report-statement-party"
+                  className="lg:col-span-4"
+                >
+                  <Select
+                    id="report-statement-party"
+                    value={filters.statementPartyId}
+                    onChange={(e) => setFilter('statementPartyId', e.target.value)}
+                    invalid={!!filterErrors.party}
+                    disabled={partyOptionsLoading || statementPartyOptions.length === 0}
+                  >
+                    <option value="">
+                      {partyOptionsLoading
+                        ? s.reports.filters.partyLoading
+                        : s.reports.filters.partyPlaceholder}
+                    </option>
+                    {statementPartyOptions.map((party) => (
+                      <option key={party.id} value={String(party.id)}>
+                        {party.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </>
+            ) : null}
+
             {subtab === 'ledger' ? (
               <>
                 <Field
@@ -1306,6 +1471,24 @@ export function ReportsTab() {
             ) : null}
           </div>
 
+          {subtab === 'statement' && partyOptionsState.error !== null ? (
+            <InlineAlert
+              tone="warning"
+              action={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void partyOptionsState.reload()}
+                  className="h-8"
+                >
+                  {s.common.retry}
+                </Button>
+              }
+            >
+              {s.reports.filters.partyLoadError}
+            </InlineAlert>
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               variant="secondary"
@@ -1316,16 +1499,18 @@ export function ReportsTab() {
             >
               <RefreshCw className={'size-4' + (loading ? ' animate-spin' : '')} />
             </Button>
-            <Button
-              variant="secondary"
-              icon={<Printer className="size-4" />}
-              onClick={handlePrint}
-              disabled={printDisabled}
-              aria-label={s.reports.filters.printAria}
-              title={s.reports.filters.printAria}
-            >
-              {s.reports.filters.print}
-            </Button>
+            {subtab === 'statement' ? null : (
+              <Button
+                variant="secondary"
+                icon={<Printer className="size-4" />}
+                onClick={handlePrint}
+                disabled={printDisabled}
+                aria-label={s.reports.filters.printAria}
+                title={s.reports.filters.printAria}
+              >
+                {s.reports.filters.print}
+              </Button>
+            )}
             <Button type="submit" icon={<Check className="size-4" />} loading={loading}>
               {s.reports.filters.apply}
             </Button>
@@ -1358,6 +1543,26 @@ export function ReportsTab() {
           retryLabel={s.common.retry}
           onRetry={() => void reload()}
         />
+      ) : subtab === 'statement' ? (
+        applied.statementPartyId === '' ||
+        !Number.isSafeInteger(Number(applied.statementPartyId)) ||
+        Number(applied.statementPartyId) < 1 ? (
+          <Card>
+            <EmptyState
+              icon={<FileText className="size-6" />}
+              title={s.statement.idleTitle}
+              description={s.statement.idleDescription}
+            />
+          </Card>
+        ) : (
+          <PartyStatementView
+            key={`${applied.statementPartyType}-${applied.statementPartyId}-${applied.from}-${applied.to}`}
+            partyType={applied.statementPartyType}
+            partyId={Number(applied.statementPartyId)}
+            from={applied.from}
+            to={applied.to}
+          />
+        )
       ) : data === null ? null : data.kind === 'idle' ? (
         <Card>
           <EmptyState

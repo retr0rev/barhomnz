@@ -126,6 +126,11 @@ export function formatUsd(cents: number, lang: Lang): string {
   return formatMoney(cents, 'USD', lang)
 }
 
+/** Group/header accounts cannot receive journal lines or be edited in the tree. */
+export function isGroupAccount(account: { isGroup?: boolean | null }): boolean {
+  return account.isGroup === true
+}
+
 export function sourceTypeLabel(sourceType: string | null, s: AccountingStrings): string {
   if (!sourceType) return s.sourceTypes.manual
   const map = s.sourceTypes as Record<string, string>

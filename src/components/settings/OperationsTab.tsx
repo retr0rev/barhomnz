@@ -17,13 +17,11 @@ import { settingsErrorMessage, type SettingsStrings } from './shared'
 
 interface OperationsForm {
   blindShiftClose: boolean
-  roundingStepTl: string
   roundingStepSyp: string
   reorderLeadDays: string
   reorderCoverDays: string
   deadStockDays: string
   cashDenomUsd: string
-  cashDenomTl: string
   cashDenomSyp: string
 }
 
@@ -38,13 +36,11 @@ function rawOr(raw: SettingsMap | null, key: string, fallback: string): string {
 function formFromSettings(settings: ParsedSettingsV2, raw: SettingsMap | null): OperationsForm {
   return {
     blindShiftClose: settings.blindShiftClose,
-    roundingStepTl: toMajorInput(settings.roundingStepTl, 'TL'),
     roundingStepSyp: toMajorInput(settings.roundingStepSyp, 'SYP'),
     reorderLeadDays: String(settings.reorderLeadDays),
     reorderCoverDays: String(settings.reorderCoverDays),
     deadStockDays: String(settings.deadStockDays),
     cashDenomUsd: rawOr(raw, 'cash_denom_usd', settings.cashDenoms.USD.join(',')),
-    cashDenomTl: rawOr(raw, 'cash_denom_tl', settings.cashDenoms.TL.join(',')),
     cashDenomSyp: rawOr(raw, 'cash_denom_syp', settings.cashDenoms.SYP.join(',')),
   }
 }
@@ -58,10 +54,10 @@ function parseIntInRange(text: string, min: number, max: number): number | null 
 }
 
 /** Parse a major-unit rounding step input into minor units (0 = off). */
-function parseRoundingStep(text: string, code: 'TL' | 'SYP'): number | null {
+function parseRoundingStep(text: string): number | null {
   const raw = normalizeDigits(text ?? '').trim()
   if (raw === '') return null
-  const minor = parseMoneyInput(raw, code)
+  const minor = parseMoneyInput(raw, 'SYP')
   if (!Number.isFinite(minor) || !Number.isSafeInteger(minor) || minor < 0) return null
   return minor
 }
@@ -109,8 +105,7 @@ export function OperationsTab({
     setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
   }
 
-  const tlPreview = parseRoundingStep(form.roundingStepTl, 'TL')
-  const sypPreview = parseRoundingStep(form.roundingStepSyp, 'SYP')
+  const sypPreview = parseRoundingStep(form.roundingStepSyp)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -118,9 +113,7 @@ export function OperationsTab({
 
     const nextErrors: OperationsErrors = {}
 
-    const stepTl = parseRoundingStep(form.roundingStepTl, 'TL')
-    if (stepTl === null) nextErrors.roundingStepTl = s.operations.roundingErr
-    const stepSyp = parseRoundingStep(form.roundingStepSyp, 'SYP')
+    const stepSyp = parseRoundingStep(form.roundingStepSyp)
     if (stepSyp === null) nextErrors.roundingStepSyp = s.operations.roundingErr
 
     const leadDays = parseIntInRange(form.reorderLeadDays, 0, 365)
@@ -132,8 +125,6 @@ export function OperationsTab({
 
     const denomUsd = parseDenomList(form.cashDenomUsd)
     if (denomUsd === null) nextErrors.cashDenomUsd = s.operations.denomErr
-    const denomTl = parseDenomList(form.cashDenomTl)
-    if (denomTl === null) nextErrors.cashDenomTl = s.operations.denomErr
     const denomSyp = parseDenomList(form.cashDenomSyp)
     if (denomSyp === null) nextErrors.cashDenomSyp = s.operations.denomErr
 
@@ -144,13 +135,11 @@ export function OperationsTab({
       return
     }
     if (
-      stepTl === null ||
       stepSyp === null ||
       leadDays === null ||
       coverDays === null ||
       deadDays === null ||
       denomUsd === null ||
-      denomTl === null ||
       denomSyp === null
     ) {
       return
@@ -161,13 +150,11 @@ export function OperationsTab({
     try {
       await saveSettings({
         blind_shift_close: form.blindShiftClose ? '1' : '0',
-        rounding_step_tl: String(stepTl),
         rounding_step_syp: String(stepSyp),
         reorder_lead_days: String(leadDays),
         reorder_cover_days: String(coverDays),
         dead_stock_days: String(deadDays),
         cash_denom_usd: denomUsd,
-        cash_denom_tl: denomTl,
         cash_denom_syp: denomSyp,
       })
       await refreshSettings()
@@ -179,10 +166,6 @@ export function OperationsTab({
     }
   }
 
-  const tlHint =
-    tlPreview !== null && tlPreview > 0
-      ? fill(s.operations.roundingPreview, { value: formatMoney(tlPreview, 'TL', lang) })
-      : s.operations.roundingTlHint
   const sypHint =
     sypPreview !== null && sypPreview > 0
       ? fill(s.operations.roundingPreview, { value: formatMoney(sypPreview, 'SYP', lang) })
@@ -216,26 +199,7 @@ export function OperationsTab({
               {s.operations.roundingSubtitle}
             </p>
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field
-              label={s.operations.roundingTlLabel}
-              hint={tlHint}
-              htmlFor="operations-rounding-tl"
-              error={errors.roundingStepTl}
-            >
-              <Input
-                id="operations-rounding-tl"
-                inputMode="decimal"
-                autoComplete="off"
-                className="num"
-                dir="ltr"
-                value={form.roundingStepTl}
-                onChange={(event) => setField('roundingStepTl', event.target.value)}
-                invalid={Boolean(errors.roundingStepTl)}
-                placeholder={s.operations.roundingTlPlaceholder}
-                trailing={<span className="text-[12px] text-muted">₺</span>}
-              />
-            </Field>
+          <div className="grid grid-cols-1 gap-4">
             <Field
               label={s.operations.roundingSypLabel}
               hint={sypHint}
@@ -338,22 +302,6 @@ export function OperationsTab({
                 value={form.cashDenomUsd}
                 onChange={(event) => setField('cashDenomUsd', event.target.value)}
                 invalid={Boolean(errors.cashDenomUsd)}
-              />
-            </Field>
-            <Field
-              label={s.operations.denomTlLabel}
-              hint={s.operations.denomTlHint}
-              htmlFor="operations-denom-tl"
-              error={errors.cashDenomTl}
-            >
-              <Input
-                id="operations-denom-tl"
-                dir="ltr"
-                className="num text-start font-mono text-[12.5px]"
-                autoComplete="off"
-                value={form.cashDenomTl}
-                onChange={(event) => setField('cashDenomTl', event.target.value)}
-                invalid={Boolean(errors.cashDenomTl)}
               />
             </Field>
             <Field

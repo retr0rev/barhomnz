@@ -101,6 +101,8 @@ export interface CategorySummary {
   color: string
   icon: string
   sortOrder: number
+  /** v4.1 hierarchical categories (additive). */
+  parentId?: number | null
 }
 
 /** `POST /api/products` payload (mirrors the shared `productCreate` schema). */
@@ -166,6 +168,7 @@ export interface CategoryInput {
   color?: string
   icon?: string
   sortOrder?: number
+  parentId?: number | null
 }
 
 /** `PATCH /api/categories/:id` payload (partial). */
@@ -275,6 +278,7 @@ function mapCategory(raw: unknown): CategorySummary {
     color: nullableText(row.color) ?? '#1d3f58',
     icon: nullableText(row.icon) ?? 'package',
     sortOrder: finiteNumber(row.sortOrder),
+    parentId: nullableFiniteNumber(row.parentId),
   }
 }
 
@@ -1533,7 +1537,8 @@ function mapFxRate(raw: unknown): FxRateV2 | null {
 /** `GET /api/rates` response (`date` defaults to today in the store tz). */
 export interface RatesResponse {
   date: string
-  rates: { TL: FxRateV2 | null; SYP: FxRateV2 | null }
+  /** Active non-USD currency only (TL ignored even if a legacy server echoes it). */
+  rates: { SYP: FxRateV2 | null }
 }
 
 /** Per-currency drawer bucket pair used by shift summaries. */
@@ -1604,8 +1609,8 @@ export interface CurrentShiftResponse {
 
 /** `POST /api/shifts/:id/close` payload. */
 export interface ShiftClosePayload {
-  countedCash: Record<CurrencyCode, number>
-  countedShamCash: Record<CurrencyCode, number>
+  countedCash: { USD: number; SYP: number; TL?: 0 }
+  countedShamCash: { USD: number; SYP: number; TL?: 0 }
   notes?: string
 }
 
@@ -1635,7 +1640,8 @@ export interface ParsedSettingsV2 {
   shopAddressEn: string
   timezone: string
   returnWindowDays: number
-  defaultCurrency: CurrencyCode
+  /** Active currencies only; a legacy stored TL value normalizes to USD. */
+  defaultCurrency: 'USD' | 'SYP'
   taxRateBp: number
   taxInclusive: boolean
   lowStockThreshold: number
@@ -1662,13 +1668,12 @@ export interface ParsedSettingsV2 {
   labelShowCost: boolean
   /** v3 shifts / cash counting denominations (minor units). */
   blindShiftClose: boolean
-  cashDenoms: { USD: number[]; TL: number[]; SYP: number[] }
+  cashDenoms: { USD: number[]; SYP: number[] }
   /** v3 inventory reports. */
   reorderLeadDays: number
   reorderCoverDays: number
   deadStockDays: number
-  /** v3 converted-price rounding steps in minor units (0 = off). */
-  roundingStepTl: number
+  /** v3 converted-price rounding step in minor units (0 = off). */
   roundingStepSyp: number
 }
 
@@ -1690,7 +1695,6 @@ function parseIntClamped(
 
 const DEFAULT_CASH_DENOMS = {
   USD: [10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5, 1],
-  TL: [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1],
   SYP: [500000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1],
 } as const
 
@@ -1713,7 +1717,9 @@ export function parseSettingsV2(map: SettingsMap | null | undefined): ParsedSett
   const raw = map ?? {}
   const text = (key: string, fallback = ''): string =>
     typeof raw[key] === 'string' ? raw[key] : fallback
-  const currency = currencyOf(raw['default_currency'], 'USD')
+  // Legacy stored TL (or any unknown) defaults safely to USD in active UI.
+  const parsedCurrency = currencyOf(raw['default_currency'], 'USD')
+  const currency: 'USD' | 'SYP' = parsedCurrency === 'SYP' ? 'SYP' : 'USD'
   const intAt = (key: string, fallback: number, min: number, max: number): number =>
     parseIntClamped(raw[key], fallback, min, max)
   return {
@@ -1760,13 +1766,11 @@ export function parseSettingsV2(map: SettingsMap | null | undefined): ParsedSett
     blindShiftClose: raw['blind_shift_close'] === '1',
     cashDenoms: {
       USD: parseDenomList(raw['cash_denom_usd'], DEFAULT_CASH_DENOMS.USD),
-      TL: parseDenomList(raw['cash_denom_tl'], DEFAULT_CASH_DENOMS.TL),
       SYP: parseDenomList(raw['cash_denom_syp'], DEFAULT_CASH_DENOMS.SYP),
     },
     reorderLeadDays: intAt('reorder_lead_days', 7, 0, 365),
     reorderCoverDays: intAt('reorder_cover_days', 14, 0, 365),
     deadStockDays: intAt('dead_stock_days', 60, 1, 3650),
-    roundingStepTl: parseNonNegativeInt(raw['rounding_step_tl'], 0),
     roundingStepSyp: parseNonNegativeInt(raw['rounding_step_syp'], 0),
   }
 }
@@ -1779,7 +1783,6 @@ export async function fetchRates(date?: string): Promise<RatesResponse> {
   return {
     date: textOr(body?.date),
     rates: {
-      TL: mapFxRate(ratesRow?.['TL']),
       SYP: mapFxRate(ratesRow?.['SYP']),
     },
   }
@@ -1787,7 +1790,7 @@ export async function fetchRates(date?: string): Promise<RatesResponse> {
 
 /** `POST /api/rates` — append-only revision; returns the new `FxRate`. */
 export async function saveRate(input: {
-  currency: 'TL' | 'SYP'
+  currency: 'SYP'
   effectiveDate: string
   unitsPerUsd: string
 }): Promise<FxRateV2> {
@@ -1824,8 +1827,8 @@ export async function fetchShiftHistory(): Promise<ShiftSummaryDto[]> {
     .filter((entry): entry is ShiftSummaryDto => entry !== null)
 }
 
-/** `POST /api/shifts/open` → `201 ShiftDto`. */
-export function openShift(floats: Record<CurrencyCode, number>): Promise<ShiftDto> {
+/** `POST /api/shifts/open` → `201 ShiftDto`. Active currencies only. */
+export function openShift(floats: { USD: number; SYP: number; TL?: 0 }): Promise<ShiftDto> {
   return requestJson<ShiftDto>('/shifts/open', {
     method: 'POST',
     body: JSON.stringify({ floats }),
@@ -2054,6 +2057,86 @@ export interface InventoryAgeRowDto {
 export interface InventoryAgeReportDto {
   buckets: InventoryAgeBucketDto[]
   rows: InventoryAgeRowDto[]
+}
+
+/** v4.1 detailed inventory statement (per product movements/costs). */
+export interface InventoryStatementRowDto {
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  categoryId: number | null
+  categoryNameEn: string | null
+  categoryNameAr: string | null
+  unit: string
+  baseUnit: string
+  openingQty: number
+  inQty: number
+  outQty: number
+  closingQty: number
+  costUsdCents: number
+  openingValueUsdCents: number
+  closingValueUsdCents: number
+}
+
+export interface InventoryStatementDto {
+  from: string
+  to: string
+  rows: InventoryStatementRowDto[]
+  totals: {
+    openingQty: number
+    inQty: number
+    outQty: number
+    closingQty: number
+    openingValueUsdCents: number
+    closingValueUsdCents: number
+  }
+}
+
+export interface InventoryStatementMovementDto {
+  id: number
+  date: string
+  createdAt: string
+  rawType: string
+  kind: string
+  reason: string | null
+  qtyDelta: number
+  direction: 'in' | 'out'
+  runningQty: number
+  referenceType: string | null
+  referenceId: number | null
+  refNo: string | null
+  description: string | null
+  partyName: string | null
+  note: string | null
+  actor: string | null
+  unitCostUsdCents: number | null
+  valueUsdCents: number | null
+}
+
+export interface InventoryStatementMovementsDto {
+  product: {
+    productId?: number
+    id?: number
+    sku: string
+    nameEn: string | null
+    nameAr: string | null
+    categoryId?: number | null
+    categoryNameEn?: string | null
+    categoryNameAr?: string | null
+    unit: string
+    baseUnit: string
+    costUsdCents?: number
+  }
+  from: string
+  to: string
+  openingQty: number
+  rows: InventoryStatementMovementDto[]
+  totals: {
+    inQty: number
+    outQty: number
+    closingQty: number
+  }
 }
 
 /** Every CSV the backend can flatten (`type` query param). */
@@ -2399,6 +2482,42 @@ export const reportsApi = {
     return requestJson<InventoryAgeReportDto>('/reports/inventory-age')
   },
 
+  /** GET `/api/reports/inventory-statement?from=&to=&categoryId=&q=&includeZero=`. */
+  inventoryStatement(params: {
+    from?: string
+    to?: string
+    categoryId?: number
+    q?: string
+    includeZero?: boolean
+  } = {}): Promise<InventoryStatementDto> {
+    const search = new URLSearchParams()
+    if (params.from) search.set('from', params.from)
+    if (params.to) search.set('to', params.to)
+    if (params.categoryId !== undefined) search.set('categoryId', String(params.categoryId))
+    const q = params.q?.trim()
+    if (q) search.set('q', q)
+    if (params.includeZero) search.set('includeZero', '1')
+    const query = search.toString()
+    return requestJson<InventoryStatementDto>(
+      `/reports/inventory-statement${query ? `?${query}` : ''}`,
+    )
+  },
+
+  /** GET `/api/reports/inventory-statement/movements?productId=&from=&to=` — one product ledger. */
+  inventoryStatementMovements(params: {
+    productId: number
+    from?: string
+    to?: string
+  }): Promise<InventoryStatementMovementsDto> {
+    const search = new URLSearchParams()
+    search.set('productId', String(params.productId))
+    if (params.from) search.set('from', params.from)
+    if (params.to) search.set('to', params.to)
+    return requestJson<InventoryStatementMovementsDto>(
+      `/reports/inventory-statement/movements?${search.toString()}`,
+    )
+  },
+
   /**
    * Same-origin CSV download URL (`GET /api/reports/export.csv`) for the
    * same rows the screen shows. Use directly as an `<a href download>`:
@@ -2487,6 +2606,9 @@ export interface CustomerDto {
   visits: number
   createdAt: string
   updatedAt: string | null
+  /** v4.1 ledger-derived fields (additive). */
+  ledgerBalanceUsdCents?: number
+  hasLedgerActivity?: boolean
 }
 
 export interface CustomerInput {
@@ -2518,7 +2640,7 @@ export interface DebtPaymentDto {
 
 function mapCustomer(raw: unknown): CustomerDto {
   const row = objectOrNull(raw) ?? {}
-  return {
+  const dto: CustomerDto = {
     id: finiteNumber(row.id),
     name: textOr(row.name),
     phone: nullableText(row.phone),
@@ -2532,6 +2654,10 @@ function mapCustomer(raw: unknown): CustomerDto {
     createdAt: textOr(row.createdAt),
     updatedAt: nullableText(row.updatedAt),
   }
+  const ledger = nullableFiniteNumber(row.ledgerBalanceUsdCents)
+  if (ledger !== null) dto.ledgerBalanceUsdCents = ledger
+  if (typeof row.hasLedgerActivity === 'boolean') dto.hasLedgerActivity = row.hasLedgerActivity
+  return dto
 }
 
 export const customersApi = {
@@ -3811,6 +3937,8 @@ export interface AccountDto {
   parentId: number | null
   systemKey: string | null
   isSystem: boolean
+  /** v4.1 group header accounts cannot receive journal lines. */
+  isGroup?: boolean
   active: boolean
   note: string | null
   debitUsdCents: number
@@ -3923,6 +4051,9 @@ export interface TrialBalanceReportDto {
     closingCreditUsdCents: number
   }
   balanced: boolean
+  openingBalanced?: boolean
+  periodBalanced?: boolean
+  closingBalanced?: boolean
 }
 
 export interface LedgerReportDto {
@@ -4045,6 +4176,241 @@ export interface PartiesReportDto {
   suppliers: PartyBalanceDto[]
   totalReceivableUsdCents: number
   totalPayableUsdCents: number
+}
+
+export interface PartyStatementItemDto {
+  sku: string | null
+  nameAr: string | null
+  nameEn: string | null
+  qty: number
+  unit: string | null
+  unitPriceUsdCents?: number | null
+  unitCostUsdCents?: number | null
+  lineTotalUsdCents: number
+}
+
+export interface PartyStatementSaleDetailDto {
+  receiptNo: string
+  saleId: number
+  customerName: string | null
+  items: PartyStatementItemDto[]
+  payments?: Array<{
+    method: string
+    currency: string | null
+    amountMinor: number
+    usdCents: number
+  }>
+}
+
+export interface PartyStatementPurchaseDetailDto {
+  purchaseId: number
+  invoiceRef: string | null
+  supplierName: string | null
+  items: PartyStatementItemDto[]
+}
+
+export interface PartyStatementVoucherDetailDto {
+  voucherNo: string
+  kind: 'receipt' | 'payment'
+  voucherDate: string
+  partyType: string | null
+  partyId: number | null
+  partyName: string | null
+  contraAccountId: number
+  method: string
+  currency: string
+  amountMinor: number
+  amountUsdCents: number
+  shiftId: number | null
+  reference: string | null
+  description: string
+  note: string | null
+}
+
+export type PartyStatementDetailDto =
+  | PartyStatementSaleDetailDto
+  | PartyStatementPurchaseDetailDto
+  | PartyStatementVoucherDetailDto
+
+export interface PartyStatementRowDto {
+  entryId: number
+  entryNo: string
+  entryDate: string
+  sourceType: string | null
+  sourceRef: string | null
+  description: string
+  memo: string | null
+  debitUsdCents: number
+  creditUsdCents: number
+  runningBalanceUsdCents: number
+  detail?: PartyStatementDetailDto | null
+}
+
+export interface PartyStatementDto {
+  partyType: 'customer' | 'supplier'
+  party: {
+    id: number
+    name: string
+    phone: string | null
+    email: string | null
+    address: string | null
+  }
+  from: string
+  to: string
+  openingBalanceUsdCents: number
+  closingBalanceUsdCents: number
+  totalDebitUsdCents: number
+  totalCreditUsdCents: number
+  rows: PartyStatementRowDto[]
+  storedLegacyBalanceUsdCents: number | null
+  ledgerDifferenceUsdCents: number | null
+  reconciled?: boolean | null
+}
+
+export type VoucherKind = 'receipt' | 'payment'
+export type VoucherMethod = 'cash' | 'shamcash' | 'card' | 'wallet'
+export type VoucherCurrency = 'USD' | 'SYP'
+export type VoucherStatus = 'active' | 'reversed'
+
+export interface VoucherDto {
+  id: number
+  voucherNo: string
+  kind: VoucherKind
+  voucherDate: string
+  partyType: 'customer' | 'supplier' | 'other' | null
+  partyId: number | null
+  partyName: string | null
+  contraAccountId: number
+  contraAccountCode: string
+  contraAccountNameAr: string
+  contraAccountNameEn: string
+  method: VoucherMethod
+  currency: VoucherCurrency
+  amountMinor: number
+  rateId: number | null
+  rateUnitsPerUsd: string | null
+  amountUsdCents: number
+  shiftId: number | null
+  reference: string | null
+  description: string
+  note: string | null
+  status: VoucherStatus
+  entryId: number
+  entryNo: string
+  reversalEntryId: number | null
+  createdBy: string | null
+  createdAt: string
+  reversedBy: string | null
+  reversedAt: string | null
+}
+
+export interface VoucherListResponse {
+  rows: VoucherDto[]
+  total: number
+}
+
+export interface VoucherInput {
+  kind: VoucherKind
+  voucherDate: string
+  partyType?: 'customer' | 'supplier' | 'other' | null
+  partyId?: number | null
+  partyName?: string | null
+  contraAccountId: number
+  method: VoucherMethod
+  currency: VoucherCurrency
+  amountMinor: number
+  reference?: string | null
+  description: string
+  note?: string | null
+  clientRequestId?: string
+}
+
+export interface OpeningEntryLineDto {
+  accountId: number
+  accountCode: string
+  accountNameAr: string
+  accountNameEn: string
+  accountType: AccountType
+  debitUsdCents: number
+  creditUsdCents: number
+  memo: string | null
+  partyType: string | null
+  partyId: number | null
+  partyName: string | null
+  currency: string | null
+  amountMinor: number | null
+}
+
+export interface OpeningEntryDto {
+  id: number
+  entryNo: string
+  entryDate: string
+  description: string
+  note: string | null
+  lines: OpeningEntryLineDto[]
+  totalDebitUsdCents: number
+  totalCreditUsdCents: number
+  active: boolean
+  voided: boolean
+  reversed: boolean
+  sourceType: string
+  sourceId: number | null
+  sourceRef: string | null
+  reversesEntryId: number | null
+  voidedByEntryId: number | null
+  reversalEntryId: number | null
+  createdBy: string | null
+  createdAt: string
+}
+
+export interface OpeningEntryInput {
+  entryDate: string
+  description?: string | null
+  note?: string | null
+  lines: JournalLineInput[]
+}
+
+export interface ClosingAccountLineDto {
+  accountId: number
+  code: string
+  nameAr: string
+  nameEn: string
+  amountUsdCents: number
+}
+
+export interface ClosingPreviewDto {
+  revenue: ClosingAccountLineDto[]
+  expense: ClosingAccountLineDto[]
+  totalRevenueUsdCents: number
+  totalExpensesUsdCents: number
+  netIncomeUsdCents: number
+}
+
+export interface ClosingDto {
+  id: number
+  fiscalYear: number
+  fromDate: string
+  toDate: string
+  entryId: number
+  entryNo: string
+  netIncomeUsdCents: number
+  revenueTotalUsdCents: number
+  expenseTotalUsdCents: number
+  status: 'active' | 'reversed'
+  reversalEntryId: number | null
+  createdBy: string | null
+  createdAt: string
+  reversedBy: string | null
+  reversedAt: string | null
+}
+
+export interface ClosingPreviewResponseDto {
+  year: number
+  from: string
+  to: string
+  active: ClosingDto | null
+  preview: ClosingPreviewDto
+  history: ClosingDto[]
 }
 
 export interface AccountingSummaryDto {
@@ -4378,6 +4744,123 @@ export const accountingApi = {
       return requestJson<PartiesReportDto>(
         `/accounting/reports/parties${qs ? `?${qs}` : ''}`,
       )
+    },
+
+    /** GET `/api/accounting/reports/statement?partyType=&partyId=&from=&to=`. */
+    statement(params: {
+      partyType: 'customer' | 'supplier'
+      partyId: number
+      from?: string
+      to?: string
+    }): Promise<PartyStatementDto> {
+      const qs = accountingQuery({
+        partyType: params.partyType,
+        partyId: params.partyId,
+        from: params.from,
+        to: params.to,
+      })
+      return requestJson<PartyStatementDto>(`/accounting/reports/statement?${qs}`)
+    },
+  },
+
+  vouchers: {
+    /** GET `/api/accounting/vouchers?kind=&from=&to=&partyType=&query=&limit=&offset=`. */
+    async list(
+      params: {
+        kind?: VoucherKind
+        from?: string
+        to?: string
+        partyType?: 'customer' | 'supplier' | 'other'
+        query?: string
+        limit?: number
+        offset?: number
+      } = {},
+    ): Promise<VoucherListResponse> {
+      const qs = accountingQuery({
+        kind: params.kind,
+        from: params.from,
+        to: params.to,
+        partyType: params.partyType,
+        query: params.query,
+        limit: params.limit,
+        offset: params.offset,
+      })
+      const raw = objectOrNull(await requestJson<unknown>(`/accounting/vouchers${qs ? `?${qs}` : ''}`)) ?? {}
+      const rows = Array.isArray(raw.rows) ? (raw.rows as VoucherDto[]) : []
+      return { rows, total: finiteNumber(raw.total, rows.length) }
+    },
+
+    get(id: number): Promise<VoucherDto> {
+      return requestJson<VoucherDto>(`/accounting/vouchers/${id}`)
+    },
+
+    create(input: VoucherInput): Promise<VoucherDto> {
+      return requestJson<VoucherDto>('/accounting/vouchers', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    },
+
+    reverse(
+      id: number,
+      input: { entryDate?: string; note?: string | null } = {},
+    ): Promise<VoucherDto> {
+      return requestJson<VoucherDto>(`/accounting/vouchers/${id}/reverse`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    },
+  },
+
+  opening: {
+    /** GET `/api/accounting/opening-entry` — newest first. */
+    async list(): Promise<OpeningEntryDto[]> {
+      const rows = await requestJson<unknown[]>('/accounting/opening-entry')
+      return Array.isArray(rows) ? (rows as OpeningEntryDto[]) : []
+    },
+
+    create(input: OpeningEntryInput): Promise<OpeningEntryDto> {
+      return requestJson<OpeningEntryDto>('/accounting/opening-entry', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    },
+
+    reverse(
+      id: number,
+      input: { entryDate?: string; note?: string | null } = {},
+    ): Promise<OpeningEntryDto> {
+      return requestJson<OpeningEntryDto>(`/accounting/opening-entry/${id}/reverse`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    },
+  },
+
+  closing: {
+    /** GET `/api/accounting/closing?year=&to=` — preview + active + history. */
+    preview(params: { year: number; to?: string }): Promise<ClosingPreviewResponseDto> {
+      const qs = accountingQuery({ year: params.year, to: params.to })
+      return requestJson<ClosingPreviewResponseDto>(
+        `/accounting/closing${qs ? `?${qs}` : ''}`,
+      )
+    },
+
+    create(input: { year: number; to?: string; clientRequestId?: string }): Promise<ClosingDto> {
+      return requestJson<ClosingDto>('/accounting/closing', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    },
+
+    reverse(
+      id: number,
+      input: { entryDate?: string; note?: string | null } = {},
+    ): Promise<ClosingDto> {
+      return requestJson<ClosingDto>(`/accounting/closing/${id}/reverse`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
     },
   },
 

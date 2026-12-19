@@ -545,9 +545,9 @@ export const en = {
     whatsNew: 'What is new in 1.5.0',
     items: [
       'Multi-unit selling and receiving: piece/kg base stock with editable per-product dozen, set, pack and carton factors.',
-      'Enter POS prices directly in TL or SYP: the invoice is issued in that currency while its USD value is kept at the pinned daily rate.',
+      'Enter POS prices directly in USD or SYP: the invoice is issued in that currency while its USD value is kept at the pinned daily rate.',
       'Purchases, returns and stock reports now account in base units, so selling a dozen deducts 12 pieces.',
-      'Expenses window: record drawer expenses in USD, TL or SYP (cash or ShamCash) with categories, voiding and filters.',
+      'Expenses window: record drawer expenses in USD or SYP (cash or ShamCash) with categories, voiding and filters.',
       'Expenses lower the shift’s expected drawer and net profit, without affecting product cost or inventory capital.',
     ],
     shortcutsTitle: 'Keyboard shortcuts',
@@ -616,7 +616,6 @@ export const en = {
   settings: {
     subtitle: 'Exchange rates and shop profile',
     ratesTitle: 'Daily rates',
-    ratesTl: 'Turkish lira (TL)',
     ratesSyp: 'Syrian pound (SYP)',
     unitsPerUsd: 'Units per USD',
     effectiveDate: 'Effective date',
@@ -690,7 +689,6 @@ export const en = {
     openTitle: 'Open shift',
     closeTitle: 'Close shift',
     floatUsd: 'Opening float — USD',
-    floatTl: 'Opening float — TL',
     floatSyp: 'Opening float — SYP',
     countedCash: 'Counted cash',
     countedShamCash: 'Counted ShamCash',

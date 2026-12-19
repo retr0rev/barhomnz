@@ -552,6 +552,9 @@ export interface CustomerDto {
   visits: number;
   createdAt: string;
   updatedAt: string;
+  /** v4.1 ledger-derived balance fields (additive, optional on legacy mocks). */
+  ledgerBalanceUsdCents?: number;
+  hasLedgerActivity?: boolean;
 }
 
 /** One debt-collection payment against a customer's credit balance. */

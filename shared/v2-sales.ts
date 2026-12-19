@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import { RETURN_REASONS, type DebtPaymentMethod } from './types';
 import {
-  CURRENCY_CODES,
+  ACTIVE_CURRENCY_CODES,
   PAYMENT_METHODS,
   PRODUCT_UNITS,
   REFUND_METHODS,
@@ -73,7 +73,7 @@ export const salePaymentInput = z.object({
   reference: optionalText(120),
   shamcashReceiptNo: z.string().trim().max(100).nullable().optional(),
   /** v3 cross-currency split row currency (defaults to `paymentCurrency`). */
-  currency: z.enum(CURRENCY_CODES).optional(),
+  currency: z.enum(ACTIVE_CURRENCY_CODES).optional(),
 });
 export type SalePaymentInput = z.infer<typeof salePaymentInput>;
 
@@ -109,7 +109,7 @@ export const saleCreateV2 = z
       )
       .min(1),
     paymentMethod: z.enum(PAYMENT_METHODS).optional(),
-    paymentCurrency: z.enum(CURRENCY_CODES),
+    paymentCurrency: z.enum(ACTIVE_CURRENCY_CODES),
     tenderedMinor: nonNegativeInt.nullable().optional(),
     shamcashReceiptNo: z.string().trim().max(100).nullable().optional(),
     acknowledgeDuplicateShamcash: z.boolean().optional(),

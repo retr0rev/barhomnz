@@ -25,6 +25,7 @@ import {
   Plus,
   RotateCw,
   Trash2,
+  Users,
   Wallet,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -37,6 +38,7 @@ import {
   ApiRequestError,
   newClientRequestId,
   salesApi,
+  type CustomerDto,
   type FxRateV2,
   type SaleCreateInput,
   type SaleDtoV2,
@@ -88,9 +90,9 @@ import {
   type ManagerApprovalValue,
 } from '../ManagerApprovalModal'
 
-type SingleMethod = 'cash' | 'shamcash' | 'card' | 'wallet'
+type SingleMethod = 'cash' | 'shamcash' | 'card' | 'wallet' | 'credit'
 
-const SINGLE_METHODS: readonly SingleMethod[] = ['cash', 'shamcash', 'card', 'wallet']
+const SINGLE_METHODS: readonly SingleMethod[] = ['cash', 'shamcash', 'card', 'wallet', 'credit']
 
 interface SplitRow {
   key: string
@@ -127,13 +129,19 @@ export interface PaymentModalProps {
   currency: CurrencyCode
   /** Today's rate for the payment currency (`null` for USD). */
   rate: RateInput
-  /** Today's TL/SYP rates for cross-currency split rows. */
-  rates?: { TL?: FxRateV2 | null; SYP?: FxRateV2 | null } | null
+  /** Today's SYP rate for cross-currency split rows. */
+  rates?: { SYP?: FxRateV2 | null } | null
   note: string
   onNoteChange: (note: string) => void
   onSuccess: (sale: SaleDtoV2) => void
   /** Notified for server error codes so the page can refresh stale data. */
   onErrorCode?: (code: string) => void
+  /** Currently selected POS customer (required for credit payments). */
+  customer?: CustomerDto | null
+  /** Opens the POS customer picker (used by the customer summary + credit hint). */
+  onPickCustomer?: () => void
+  /** True while the customer picker is open on top of this modal. */
+  customerPickerOpen?: boolean
 }
 
 function newRowKey(): string {
@@ -156,6 +164,9 @@ export function PaymentModal({
   onNoteChange,
   onSuccess,
   onErrorCode,
+  customer = null,
+  onPickCustomer,
+  customerPickerOpen = false,
 }: PaymentModalProps) {
   const { lang } = useI18n()
   const s = tr(posStrings, lang)
@@ -217,7 +228,7 @@ export function PaymentModal({
       const own = rateUnits(rate)
       if (own) return own
     }
-    return rateUnits((code === 'TL' ? rates?.TL : rates?.SYP) ?? null)
+    return rateUnits(rates?.SYP ?? null)
   }
 
   /** Convert a row's minor amount into the invoice payment currency. */
@@ -273,7 +284,9 @@ export function PaymentModal({
       ? singleTenderValid
       : singleMethod === 'shamcash'
         ? receiptTrimmed !== ''
-        : true)
+        : singleMethod === 'credit'
+          ? customer !== null
+          : true)
 
   /* ------------------------------ split ----------------------------- */
 
@@ -281,6 +294,25 @@ export function PaymentModal({
     const amt = parseMoneyInput(row.amountStr, row.currency)
     if (!Number.isFinite(amt) || amt < 0) {
       return { ...row, amount: 0, baseValid: false, error: s.payment.rowErrAmount }
+    }
+    if (row.method === 'credit') {
+      if (amt === 0) {
+        return {
+          ...row,
+          amount: 0,
+          baseValid: false,
+          error: s.payment.creditAmountRequired,
+        }
+      }
+      if (row.currency !== currency) {
+        return {
+          ...row,
+          amount: 0,
+          baseValid: false,
+          error: s.payment.creditSameCurrencyError,
+        }
+      }
+      return { ...row, amount: amt, baseValid: true }
     }
     if (amt === 0) {
       // Zero rows are ignored at submit; do not flag the receipt.
@@ -293,18 +325,36 @@ export function PaymentModal({
   }
 
   const parsedRows = rows.map(parseRow)
+  // Credit is allowed only when every row uses the invoice currency.
+  const hasForeignCurrencyRow = parsedRows.some((row) => row.currency !== currency)
   const crossCurrency = parsedRows.some(
-    (row) => row.baseValid && row.amount > 0 && row.currency !== currency,
+    (row) => row.method !== 'credit' && row.baseValid && row.amount > 0 && row.currency !== currency,
   )
   const computedRows: ComputedRow[] = parsedRows.map((row): ComputedRow => {
     if (!row.baseValid) return { ...row, invoiceMinor: 0, valid: false }
     if (row.amount === 0) return { ...row, invoiceMinor: 0, valid: true }
+    if (row.method === 'credit') {
+      if (hasForeignCurrencyRow || row.currency !== currency) {
+        return {
+          ...row,
+          invoiceMinor: 0,
+          valid: false,
+          error: s.payment.creditSameCurrencyError,
+        }
+      }
+      // Credit rows are always in the invoice currency (no conversion).
+      return { ...row, invoiceMinor: row.amount, valid: true }
+    }
     const invoiceMinor = convertToInvoiceMinor(row.amount, row.currency, crossCurrency)
     if (invoiceMinor === null) {
       return { ...row, invoiceMinor: 0, valid: false, error: s.payment.rowErrRate }
     }
     return { ...row, invoiceMinor, valid: true }
   })
+  const hasCreditRow = computedRows.some((row) => row.method === 'credit')
+  const creditRowActive = computedRows.some(
+    (row) => row.method === 'credit' && row.valid && row.amount > 0,
+  )
   const paidInvoice = computedRows.reduce(
     (sum, row) => sum + (row.valid ? row.invoiceMinor : 0),
     0,
@@ -326,6 +376,7 @@ export function PaymentModal({
     computedRows.length > 0 &&
     computedRows.every((row) => row.valid) &&
     computedRows.some((row) => row.valid && row.amount > 0) &&
+    (!hasCreditRow || customer !== null) &&
     nonCashInvoice <= total &&
     cashInvoice >= cashNeeded
 
@@ -364,6 +415,9 @@ export function PaymentModal({
     const badRow = computedRows.find((row) => !row.valid)
     if (badRow) {
       statusMessage = badRow.error ?? s.payment.splitErrRowInvalid
+      statusTone = 'danger'
+    } else if (creditRowActive && customer === null) {
+      statusMessage = s.payment.creditCustomerRequired
       statusTone = 'danger'
     } else if (computedRows.every((row) => row.amount === 0)) {
       statusMessage = s.payment.splitErrNoRows
@@ -406,6 +460,14 @@ export function PaymentModal({
       statusMessage = s.payment.ready
       statusTone = 'success'
     }
+  } else if (singleMethod === 'credit') {
+    if (!customer) {
+      statusMessage = s.payment.creditCustomerRequired
+      statusTone = 'danger'
+    } else {
+      statusMessage = fill(s.payment.creditReady, { customer: customer.name })
+      statusTone = 'success'
+    }
   } else if (singleMethod === 'shamcash' && receiptTrimmed === '') {
     statusMessage = s.payment.shamcashReceiptRequired
     statusTone = 'muted'
@@ -421,6 +483,7 @@ export function PaymentModal({
     singleMethod,
     cashReceived,
     shamcashReceipt,
+    customerId: customer?.id ?? null,
     note,
     total,
     currency,
@@ -479,6 +542,24 @@ export function PaymentModal({
     setRows((previous) =>
       previous.map((row) => {
         if (row.key !== key) return row
+        if (method === 'credit') {
+          // Credit is always denominated in the invoice currency.
+          let nextCurrency = row.currency
+          let amountStr = row.amountStr
+          if (row.currency !== currency) {
+            const parsed = parseMoneyInput(row.amountStr, row.currency)
+            const converted =
+              Number.isFinite(parsed) && parsed > 0
+                ? convertRowCurrencyAmount(parsed, row.currency, currency)
+                : null
+            nextCurrency = currency
+            if (converted !== null) amountStr = toMajorInput(converted, currency)
+            else if (parsed === 0 && row.amountStr.trim() !== '') {
+              amountStr = toMajorInput(0, currency)
+            }
+          }
+          return { ...row, method, currency: nextCurrency, amountStr, receipt: '' }
+        }
         return {
           ...row,
           method,
@@ -492,6 +573,8 @@ export function PaymentModal({
     setRows((previous) =>
       previous.map((row) => {
         if (row.key !== key || row.currency === nextCurrency) return row
+        // Credit rows stay in the invoice currency.
+        if (row.method === 'credit') return row
         let amountStr = row.amountStr
         const parsed = parseMoneyInput(row.amountStr, row.currency)
         if (Number.isFinite(parsed) && parsed > 0) {
@@ -518,6 +601,7 @@ export function PaymentModal({
         unitPriceMinor: line.unitPriceMinor,
       })),
       paymentCurrency: currency,
+      customerId: customer?.id ?? null,
       // Server recomputes promotions; only the manual part is sent here.
       discountTotalMinor: manualDiscountPaymentMinor,
       note: note.trim() ? note.trim() : null,
@@ -535,6 +619,9 @@ export function PaymentModal({
         ]
         base.paymentMethod = 'shamcash'
         base.shamcashReceiptNo = receiptTrimmed
+      } else if (singleMethod === 'credit') {
+        // Credit = the full invoice on the customer account; no legacy cash fields.
+        base.payments = [{ method: 'credit', amountMinor: total }]
       } else {
         base.payments = [{ method: singleMethod, amountMinor: total }]
       }
@@ -734,7 +821,13 @@ export function PaymentModal({
         description={s.payment.description}
         icon={<Wallet className="size-5" />}
         size="lg"
-        dismissible={!submitting && !pendingUnknown && duplicateEarlier === null && !approvalOpen}
+        dismissible={
+          !submitting &&
+          !pendingUnknown &&
+          duplicateEarlier === null &&
+          !approvalOpen &&
+          !customerPickerOpen
+        }
         footer={
           <>
             <Button
@@ -822,6 +915,30 @@ export function PaymentModal({
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                <Users className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] text-muted">{s.payment.customerLabel}</p>
+                <p className="truncate text-[13px] font-medium text-ink">
+                  {customer ? customer.name : s.payment.customerNone}
+                </p>
+              </div>
+            </div>
+            {onPickCustomer ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={onPickCustomer}
+                disabled={submitting || pendingUnknown || approvalOpen}
+              >
+                {customer ? s.payment.changeCustomer : s.payment.pickCustomer}
+              </Button>
+            ) : null}
+          </div>
+
           <fieldset
             disabled={submitting || pendingUnknown || approvalOpen}
             className="m-0 min-w-0 space-y-4 border-0 p-0"
@@ -832,7 +949,7 @@ export function PaymentModal({
                   <p className="mb-2 text-[12.5px] font-medium text-ink">
                     {s.payment.methodTitle}
                   </p>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                     {SINGLE_METHODS.map((method) => {
                       const Icon = PAYMENT_ICONS[method]
                       const active = singleMethod === method
@@ -952,6 +1069,34 @@ export function PaymentModal({
                       </div>
                     ) : null}
                   </div>
+                ) : singleMethod === 'credit' ? (
+                  <div className="space-y-2.5">
+                    <div className="rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[12.5px] leading-6 text-muted">
+                      {s.payment.creditHint}
+                    </div>
+                    {!customer ? (
+                      <div
+                        role="alert"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-[12px] text-warning"
+                      >
+                        <span>{s.payment.creditCustomerRequired}</span>
+                        {onPickCustomer ? (
+                          <Button size="sm" variant="secondary" onClick={onPickCustomer}>
+                            {s.payment.pickCustomer}
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[12.5px]">
+                        <span className="text-muted">
+                          {fill(s.payment.creditReady, { customer: customer.name })}
+                        </span>
+                        <span className="num shrink-0 font-semibold text-ink">
+                          {formatMoney(total, currency, lang)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 ) : singleMethod === 'card' || singleMethod === 'wallet' ? (
                   <div className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[12.5px]">
                     <span className="text-muted">
@@ -1016,6 +1161,11 @@ export function PaymentModal({
                             <option value="wallet">
                               {SALE_PAYMENT_METHOD_LABELS.wallet[lang]}
                             </option>
+                            {row.method === 'credit' || !hasForeignCurrencyRow ? (
+                              <option value="credit">
+                                {SALE_PAYMENT_METHOD_LABELS.credit[lang]}
+                              </option>
+                            ) : null}
                           </select>
                           <select
                             value={row.currency}
@@ -1024,7 +1174,8 @@ export function PaymentModal({
                             }
                             aria-label={s.payment.rowCurrencyAria}
                             title={s.payment.rowCurrencyAria}
-                            className="num h-9 w-full appearance-none rounded-xl border border-line bg-surface px-2.5 text-[12px] font-medium text-ink outline-none focus:border-brand/60 focus:ring-2 focus:ring-ring/25"
+                            disabled={row.method === 'credit'}
+                            className="num h-9 w-full appearance-none rounded-xl border border-line bg-surface px-2.5 text-[12px] font-medium text-ink outline-none focus:border-brand/60 focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             {CURRENCIES.map((code) => (
                               <option key={code} value={code} dir="ltr">

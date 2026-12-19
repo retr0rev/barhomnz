@@ -536,7 +536,7 @@ describe('catalog / inventory / supplier / held-cart handlers', () => {
           customerId,
           payload: '{"lines":[]}',
           totalMinor: 1200,
-          currency: 'TL',
+          currency: 'SYP',
           itemCount: 2,
         }),
       ),

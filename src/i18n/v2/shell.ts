@@ -27,7 +27,6 @@ const ar = {
     done: 'تم',
     all: 'الكل',
     currencyUSD: 'دولار',
-    currencyTL: 'ليرة تركية',
     currencySYP: 'ليرة سورية',
   },
   nav: {
@@ -48,6 +47,10 @@ const ar = {
       sales: {
         label: 'المبيعات',
         description: 'سجل الفواتير والمرتجعات',
+      },
+      customers: {
+        label: 'العملاء',
+        description: 'دليل العملاء والأرصدة والبيع الآجل',
       },
       products: {
         label: 'المنتجات',
@@ -109,6 +112,10 @@ const ar = {
     shiftTitle: 'حالة الصندوق',
     shiftOpen: 'وردية مفتوحة',
     shiftClosed: 'الصندوق مغلق',
+    shiftDrawerUsd: 'النقد المتوقع (USD): {amount}',
+    shiftDrawerSyp: 'النقد المتوقع (SYP): {amount}',
+    shiftDrawerTotal: 'إجمالي الدرج التقريبي بالدولار: {amount}',
+    shiftDrawerMissingRate: 'سعر صرف الليرة السورية غير متوفر — الإجمالي التقريبي غير متاح',
     lowStockTitle: 'تنبيهات المخزون',
     lowStockAria: 'تنبيهات المخزون ({count})',
     themeToLight: 'التبديل إلى الوضع الفاتح',
@@ -201,7 +208,7 @@ const ar = {
     heroText:
       'نقطة بيع سريعة، مخزون دقيق، وتقارير تفهمها من نظرة — بالعربية وبالعملات التي تستخدمها.',
     featureOffline: 'يعمل دون اتصال',
-    featureCurrencies: 'USD · TL · SYP',
+    featureCurrencies: 'USD · SYP',
     featureLocal: 'بياناتك على جهازك',
     welcome: 'أهلاً بعودتك',
     subtitle: 'سجّل الدخول لفتح المتجر',
@@ -235,7 +242,7 @@ const ar = {
     heroText:
       'نقطة بيع سريعة، مخزون دقيق، وتقارير تفهمها من نظرة — بالعربية وبالعملات التي تستخدمها.',
     featureOffline: 'يعمل دون اتصال',
-    featureCurrencies: 'USD · TL · SYP',
+    featureCurrencies: 'USD · SYP',
     featureLocal: 'بياناتك على جهازك',
     welcomeBack: 'أهلاً بعودتك',
     enterPin: 'أدخل رمز PIN للمتابعة إلى {store}',
@@ -278,7 +285,6 @@ const en: typeof ar = {
     done: 'Done',
     all: 'All',
     currencyUSD: 'US Dollar',
-    currencyTL: 'Turkish Lira',
     currencySYP: 'Syrian Pound',
   },
   nav: {
@@ -299,6 +305,10 @@ const en: typeof ar = {
       sales: {
         label: 'Sales',
         description: 'Invoice and refund history',
+      },
+      customers: {
+        label: 'Customers',
+        description: 'Customer directory, balances and credit sales',
       },
       products: {
         label: 'Products',
@@ -360,6 +370,10 @@ const en: typeof ar = {
     shiftTitle: 'Cash drawer status',
     shiftOpen: 'Shift open',
     shiftClosed: 'Drawer closed',
+    shiftDrawerUsd: 'Expected cash (USD): {amount}',
+    shiftDrawerSyp: 'Expected cash (SYP): {amount}',
+    shiftDrawerTotal: 'Approximate drawer total (USD): {amount}',
+    shiftDrawerMissingRate: 'SYP exchange rate unavailable — approximate total not available',
     lowStockTitle: 'Low stock alerts',
     lowStockAria: 'Low stock alerts ({count})',
     themeToLight: 'Switch to light mode',
@@ -452,7 +466,7 @@ const en: typeof ar = {
     heroText:
       'Fast checkout, accurate stock, and reports you understand at a glance — in Arabic and in the currencies you use.',
     featureOffline: 'Works offline',
-    featureCurrencies: 'USD · TL · SYP',
+    featureCurrencies: 'USD · SYP',
     featureLocal: 'Your data stays on your device',
     welcome: 'Welcome back',
     subtitle: 'Sign in to open the shop',
@@ -486,7 +500,7 @@ const en: typeof ar = {
     heroText:
       'Fast checkout, accurate stock, and reports you understand at a glance — in Arabic and in the currencies you use.',
     featureOffline: 'Works offline',
-    featureCurrencies: 'USD · TL · SYP',
+    featureCurrencies: 'USD · SYP',
     featureLocal: 'Your data stays on your device',
     welcomeBack: 'Welcome back',
     enterPin: 'Enter your PIN to continue to {store}',

@@ -36,7 +36,6 @@ export type Theme = 'light' | 'dark'
 
 export interface AppRates {
   date: string
-  TL: FxRateV2 | null
   SYP: FxRateV2 | null
 }
 
@@ -161,7 +160,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         categories,
         rates: {
           date: ratesResponse.date,
-          TL: ratesResponse.rates.TL,
           SYP: ratesResponse.rates.SYP,
         },
         pinEnabled,
@@ -197,7 +195,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         rates: {
           date: response.date,
-          TL: response.rates.TL,
           SYP: response.rates.SYP,
         },
       })

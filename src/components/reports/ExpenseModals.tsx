@@ -1,7 +1,7 @@
 /**
  * Expense modals used by the Reports overview:
  * - AddExpenseModal: records a drawer expense (needs an open shift, amount in
- *   USD/TL/SYP, live USD preview at today's rate).
+ *   USD/SYP, live USD preview at today's rate).
  * - VoidExpenseModal: soft-voids an expense from its open shift with an
  *   optional reason.
  */
@@ -38,7 +38,7 @@ import { fill, tr } from '../../i18n/v2/tr'
 import reportsStrings from '../../i18n/v2/reports'
 import { Button, Field, Input, Modal, Segmented, Select, Textarea } from '../kit'
 
-const CURRENCIES: readonly CurrencyCode[] = ['USD', 'TL', 'SYP']
+const CURRENCIES: readonly CurrencyCode[] = ['USD', 'SYP']
 const EXPENSE_METHODS: readonly PaymentMethod[] = ['cash', 'shamcash']
 
 function expenseCategoryLabel(category: string, lang: 'ar' | 'en'): string {
@@ -102,7 +102,7 @@ export function AddExpenseModal({
   }, [open, loadContext])
 
   const noShift = !shiftLoading && shift === null
-  const selectedRate = currency === 'USD' ? null : (rates?.[currency] ?? null)
+  const selectedRate = currency === 'SYP' ? (rates?.SYP ?? null) : null
   const rateMissing = !ratesLoading && currency !== 'USD' && selectedRate === null
 
   const parsed = useMemo(() => {

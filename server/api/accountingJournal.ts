@@ -11,6 +11,8 @@
  * runs before any list/detail read. `voided` entries and reversal entries
  * stay visible in the journal (with `voidedByEntryId` / `isReversal`);
  * reports only sum entries where `voided_by_entry_id IS NULL`.
+ * Creating an entry with a line on a group account surfaces the posting
+ * engine's `422 ACCOUNT_IS_GROUP` error envelope.
  */
 import type { Actor } from './_lib/auth';
 import { writeAudit } from './_lib/audit';
@@ -115,7 +117,7 @@ export const JOURNAL_ENTRY_COLUMNS = `
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const PARTY_TYPES = ['customer', 'supplier', 'other'] as const;
-const CURRENCY_CODES = ['USD', 'TL', 'SYP'] as const;
+const CURRENCY_CODES = ['USD', 'SYP'] as const;
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
 
@@ -703,7 +705,7 @@ function parseManualLine(
         ok: false,
         response: validationError(
           `lines[${index}].currency`,
-          'currency must be USD, TL or SYP',
+          'currency must be USD or SYP',
         ),
       };
     }

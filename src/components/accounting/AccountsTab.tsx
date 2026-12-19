@@ -1,11 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import {
+  ChevronDown,
+  ChevronRight,
   Info,
   ListTree,
+  Network,
   Pencil,
   Plus,
   RefreshCw,
   Search,
+  Table2,
   Trash2,
   X,
 } from 'lucide-react'
@@ -25,11 +29,13 @@ import {
   ConfirmDialog,
   EmptyState,
   Input,
+  Segmented,
 } from '../kit'
 import { AccountModal } from './AccountModal'
 import {
   accountingErrorText,
   formatUsd,
+  isGroupAccount,
   LoadErrorCard,
   localizedPair,
   RefreshErrorBanner,
@@ -48,6 +54,37 @@ const TYPE_FILTERS: readonly TypeFilter[] = [
   'expense',
 ]
 
+type ViewMode = 'tree' | 'table'
+
+interface Rollup {
+  debit: number
+  credit: number
+  balance: number
+  descendants: number
+}
+
+function compareAccounts(a: AccountDto, b: AccountDto): number {
+  return a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: 'base' })
+}
+
+function matchesAccount(
+  account: AccountDto,
+  typeFilter: TypeFilter,
+  query: string,
+): boolean {
+  if (typeFilter !== 'all' && account.type !== typeFilter) return false
+  if (!query) return true
+  const haystack = [
+    account.code,
+    account.nameAr,
+    account.nameEn,
+    account.note ?? '',
+  ]
+    .join(' ')
+    .toLowerCase()
+  return haystack.includes(query)
+}
+
 export function AccountsTab({ canManage }: { canManage: boolean }) {
   const { lang } = useI18n()
   const s = tr(accountingStrings, lang)
@@ -62,21 +99,121 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
 
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [query, setQuery] = useState('')
+  const [viewMode, setViewMode] = useState<ViewMode>('tree')
+  const [collapsed, setCollapsed] = useState<Record<number, boolean>>({})
   const [modal, setModal] = useState<
     { mode: 'create' } | { mode: 'edit'; account: AccountDto } | null
   >(null)
   const [deleteTarget, setDeleteTarget] = useState<AccountDto | null>(null)
   const [deleting, setDeleting] = useState(false)
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return accounts.filter((a) => {
-      if (typeFilter !== 'all' && a.type !== typeFilter) return false
-      if (!q) return true
-      const haystack = [a.code, a.nameAr, a.nameEn, a.note ?? ''].join(' ').toLowerCase()
-      return haystack.includes(q)
-    })
-  }, [accounts, typeFilter, query])
+  const trimmedQuery = query.trim().toLowerCase()
+  const filtering = typeFilter !== 'all' || trimmedQuery !== ''
+
+  const filtered = useMemo(
+    () => accounts.filter((a) => matchesAccount(a, typeFilter, trimmedQuery)),
+    [accounts, typeFilter, trimmedQuery],
+  )
+
+  const tree = useMemo(() => {
+    const byId = new Map<number, AccountDto>()
+    for (const account of accounts) byId.set(account.id, account)
+    const sorted = [...accounts].sort(compareAccounts)
+    const childrenOf = new Map<number, AccountDto[]>()
+    for (const account of sorted) {
+      if (account.parentId === null || account.parentId === undefined) continue
+      const parent = byId.get(account.parentId)
+      if (!parent || parent.id === account.id) continue
+      const list = childrenOf.get(parent.id) ?? []
+      list.push(account)
+      childrenOf.set(parent.id, list)
+    }
+
+    // Rollup = own + descendants (cycle-safe, memoized).
+    const rollup = new Map<number, Rollup>()
+    function computeRollup(id: number, stack: Set<number>): Rollup {
+      const cached = rollup.get(id)
+      if (cached) return cached
+      const account = byId.get(id)
+      if (!account) return { debit: 0, credit: 0, balance: 0, descendants: 0 }
+      let debit = account.debitUsdCents
+      let credit = account.creditUsdCents
+      let balance = account.balanceUsdCents
+      let descendants = 0
+      stack.add(id)
+      for (const child of childrenOf.get(id) ?? []) {
+        if (stack.has(child.id)) continue
+        const childRollup = computeRollup(child.id, stack)
+        debit += childRollup.debit
+        credit += childRollup.credit
+        balance += childRollup.balance
+        descendants += 1 + childRollup.descendants
+      }
+      stack.delete(id)
+      const result = { debit, credit, balance, descendants }
+      rollup.set(id, result)
+      return result
+    }
+    for (const account of sorted) computeRollup(account.id, new Set<number>())
+
+    // Roots: accounts without a valid parent, plus any orphan/cycle nodes that
+    // are not reachable from those roots.
+    const rootIds: number[] = []
+    const reachable = new Set<number>()
+    function markReachable(id: number) {
+      if (reachable.has(id)) return
+      reachable.add(id)
+      for (const child of childrenOf.get(id) ?? []) markReachable(child.id)
+    }
+    for (const account of sorted) {
+      const parent =
+        account.parentId !== null && account.parentId !== undefined
+          ? byId.get(account.parentId)
+          : undefined
+      if (
+        account.parentId === null ||
+        account.parentId === undefined ||
+        !parent ||
+        parent.id === account.id
+      ) {
+        rootIds.push(account.id)
+        markReachable(account.id)
+      }
+    }
+    for (const account of sorted) {
+      if (!reachable.has(account.id)) {
+        rootIds.push(account.id)
+        markReachable(account.id)
+      }
+    }
+    const roots = rootIds
+      .map((id) => byId.get(id))
+      .filter((account): account is AccountDto => account !== undefined)
+
+    // Filtering keeps matching branches with all their ancestors.
+    let visible: Set<number> | null = null
+    if (filtering) {
+      visible = new Set<number>()
+      const guard = new Set<number>()
+      for (const account of accounts) {
+        if (!matchesAccount(account, typeFilter, trimmedQuery)) continue
+        let current: AccountDto | undefined = account
+        guard.clear()
+        while (current && !guard.has(current.id)) {
+          guard.add(current.id)
+          visible.add(current.id)
+          current =
+            current.parentId !== null && current.parentId !== undefined
+              ? byId.get(current.parentId)
+              : undefined
+        }
+      }
+    }
+
+    return { byId, childrenOf, rollup, roots, visible }
+  }, [accounts, filtering, typeFilter, trimmedQuery])
+
+  const treeRowCount = tree.visible ? tree.visible.size : accounts.length
 
   function clearFilters() {
     setTypeFilter('all')
@@ -98,6 +235,188 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
     } finally {
       setDeleting(false)
     }
+  }
+
+  function toggleCollapsed(id: number) {
+    setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }))
+  }
+
+  function renderTreeRows(nodes: AccountDto[], depth: number): ReactNode[] {
+    const rows: ReactNode[] = []
+    for (const account of nodes) {
+      if (tree.visible && !tree.visible.has(account.id)) continue
+      const isGroup = isGroupAccount(account)
+      const childList = (tree.childrenOf.get(account.id) ?? []).filter(
+        (child) => !tree.visible || tree.visible.has(child.id),
+      )
+      const hasChildren = childList.length > 0
+      const isCollapsed = !filtering && collapsed[account.id] === true
+      const rollup = tree.rollup.get(account.id)
+      const useRollup = hasChildren || isGroup
+      const debit = useRollup ? rollup?.debit ?? account.debitUsdCents : account.debitUsdCents
+      const credit = useRollup
+        ? rollup?.credit ?? account.creditUsdCents
+        : account.creditUsdCents
+      const balance = useRollup
+        ? rollup?.balance ?? account.balanceUsdCents
+        : account.balanceUsdCents
+      const name = localizedPair(account, lang)
+      const otherName = lang === 'ar' ? account.nameEn.trim() : account.nameAr.trim()
+      const otherDiffers = otherName !== '' && otherName !== name
+      const descendants = rollup?.descendants ?? 0
+
+      rows.push(
+        <tr
+          key={account.id}
+          className={
+            'border-t border-line/70 align-middle transition-colors hover:bg-surface-2/50' +
+            (isGroup ? ' bg-surface-2/30' : '')
+          }
+        >
+          <td className="px-4 py-3.5 align-middle">
+            <div
+              className="flex items-center gap-2"
+              style={{ paddingInlineStart: depth * 20 }}
+            >
+              {hasChildren ? (
+                <button
+                  type="button"
+                  onClick={() => toggleCollapsed(account.id)}
+                  aria-expanded={!isCollapsed}
+                  aria-label={fill(
+                    isCollapsed ? s.accounts.expandAria : s.accounts.collapseAria,
+                    { name },
+                  )}
+                  title={fill(
+                    isCollapsed ? s.accounts.expandAria : s.accounts.collapseAria,
+                    { name },
+                  )}
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {isCollapsed ? (
+                    <ChevronRight className="size-4 rtl:rotate-180" />
+                  ) : (
+                    <ChevronDown className="size-4" />
+                  )}
+                </button>
+              ) : (
+                <span className="inline-block size-7 shrink-0" aria-hidden="true" />
+              )}
+              <span className="num inline-flex items-center rounded-lg border border-line bg-surface-2 px-2 py-0.5 text-[12px] font-semibold text-ink">
+                {account.code}
+              </span>
+            </div>
+          </td>
+          <td className="px-3 py-3.5 align-middle">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p
+                className={
+                  'text-[13px] text-ink ' + (isGroup ? 'font-semibold' : 'font-medium')
+                }
+              >
+                {name}
+              </p>
+              {isGroup ? <Badge tone="accent">{s.accounts.groupBadge}</Badge> : null}
+              {isGroup && descendants > 0 ? (
+                <span className="num text-[10.5px] text-muted">
+                  {fill(s.accounts.childrenCount, { count: descendants })}
+                </span>
+              ) : null}
+            </div>
+            {otherDiffers ? (
+              <p
+                className="mt-0.5 max-w-[260px] truncate text-[11px] text-muted"
+                dir={lang === 'ar' ? 'ltr' : 'rtl'}
+              >
+                {otherName}
+              </p>
+            ) : null}
+            {account.note ? (
+              <p
+                className="mt-0.5 max-w-[260px] truncate text-[11px] text-muted"
+                title={account.note}
+              >
+                {account.note}
+              </p>
+            ) : null}
+          </td>
+          <td className="whitespace-nowrap px-3 py-3.5 align-middle">
+            <TypeBadge type={account.type} s={s} />
+          </td>
+          <td className="num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] text-ink">
+            {formatUsd(debit, lang)}
+          </td>
+          <td className="num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] text-ink">
+            {formatUsd(credit, lang)}
+          </td>
+          <td
+            className={
+              'num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] font-semibold ' +
+              (balance === 0 ? 'text-muted' : 'text-ink')
+            }
+            title={useRollup ? s.accounts.groupRollupHint : s.accounts.balanceHint}
+          >
+            {formatUsd(balance, lang)}
+          </td>
+          <td className="whitespace-nowrap px-3 py-3.5 align-middle">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {account.isSystem ? (
+                <Badge tone="brand">{s.accounts.systemBadge}</Badge>
+              ) : null}
+              {account.active ? (
+                <Badge tone="success" dot>
+                  {s.accounts.activeBadge}
+                </Badge>
+              ) : (
+                <Badge tone="neutral" dot>
+                  {s.accounts.inactiveBadge}
+                </Badge>
+              )}
+            </div>
+          </td>
+          {canManage ? (
+            <td className="whitespace-nowrap px-4 py-3.5 text-end align-middle">
+              <div className="flex items-center justify-end gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={fill(s.accounts.editAria, { name })}
+                  title={
+                    isGroup ? s.accounts.groupProtectedHint : fill(s.accounts.editAria, { name })
+                  }
+                  disabled={isGroup}
+                  onClick={() => setModal({ mode: 'edit', account })}
+                >
+                  <Pencil className="size-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={fill(s.accounts.deleteAria, { name })}
+                  title={
+                    isGroup
+                      ? s.accounts.groupProtectedHint
+                      : account.isSystem
+                        ? s.accounts.systemDeleteHint
+                        : fill(s.accounts.deleteAria, { name })
+                  }
+                  disabled={isGroup || account.isSystem}
+                  onClick={() => setDeleteTarget(account)}
+                  className="text-danger hover:bg-danger-soft"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            </td>
+          ) : null}
+        </tr>,
+      )
+
+      if (hasChildren && !isCollapsed) {
+        rows.push(...renderTreeRows(childList, depth + 1))
+      }
+    }
+    return rows
   }
 
   if (showSkeleton) {
@@ -132,6 +451,37 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
     )
   }
 
+  const tableHeaders = (
+    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
+      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+        {s.accounts.thCode}
+      </th>
+      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+        {s.accounts.thName}
+      </th>
+      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+        {s.accounts.thType}
+      </th>
+      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+        {s.accounts.thDebit}
+      </th>
+      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+        {s.accounts.thCredit}
+      </th>
+      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+        {s.accounts.thBalance}
+      </th>
+      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+        {s.accounts.thStatus}
+      </th>
+      {canManage ? (
+        <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+          {s.accounts.thActions}
+        </th>
+      ) : null}
+    </tr>
+  )
+
   return (
     <div className="space-y-4">
       {error !== null ? (
@@ -150,10 +500,31 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                 {s.tabs.accounts}
               </h2>
               <Badge tone="neutral" className="num">
-                {fill(s.accounts.countLabel, { count: filtered.length })}
+                {fill(s.accounts.countLabel, {
+                  count: viewMode === 'tree' && filtering ? treeRowCount : filtered.length,
+                })}
               </Badge>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <div title={s.accounts.viewToggleAria}>
+                <Segmented<ViewMode>
+                  size="sm"
+                  value={viewMode}
+                  onChange={setViewMode}
+                  options={[
+                    {
+                      value: 'tree',
+                      label: s.accounts.viewTree,
+                      icon: <Network className="size-3.5" />,
+                    },
+                    {
+                      value: 'table',
+                      label: s.accounts.viewTable,
+                      icon: <Table2 className="size-3.5" />,
+                    },
+                  ]}
+                />
+              </div>
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -250,45 +621,24 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
               </Button>
             }
           />
+        ) : viewMode === 'tree' ? (
+          <div className="thin-scroll overflow-x-auto" aria-label={s.accounts.treeAria}>
+            <table className="w-full min-w-[960px] text-start text-sm">
+              <thead>{tableHeaders}</thead>
+              <tbody>{renderTreeRows(tree.roots, 0)}</tbody>
+            </table>
+          </div>
         ) : (
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[940px] text-start text-sm">
-              <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
-                    {s.accounts.thCode}
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
-                    {s.accounts.thName}
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
-                    {s.accounts.thType}
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
-                    {s.accounts.thDebit}
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
-                    {s.accounts.thCredit}
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
-                    {s.accounts.thBalance}
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
-                    {s.accounts.thStatus}
-                  </th>
-                  {canManage ? (
-                    <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
-                      {s.accounts.thActions}
-                    </th>
-                  ) : null}
-                </tr>
-              </thead>
+              <thead>{tableHeaders}</thead>
               <tbody>
                 {filtered.map((a) => {
                   const name = localizedPair(a, lang)
                   const otherName =
                     lang === 'ar' ? a.nameEn.trim() : a.nameAr.trim()
                   const otherDiffers = otherName !== '' && otherName !== name
+                  const isGroup = isGroupAccount(a)
                   return (
                     <tr
                       key={a.id}
@@ -300,7 +650,12 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                         </span>
                       </td>
                       <td className="px-3 py-3.5 align-middle">
-                        <p className="text-[13px] font-medium text-ink">{name}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-[13px] font-medium text-ink">{name}</p>
+                          {isGroup ? (
+                            <Badge tone="accent">{s.accounts.groupBadge}</Badge>
+                          ) : null}
+                        </div>
                         {otherDiffers ? (
                           <p
                             className="mt-0.5 max-w-[260px] truncate text-[11px] text-muted"
@@ -359,7 +714,12 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                               variant="ghost"
                               size="icon-sm"
                               aria-label={fill(s.accounts.editAria, { name })}
-                              title={fill(s.accounts.editAria, { name })}
+                              title={
+                                isGroup
+                                  ? s.accounts.groupProtectedHint
+                                  : fill(s.accounts.editAria, { name })
+                              }
+                              disabled={isGroup}
                               onClick={() => setModal({ mode: 'edit', account: a })}
                             >
                               <Pencil className="size-4" />
@@ -369,11 +729,13 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                               size="icon-sm"
                               aria-label={fill(s.accounts.deleteAria, { name })}
                               title={
-                                a.isSystem
-                                  ? s.accounts.systemDeleteHint
-                                  : fill(s.accounts.deleteAria, { name })
+                                isGroup
+                                  ? s.accounts.groupProtectedHint
+                                  : a.isSystem
+                                    ? s.accounts.systemDeleteHint
+                                    : fill(s.accounts.deleteAria, { name })
                               }
-                              disabled={a.isSystem}
+                              disabled={isGroup || a.isSystem}
                               onClick={() => setDeleteTarget(a)}
                               className="text-danger hover:bg-danger-soft"
                             >

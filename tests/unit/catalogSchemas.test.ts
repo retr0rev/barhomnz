@@ -77,10 +77,19 @@ describe('v2 catalog schemas', () => {
         label: 'Table 3',
         payload: '{}',
         totalMinor: 0,
-        currency: 'TL',
+        currency: 'SYP',
         itemCount: 0,
       }).success,
     ).toBe(true);
+    expect(
+      heldCartCreate.safeParse({
+        label: 'Table 3',
+        payload: '{}',
+        totalMinor: 0,
+        currency: 'TL',
+        itemCount: 0,
+      }).success,
+    ).toBe(false);
     expect(
       heldCartCreate.safeParse({
         label: '',

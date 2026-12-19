@@ -298,7 +298,7 @@ async function openShift(context: ShiftsContext): Promise<Response> {
               ((SELECT id FROM shifts WHERE status = 'open'), 'TL', ?),
               ((SELECT id FROM shifts WHERE status = 'open'), 'SYP', ?)`,
     )
-    .bind(floats.USD, floats.TL, floats.SYP);
+    .bind(floats.USD, floats.TL ?? 0, floats.SYP);
 
   try {
     await db.batch([insertShift, insertTotals]);
@@ -396,11 +396,15 @@ async function closeShift(context: ShiftsContext, shiftId: number): Promise<Resp
   // Closed-but-incomplete shifts skip the gate and complete below.
 
   const expected = await computeShiftTotals(db, shiftId);
+  const countedFor = (
+    record: { USD: number; SYP: number; TL?: 0 },
+    currency: CurrencyCode,
+  ): number => (currency === 'USD' ? record.USD : currency === 'SYP' ? record.SYP : (record.TL ?? 0));
   const statements = CURRENCY_ORDER.map((currency) => {
     const expectedCash = expected[currency].expectedCash;
     const expectedShamCash = expected[currency].expectedShamCash;
-    const countedCashMinor = countedCash[currency];
-    const countedShamCashMinor = countedShamCash[currency];
+    const countedCashMinor = countedFor(countedCash, currency);
+    const countedShamCashMinor = countedFor(countedShamCash, currency);
     return db
       .prepare(
         `UPDATE shift_currency_totals

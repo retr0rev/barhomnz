@@ -13,8 +13,12 @@ import * as productImages from './api/productImages.ts';
 import * as promotions from './api/promotions.ts';
 import * as accountingAccounts from './api/accountingAccounts.ts';
 import * as accountingJournal from './api/accountingJournal.ts';
+import * as accountingVouchers from './api/accountingVouchers.ts';
+import * as accountingOpening from './api/accountingOpening.ts';
+import * as accountingClosing from './api/accountingClosing.ts';
 import * as accountingReports from './api/accountingReports.ts';
 import * as accountingCheques from './api/accountingCheques.ts';
+import * as inventoryStatement from './api/inventoryStatement.ts';
 import * as accountingAssets from './api/accountingAssets.ts';
 import * as categories from './api/categories.ts';
 import * as inventory from './api/inventory.ts';
@@ -196,6 +200,10 @@ export const ROUTES = [
   { method: 'GET', pattern: '/api/system/db-info', handler: system.onRequestDbInfo },
   { method: 'POST', pattern: '/api/system/reset', handler: system.onRequestReset },
 
+  // Reports — detailed inventory statement explicit routes precede the catch-all
+  { method: 'GET', pattern: '/api/reports/inventory-statement/movements', handler: inventoryStatement.onRequestMovements },
+  { method: 'GET', pattern: '/api/reports/inventory-statement', handler: inventoryStatement.onRequestSummary },
+
   // Reports (single catch-all handler; it parses the sub-path itself)
   { method: 'GET', pattern: '/api/reports/:rest', handler: reports.onRequest },
   { method: 'GET', pattern: '/api/reports', handler: reports.onRequest },
@@ -212,6 +220,16 @@ export const ROUTES = [
   { method: 'POST', pattern: '/api/accounting/journal', handler: accountingJournal.onRequestPost },
   { method: 'GET', pattern: '/api/accounting/journal/:id', handler: accountingJournal.onRequestGet },
   { method: 'POST', pattern: '/api/accounting/journal/:id/reverse', handler: accountingJournal.onRequestReverse },
+  { method: 'GET', pattern: '/api/accounting/vouchers', handler: accountingVouchers.onRequestList },
+  { method: 'POST', pattern: '/api/accounting/vouchers', handler: accountingVouchers.onRequestCreate },
+  { method: 'GET', pattern: '/api/accounting/vouchers/:id', handler: accountingVouchers.onRequestGet },
+  { method: 'POST', pattern: '/api/accounting/vouchers/:id/reverse', handler: accountingVouchers.onRequestReverse },
+  { method: 'GET', pattern: '/api/accounting/opening-entry', handler: accountingOpening.onRequestList },
+  { method: 'POST', pattern: '/api/accounting/opening-entry', handler: accountingOpening.onRequestCreate },
+  { method: 'POST', pattern: '/api/accounting/opening-entry/:id/reverse', handler: accountingOpening.onRequestReverse },
+  { method: 'GET', pattern: '/api/accounting/closing', handler: accountingClosing.onRequestPreview },
+  { method: 'POST', pattern: '/api/accounting/closing', handler: accountingClosing.onRequestCreate },
+  { method: 'POST', pattern: '/api/accounting/closing/:id/reverse', handler: accountingClosing.onRequestReverse },
   { method: 'GET', pattern: '/api/accounting/cheques', handler: accountingCheques.onRequestGet },
   { method: 'POST', pattern: '/api/accounting/cheques', handler: accountingCheques.onRequestPost },
   { method: 'POST', pattern: '/api/accounting/cheques/:id/status', handler: accountingCheques.onRequestStatus },

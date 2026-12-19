@@ -2,7 +2,7 @@
  * Drawer expenses (1.5).
  *
  * An expense is paid from the currently open shift's drawer (cash or
- * ShamCash) in USD, TL or SYP. The entered currency amount drives that
+ * ShamCash) in USD or SYP (new writes; legacy TL rows stay readable). The entered currency amount drives that
  * currency's reconciliation bucket in `shiftMath`; the USD value derived at
  * the pinned daily rate feeds the profit report. Product stock and product
  * cost are never touched.

@@ -12,6 +12,7 @@ import {
   CircleAlert,
   CircleCheck,
   Download,
+  FileText,
   History,
   PackageSearch,
   PackageX,
@@ -53,6 +54,7 @@ import { navigate } from '../lib/router'
 import { useI18n } from '../i18n'
 import { useAppStore } from '../store/useAppStore'
 import strings from '../i18n/v2/inventory'
+import reportsStrings from '../i18n/v2/reports'
 import {
   Badge,
   Button,
@@ -404,6 +406,15 @@ export default function InventoryPage({
                 onClick={() => void handleExport()}
               >
                 {t.header.exportAction}
+              </Button>
+              <Button
+                variant="secondary"
+                icon={<FileText className="size-4" />}
+                onClick={() =>
+                  navigate('reports', { view: 'detailed', tab: 'inventory-statement' })
+                }
+              >
+                {tr(reportsStrings, lang).detailed.tabs.inventoryStatement}
               </Button>
             </>
           }

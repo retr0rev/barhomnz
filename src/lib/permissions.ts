@@ -76,6 +76,7 @@ export function hasPermission(
 export const ROUTE_PERMISSIONS: Record<string, string | null> = {
   dashboard: 'reports_view',
   pos: 'pos_sell',
+  customers: 'sales_view',
   sales: 'sales_view',
   products: 'products_view',
   inventory: 'inventory_view',
@@ -95,6 +96,7 @@ export type RouteLike = string
 export const DEFAULT_ROUTE_PRIORITY: RouteLike[] = [
   'dashboard',
   'pos',
+  'customers',
   'sales',
   'products',
   'inventory',

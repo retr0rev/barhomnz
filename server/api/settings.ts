@@ -148,6 +148,31 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     return fail('VALIDATION_ERROR', 400, 'Unknown settings keys', { unknownKeys });
   }
 
+  // Turkish Lira settings were removed in 4.1 — new writes are rejected and
+  // never saved. Legacy stored values remain readable via GET.
+  const retiredTlKeys = Object.keys(values).filter(
+    (key) => key === 'rounding_step_tl' || key === 'cash_denom_tl',
+  );
+  if (retiredTlKeys.length > 0) {
+    return fail(
+      'UNSUPPORTED_CURRENCY',
+      422,
+      'Turkish Lira settings are no longer supported',
+      { keys: retiredTlKeys },
+    );
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(values, 'default_currency') &&
+    values.default_currency === 'TL'
+  ) {
+    return fail(
+      'UNSUPPORTED_CURRENCY',
+      422,
+      'default_currency must be USD or SYP',
+      { key: 'default_currency', value: values.default_currency },
+    );
+  }
+
   if (Object.prototype.hasOwnProperty.call(values, 'timezone')) {
     if (!isValidTimeZone(values.timezone)) {
       return fail('INVALID_TIMEZONE', 422, 'Invalid timezone', {
@@ -199,7 +224,6 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     { key: 'reorder_lead_days', min: 0, max: 365 },
     { key: 'reorder_cover_days', min: 0, max: 365 },
     { key: 'dead_stock_days', min: 1, max: 3650 },
-    { key: 'rounding_step_tl', min: 0, max: Number.MAX_SAFE_INTEGER },
     { key: 'rounding_step_syp', min: 0, max: Number.MAX_SAFE_INTEGER },
   ];
   for (const { key, min, max } of boundedIntKeys) {
@@ -260,7 +284,7 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
 
   // v3 cash denomination lists: comma-separated positive integers, trimmed,
   // at most 30 entries, stored normalized without spaces.
-  for (const key of ['cash_denom_usd', 'cash_denom_tl', 'cash_denom_syp'] as const) {
+  for (const key of ['cash_denom_usd', 'cash_denom_syp'] as const) {
     if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
     const parts = values[key].split(',').map((part) => part.trim());
     const normalized: string[] = [];
@@ -291,8 +315,8 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
   }
 
   if (Object.prototype.hasOwnProperty.call(values, 'default_currency')) {
-    if (values.default_currency !== 'USD' && values.default_currency !== 'TL' && values.default_currency !== 'SYP') {
-      return fail('VALIDATION_ERROR', 422, 'default_currency must be USD, TL or SYP', {
+    if (values.default_currency !== 'USD' && values.default_currency !== 'SYP') {
+      return fail('VALIDATION_ERROR', 422, 'default_currency must be USD or SYP', {
         key: 'default_currency',
         value: values.default_currency,
       });

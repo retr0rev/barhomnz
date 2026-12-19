@@ -39,7 +39,7 @@ export interface DisplaySnapshot {
   taxMinor: number
   totalMinor: number
   usdEquivalentMinor: number | null
-  equivalents: { USD: number; TL: number; SYP: number }
+  equivalents: { USD: number; SYP: number }
   state: 'idle' | 'cart' | 'paid'
   receiptNo?: string | null
   changeMinor?: number | null
@@ -98,7 +98,6 @@ export function isValidDisplaySnapshot(value: unknown): value is DisplaySnapshot
     !equivalents ||
     typeof equivalents !== 'object' ||
     !isFiniteNumber(equivalents.USD) ||
-    !isFiniteNumber(equivalents.TL) ||
     !isFiniteNumber(equivalents.SYP)
   ) {
     return false

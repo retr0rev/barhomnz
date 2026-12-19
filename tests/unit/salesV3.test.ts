@@ -491,10 +491,11 @@ describe('sales v3 — single-currency parity and payment columns', () => {
     });
   });
 
-  it('stores TL rate columns and parses legacy sales / legacy payment rows', async () => {
+  it('rejects new TL sales and parses legacy TL sales / legacy payment rows', async () => {
     const { db, productId, shiftId, today } = await setup();
     const tlRateId = await addRate(db, 'TL', '38.50', today);
 
+    // Turkish Lira is retired for new sales.
     const tlRes = await salesPost(
       ctx('POST', '/api/sales', db, {
         clientRequestId: 'tl-cash-1',
@@ -504,35 +505,8 @@ describe('sales v3 — single-currency parity and payment columns', () => {
         tenderedMinor: 120000,
       }),
     );
-    expect(tlRes.status).toBe(201);
-    const tlSale = await readJson(tlRes);
-    expect(tlSale).toMatchObject({
-      subtotalUsdCents: 2597,
-      netUsdCents: 2597,
-      totalDueMinor: 100000,
-      tenderedMinor: 120000,
-      changeMinor: 20000,
-      rateId: tlRateId,
-      rateUnitsPerUsd: '38.50',
-      promoDiscountUsdCents: 0,
-      promoDiscountPaymentMinor: 0,
-      appliedPromotions: [],
-    });
-    expect(tlSale.payments).toEqual([
-      expect.objectContaining({
-        method: 'cash',
-        amountMinor: 100000,
-        tenderedMinor: 120000,
-        changeMinor: 20000,
-        usdCents: 2597,
-        currency: 'TL',
-        rateId: tlRateId,
-        rateUnitsPerUsd: '38.50',
-        appliedInvoiceMinor: 100000,
-        tenderedInvoiceMinor: 120000,
-        changeInvoiceMinor: 20000,
-      }),
-    ]);
+    expect(tlRes.status).toBe(400);
+    expect((await readJson(tlRes)).error.code).toBe('VALIDATION_ERROR');
 
     // Legacy sale_payments row (new columns NULL) falls back to the sale currency.
     const legacySaleId = await insertRow(db, 'sales', {
@@ -743,9 +717,8 @@ describe('sales v3 — single-currency parity and payment columns', () => {
 });
 
 describe('sales v3 — cross-currency split payments', () => {
-  it('converts SYP card + TL cash into a USD invoice, stores row currency/rate/share columns and change', async () => {
+  it('converts SYP card + SYP cash into a USD invoice, stores row currency/rate/share columns and change', async () => {
     const { db, productId, today } = await setup();
-    const tlRateId = await addRate(db, 'TL', '38.50', today);
     const sypRateId = await addRate(db, 'SYP', '14500', today);
 
     const res = await salesPost(
@@ -755,7 +728,7 @@ describe('sales v3 — cross-currency split payments', () => {
         lines: [{ productId, qty: 1, unitPriceMinor: 10000 }],
         payments: [
           { method: 'card', currency: 'SYP', amountMinor: 145000 },
-          { method: 'cash', currency: 'TL', amountMinor: 462000 },
+          { method: 'cash', currency: 'SYP', amountMinor: 1740000 },
         ],
       }),
     );
@@ -791,13 +764,13 @@ describe('sales v3 — cross-currency split payments', () => {
     });
     expect(sale.payments[1]).toMatchObject({
       method: 'cash',
-      currency: 'TL',
-      amountMinor: 346500,
-      tenderedMinor: 462000,
-      changeMinor: 115500,
+      currency: 'SYP',
+      amountMinor: 1305000,
+      tenderedMinor: 1740000,
+      changeMinor: 435000,
       usdCents: 9000,
-      rateId: tlRateId,
-      rateUnitsPerUsd: '38.50',
+      rateId: sypRateId,
+      rateUnitsPerUsd: '14500',
       appliedInvoiceMinor: 9000,
       tenderedInvoiceMinor: 12000,
       changeInvoiceMinor: 3000,
@@ -829,12 +802,12 @@ describe('sales v3 — cross-currency split payments', () => {
       },
       {
         method: 'cash',
-        currency: 'TL',
-        rate_id: tlRateId,
-        rate_units_per_usd: '38.50',
-        amount_payment_minor: 346500,
-        tendered_payment_minor: 462000,
-        change_payment_minor: 115500,
+        currency: 'SYP',
+        rate_id: sypRateId,
+        rate_units_per_usd: '14500',
+        amount_payment_minor: 1305000,
+        tendered_payment_minor: 1740000,
+        change_payment_minor: 435000,
         usd_cents: 9000,
         applied_invoice_minor: 9000,
         tendered_invoice_minor: 12000,
@@ -864,23 +837,22 @@ describe('sales v3 — cross-currency split payments', () => {
     );
     expect(current.summary.expectedByCurrency).toEqual({
       USD: { cash: 0, shamcash: 0 },
-      TL: { cash: 346500, shamcash: 0 },
-      SYP: { cash: 0, shamcash: 0 },
+      TL: { cash: 0, shamcash: 0 },
+      SYP: { cash: 1305000, shamcash: 0 },
     });
   });
 
-  it('converts SYP cash + TL card into a TL invoice with change in SYP', async () => {
+  it('converts USD card + SYP cash into a SYP invoice with change in SYP', async () => {
     const { db, productId, today } = await setup();
-    const tlRateId = await addRate(db, 'TL', '38.50', today);
     const sypRateId = await addRate(db, 'SYP', '14500', today);
 
     const res = await salesPost(
       ctx('POST', '/api/sales', db, {
-        clientRequestId: 'cross-tl-1',
-        paymentCurrency: 'TL',
-        lines: [{ productId, qty: 1, unitPriceMinor: 231000 }],
+        clientRequestId: 'cross-syp-1',
+        paymentCurrency: 'SYP',
+        lines: [{ productId, qty: 1, unitPriceMinor: 870000 }],
         payments: [
-          { method: 'card', currency: 'TL', amountMinor: 115500 },
+          { method: 'card', currency: 'USD', amountMinor: 3000 },
           { method: 'cash', currency: 'SYP', amountMinor: 1015000 },
         ],
       }),
@@ -890,25 +862,25 @@ describe('sales v3 — cross-currency split payments', () => {
     expect(sale).toMatchObject({
       subtotalUsdCents: 6000,
       netUsdCents: 6000,
-      convertedSubtotalMinor: 231000,
-      totalDueMinor: 231000,
-      paymentCurrency: 'TL',
+      convertedSubtotalMinor: 870000,
+      totalDueMinor: 870000,
+      paymentCurrency: 'SYP',
       paymentMethod: 'cash',
-      rateId: tlRateId,
-      rateUnitsPerUsd: '38.50',
-      tenderedMinor: 231000,
+      rateId: sypRateId,
+      rateUnitsPerUsd: '14500',
+      tenderedMinor: 870000,
       changeMinor: 0,
     });
     expect(sale.payments[0]).toMatchObject({
       method: 'card',
-      currency: 'TL',
-      amountMinor: 115500,
+      currency: 'USD',
+      amountMinor: 3000,
       tenderedMinor: null,
       changeMinor: null,
       usdCents: 3000,
-      rateId: tlRateId,
-      rateUnitsPerUsd: '38.50',
-      appliedInvoiceMinor: 115500,
+      rateId: null,
+      rateUnitsPerUsd: null,
+      appliedInvoiceMinor: 435000,
       tenderedInvoiceMinor: null,
       changeInvoiceMinor: null,
     });
@@ -921,15 +893,14 @@ describe('sales v3 — cross-currency split payments', () => {
       usdCents: 3000,
       rateId: sypRateId,
       rateUnitsPerUsd: '14500',
-      appliedInvoiceMinor: 115500,
-      tenderedInvoiceMinor: 269500,
-      changeInvoiceMinor: 154000,
+      appliedInvoiceMinor: 435000,
+      tenderedInvoiceMinor: 1015000,
+      changeInvoiceMinor: 580000,
     });
   });
 
   it('allows cash/shamcash/card/wallet rows, stores the first shamcash receipt and blocks duplicate receipts', async () => {
     const { db, productId, today } = await setup();
-    const tlRateId = await addRate(db, 'TL', '38.50', today);
     const sypRateId = await addRate(db, 'SYP', '14500', today);
 
     const body = {
@@ -937,10 +908,10 @@ describe('sales v3 — cross-currency split payments', () => {
       paymentCurrency: 'USD',
       lines: [{ productId, qty: 1, unitPriceMinor: 10000 }],
       payments: [
-        { method: 'shamcash', currency: 'TL', amountMinor: 19250, shamcashReceiptNo: 'TC-1' },
+        { method: 'shamcash', currency: 'SYP', amountMinor: 72500, shamcashReceiptNo: 'TC-1' },
         { method: 'wallet', currency: 'USD', amountMinor: 1000 },
         { method: 'card', currency: 'SYP', amountMinor: 145000 },
-        { method: 'cash', currency: 'TL', amountMinor: 308000 },
+        { method: 'cash', currency: 'SYP', amountMinor: 1160000 },
       ],
     };
     const res = await salesPost(ctx('POST', '/api/sales', db, body));
@@ -949,11 +920,11 @@ describe('sales v3 — cross-currency split payments', () => {
     expect(sale.payments).toHaveLength(4);
     expect(sale.payments[0]).toMatchObject({
       method: 'shamcash',
-      currency: 'TL',
-      amountMinor: 19250,
+      currency: 'SYP',
+      amountMinor: 72500,
       usdCents: 500,
-      rateId: tlRateId,
-      rateUnitsPerUsd: '38.50',
+      rateId: sypRateId,
+      rateUnitsPerUsd: '14500',
       appliedInvoiceMinor: 500,
       tenderedInvoiceMinor: null,
       changeInvoiceMinor: null,
@@ -980,10 +951,10 @@ describe('sales v3 — cross-currency split payments', () => {
     });
     expect(sale.payments[3]).toMatchObject({
       method: 'cash',
-      currency: 'TL',
-      amountMinor: 288750,
-      tenderedMinor: 308000,
-      changeMinor: 19250,
+      currency: 'SYP',
+      amountMinor: 1087500,
+      tenderedMinor: 1160000,
+      changeMinor: 72500,
       usdCents: 7500,
       appliedInvoiceMinor: 7500,
       tenderedInvoiceMinor: 8000,
@@ -1015,7 +986,6 @@ describe('sales v3 — cross-currency split payments', () => {
 
   it('rejects invalid cross-currency methods, missing rates, over-tender and insufficient payment', async () => {
     const { db, productId, today } = await setup();
-    await addRate(db, 'TL', '38.50', today);
     const base = {
       paymentCurrency: 'USD',
       lines: [{ productId, qty: 1, unitPriceMinor: 10000 }],
@@ -1025,7 +995,7 @@ describe('sales v3 — cross-currency split payments', () => {
       ctx('POST', '/api/sales', db, {
         ...base,
         clientRequestId: 'cross-err-points',
-        payments: [{ method: 'points', points: 5, currency: 'TL' }],
+        payments: [{ method: 'points', points: 5, currency: 'SYP' }],
       }),
     );
     expect(pointsRes.status).toBe(422);
@@ -1035,7 +1005,7 @@ describe('sales v3 — cross-currency split payments', () => {
       ctx('POST', '/api/sales', db, {
         ...base,
         clientRequestId: 'cross-err-credit',
-        payments: [{ method: 'credit', amountMinor: 1000, currency: 'TL' }],
+        payments: [{ method: 'credit', amountMinor: 1000, currency: 'SYP' }],
       }),
     );
     expect(creditRes.status).toBe(422);
@@ -1045,7 +1015,7 @@ describe('sales v3 — cross-currency split payments', () => {
       ctx('POST', '/api/sales', db, {
         ...base,
         clientRequestId: 'cross-err-zero',
-        payments: [{ method: 'cash', currency: 'TL', amountMinor: 0 }],
+        payments: [{ method: 'cash', currency: 'SYP', amountMinor: 0 }],
       }),
     );
     expect(missingCash.status).toBe(422);
@@ -1112,7 +1082,7 @@ describe('sales v3 — cross-currency split payments', () => {
         clientRequestId: 'cross-err-insufficient',
         payments: [
           { method: 'card', currency: 'SYP', amountMinor: 145000 },
-          { method: 'cash', currency: 'TL', amountMinor: 100000 },
+          { method: 'cash', currency: 'SYP', amountMinor: 376565 },
         ],
       }),
     );
@@ -1125,7 +1095,7 @@ describe('sales v3 — cross-currency split payments', () => {
       ctx('POST', '/api/sales', db, {
         ...base,
         clientRequestId: 'cross-err-shamcash',
-        payments: [{ method: 'shamcash', currency: 'TL', amountMinor: 3850 }],
+        payments: [{ method: 'shamcash', currency: 'SYP', amountMinor: 72500 }],
       }),
     );
     expect(shamNoReceipt.status).toBe(400);

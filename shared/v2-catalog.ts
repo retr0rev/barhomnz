@@ -7,7 +7,7 @@
  * stay imported from `./validation` so both modules agree.
  */
 import { z } from 'zod';
-import { CURRENCY_CODES, PRODUCT_UNITS } from './validation';
+import { ACTIVE_CURRENCY_CODES, PRODUCT_UNITS } from './validation';
 
 /** Integer (may be negative) that stays inside the safe-integer range. */
 const safeInt = z
@@ -83,6 +83,14 @@ const barcode = z.string().trim().max(64).nullable().optional();
  */
 const nullablePriceMinor = nonNegativeInt.nullable().optional();
 
+/**
+ * Turkish Lira fixed price was removed in 4.1. The field is accepted only as
+ * `null` (clearing a legacy value) or omitted; any numeric value is rejected.
+ */
+const retiredTlPriceMinor = z
+  .null({ invalid_type_error: 'Turkish Lira fixed price is no longer supported' })
+  .optional();
+
 /* ------------------------------------------------------------------ */
 /* Products                                                            */
 /* ------------------------------------------------------------------ */
@@ -105,7 +113,7 @@ export const productCreateV2 = z
     active: z.boolean().optional(),
     salePriceUsdCents: nonNegativeInt.optional(),
     wholesalePriceUsdCents: nullablePriceMinor,
-    salePriceTlMinor: nullablePriceMinor,
+    salePriceTlMinor: retiredTlPriceMinor,
     salePriceSypMinor: nullablePriceMinor,
     barcode,
     description: optionalText(1000),
@@ -131,7 +139,7 @@ export const productPatchV2 = z.object({
   active: z.boolean().optional(),
   salePriceUsdCents: nonNegativeInt.optional(),
   wholesalePriceUsdCents: nullablePriceMinor,
-  salePriceTlMinor: nullablePriceMinor,
+  salePriceTlMinor: retiredTlPriceMinor,
   salePriceSypMinor: nullablePriceMinor,
   barcode,
   description: optionalText(1000),
@@ -145,7 +153,7 @@ export type ProductPatchV2Input = z.infer<typeof productPatchV2>;
 /* Categories                                                          */
 /* ------------------------------------------------------------------ */
 
-/** `POST /api/categories` — v2 color/icon/sortOrder additions. */
+/** `POST /api/categories` — v2 color/icon/sortOrder additions, v4.1 parent. */
 export const categoryCreateV2 = z
   .object({
     nameEn: optionalText(120),
@@ -154,6 +162,8 @@ export const categoryCreateV2 = z
     color: hexColor.optional(),
     icon: z.string().trim().max(40).optional(),
     sortOrder: safeInt.optional(),
+    /** Optional parent category for the item tree (v4.1). */
+    parentId: positiveInt.nullable().optional(),
   })
   .superRefine(requireNamePair);
 export type CategoryCreateV2Input = z.infer<typeof categoryCreateV2>;
@@ -166,6 +176,8 @@ export const categoryPatchV2 = z.object({
   color: hexColor.optional(),
   icon: z.string().trim().max(40).optional(),
   sortOrder: safeInt.optional(),
+  /** `null` detaches from the parent; absent leaves it untouched. */
+  parentId: positiveInt.nullable().optional(),
 });
 export type CategoryPatchV2Input = z.infer<typeof categoryPatchV2>;
 
@@ -205,7 +217,7 @@ export const heldCartCreate = z.object({
   customerId: positiveInt.nullable().optional(),
   payload: z.string().max(20000),
   totalMinor: nonNegativeInt,
-  currency: z.enum(CURRENCY_CODES),
+  currency: z.enum(ACTIVE_CURRENCY_CODES),
   itemCount: nonNegativeInt,
 });
 export type HeldCartCreateInput = z.infer<typeof heldCartCreate>;

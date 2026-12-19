@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 export const ROUTES = [
   'dashboard',
   'pos',
+  'customers',
   'products',
   'inventory',
   'purchases',

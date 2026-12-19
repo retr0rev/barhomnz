@@ -1,17 +1,27 @@
-import type { ReactNode } from 'react'
-import { Info, RefreshCw, ScrollText, Truck, Users } from 'lucide-react'
-import { accountingApi, type PartiesReportDto, type PartyBalanceDto } from '../../lib/api'
+import { useState, type ReactNode } from 'react'
+import { FileText, Info, RefreshCw, ScrollText, Truck, Users } from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  accountingApi,
+  customersApi,
+  suppliersApi,
+  type PartiesReportDto,
+  type PartyBalanceDto,
+} from '../../lib/api'
 import { formatBusinessDate } from '../../lib/format'
 import type { Lang } from '../../i18n/en'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import accountingStrings from '../../i18n/v2/accounting'
-import { Badge, Button, Card, CardHeader, EmptyState, Skeleton } from '../kit'
+import { Badge, Button, Card, CardHeader, EmptyState, Modal, Skeleton } from '../kit'
+import { PartyStatementView } from './PartyStatementView'
 import {
   accountingErrorText,
+  firstOfMonthIso,
   formatUsd,
   LoadErrorCard,
   RefreshErrorBanner,
+  todayIso,
   useAsyncData,
   type AccountingStrings,
 } from './shared'
@@ -27,7 +37,10 @@ function PartyTable({
   icon,
   lang,
   s,
+  partyKind,
+  statementLookupPending,
   onViewJournal,
+  onViewStatement,
 }: {
   title: string
   subtitle: string
@@ -39,7 +52,10 @@ function PartyTable({
   icon: ReactNode
   lang: Lang
   s: AccountingStrings
+  partyKind: 'customer' | 'supplier'
+  statementLookupPending: boolean
   onViewJournal: (partyName: string) => void
+  onViewStatement: (partyName: string, partyType: 'customer' | 'supplier') => void
 }) {
   const debitTotal = rows.reduce((sum, row) => sum + row.debitUsdCents, 0)
   const creditTotal = rows.reduce((sum, row) => sum + row.creditUsdCents, 0)
@@ -127,16 +143,30 @@ function PartyTable({
                       {formatUsd(row.balanceUsdCents, lang)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-end align-middle">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={fill(s.parties.viewEntriesAria, { name: display })}
-                        title={partyName ? s.parties.viewEntries : s.parties.unnamed}
-                        disabled={!partyName}
-                        onClick={() => onViewJournal(partyName)}
-                      >
-                        <ScrollText className="size-4" />
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={fill(s.parties.statementAria, { name: display })}
+                          title={
+                            partyName ? s.parties.statementAction : s.parties.unnamed
+                          }
+                          disabled={!partyName || statementLookupPending}
+                          onClick={() => onViewStatement(partyName, partyKind)}
+                        >
+                          <FileText className="size-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={fill(s.parties.viewEntriesAria, { name: display })}
+                          title={partyName ? s.parties.viewEntries : s.parties.unnamed}
+                          disabled={!partyName}
+                          onClick={() => onViewJournal(partyName)}
+                        >
+                          <ScrollText className="size-4" />
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 )
@@ -180,6 +210,50 @@ export function PartiesTab({
   )
   const showSkeleton = loading && data === null
   const fatalError = error !== null && data === null
+
+  const [statementTarget, setStatementTarget] = useState<{
+    partyType: 'customer' | 'supplier'
+    partyId: number
+    name: string
+  } | null>(null)
+  const [statementLookupPending, setStatementLookupPending] = useState(false)
+
+  async function handleViewStatement(
+    partyName: string,
+    partyType: 'customer' | 'supplier',
+  ) {
+    const trimmed = partyName.trim()
+    if (!trimmed || statementLookupPending) return
+    setStatementLookupPending(true)
+    try {
+      const normalized = trimmed.toLowerCase()
+      if (partyType === 'customer') {
+        const rows = await customersApi.list()
+        const match = rows.find(
+          (customer) => customer.name.trim().toLowerCase() === normalized,
+        )
+        if (!match) {
+          toast.error(fill(s.parties.statementNoMatchCustomers, { name: trimmed }))
+          return
+        }
+        setStatementTarget({ partyType: 'customer', partyId: match.id, name: match.name })
+      } else {
+        const rows = await suppliersApi.list(true)
+        const match = rows.find(
+          (supplier) => supplier.name.trim().toLowerCase() === normalized,
+        )
+        if (!match) {
+          toast.error(fill(s.parties.statementNoMatchSuppliers, { name: trimmed }))
+          return
+        }
+        setStatementTarget({ partyType: 'supplier', partyId: match.id, name: match.name })
+      }
+    } catch {
+      toast.error(s.parties.statementLookupError)
+    } finally {
+      setStatementLookupPending(false)
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -267,7 +341,10 @@ export function PartiesTab({
               icon={<Users className="size-5" />}
               lang={lang}
               s={s}
+              partyKind="customer"
+              statementLookupPending={statementLookupPending}
               onViewJournal={onViewJournal}
+              onViewStatement={(name, type) => void handleViewStatement(name, type)}
             />
             <PartyTable
               title={s.parties.suppliersTitle}
@@ -280,11 +357,42 @@ export function PartiesTab({
               icon={<Truck className="size-5" />}
               lang={lang}
               s={s}
+              partyKind="supplier"
+              statementLookupPending={statementLookupPending}
               onViewJournal={onViewJournal}
+              onViewStatement={(name, type) => void handleViewStatement(name, type)}
             />
           </div>
         </>
       )}
+
+      {statementTarget ? (
+        <Modal
+          open
+          onClose={() => setStatementTarget(null)}
+          size="3xl"
+          title={fill(s.parties.statementTitle, { name: statementTarget.name })}
+          description={
+            statementTarget.partyType === 'customer'
+              ? s.statement.customerLabel
+              : s.statement.supplierLabel
+          }
+          icon={<FileText className="size-5" />}
+          closeLabel={s.parties.statementModalClose}
+          footer={
+            <Button variant="secondary" onClick={() => setStatementTarget(null)}>
+              {s.parties.statementModalClose}
+            </Button>
+          }
+        >
+          <PartyStatementView
+            partyType={statementTarget.partyType}
+            partyId={statementTarget.partyId}
+            from={firstOfMonthIso()}
+            to={todayIso()}
+          />
+        </Modal>
+      ) : null}
     </div>
   )
 }

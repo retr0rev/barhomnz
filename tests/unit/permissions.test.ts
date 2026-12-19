@@ -103,6 +103,7 @@ describe('route permissions', () => {
     expect(ROUTE_PERMISSIONS).toEqual({
       dashboard: 'reports_view',
       pos: 'pos_sell',
+      customers: 'sales_view',
       sales: 'sales_view',
       products: 'products_view',
       inventory: 'inventory_view',
@@ -171,6 +172,7 @@ describe('route permissions', () => {
     expect(DEFAULT_ROUTE_PRIORITY).toEqual([
       'dashboard',
       'pos',
+      'customers',
       'sales',
       'products',
       'inventory',

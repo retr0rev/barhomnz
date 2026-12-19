@@ -21,7 +21,8 @@ import {
   type InventoryKpis,
 } from '../lib/api'
 import { useLoad } from '../lib/hooks'
-import { formatDate } from '../lib/format'
+import { formatDate, formatMoney } from '../lib/format'
+import { summarizeDrawerCash } from '../lib/drawer'
 import { navigate, type Route } from '../lib/router'
 import { canAccessRoute } from '../lib/permissions'
 import { cn } from '../lib/cn'
@@ -39,6 +40,7 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
   const { lang, toggleLang } = useI18n()
   const s = tr(shell, lang)
   const settings = useAppStore((state) => state.settings)
+  const rates = useAppStore((state) => state.rates)
   const theme = useAppStore((state) => state.theme)
   const toggleTheme = useAppStore((state) => state.toggleTheme)
   const toggleSidebar = useAppStore((state) => state.toggleSidebar)
@@ -68,12 +70,35 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
 
   const shiftOpen = data?.shift?.open !== null && data?.shift?.open !== undefined
   const shiftSummary = data?.shift?.summary ?? null
+  const drawer = summarizeDrawerCash(data?.shift ?? null, rates)
   const lowStockCount = data?.kpis?.lowStockCount ?? 0
   const storeName =
     lang === 'ar'
       ? settings?.shopNameAr || settings?.shopNameEn || 'برهومنز'
       : settings?.shopNameEn || settings?.shopNameAr || 'Barhomnz'
   const shiftLabel = shiftOpen ? s.topbar.shiftOpen : s.topbar.shiftClosed
+  const drawerApprox = shiftOpen && drawer.totalUsdCents !== null && drawer.sypCashMinor !== 0
+  const drawerAmountText =
+    shiftOpen && drawer.totalUsdCents !== null
+      ? formatMoney(drawer.totalUsdCents, 'USD', lang)
+      : null
+  const shiftButtonTitle = shiftOpen
+    ? [
+        s.topbar.shiftTitle,
+        shiftLabel,
+        fill(s.topbar.shiftDrawerUsd, {
+          amount: formatMoney(drawer.usdCashMinor, 'USD', lang),
+        }),
+        fill(s.topbar.shiftDrawerSyp, {
+          amount: formatMoney(drawer.sypCashMinor, 'SYP', lang),
+        }),
+        drawer.totalUsdCents !== null
+          ? fill(s.topbar.shiftDrawerTotal, {
+              amount: formatMoney(drawer.totalUsdCents, 'USD', lang),
+            })
+          : s.topbar.shiftDrawerMissingRate,
+      ].join('\n')
+    : s.topbar.shiftTitle
   const lowStockAria = fill(s.topbar.lowStockAria, { count: lowStockCount })
   const pageTitle = s.nav.items[route].label
 
@@ -147,7 +172,7 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
           <button
             type="button"
             onClick={() => navigate('shifts')}
-            title={s.topbar.shiftTitle}
+            title={shiftButtonTitle}
             className={cn(
               'hidden h-10 items-center gap-2 rounded-xl border px-3 text-[12px] font-medium transition md:flex',
               shiftOpen
@@ -163,6 +188,17 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
             />
             <Wallet className="size-4" />
             <span>{shiftLabel}</span>
+            {drawerAmountText ? (
+              <>
+                <span className="hidden opacity-60 xl:inline" aria-hidden="true">
+                  ·
+                </span>
+                <span className="num hidden font-semibold xl:inline">
+                  {drawerApprox ? '≈ ' : ''}
+                  {drawerAmountText}
+                </span>
+              </>
+            ) : null}
             {shiftOpen && shiftSummary ? (
               <span className="num hidden rounded-md bg-black/5 px-1.5 py-0.5 text-[10.5px] opacity-80 xl:inline">
                 {shiftSummary.salesCount}

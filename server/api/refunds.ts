@@ -673,6 +673,13 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
   if (sale.status !== 'completed') {
     return fail('ALREADY_REFUNDED', 409, 'This sale has already been refunded', { saleId });
   }
+  // Legacy TL sales stay readable/printable, but refunding one would create
+  // a new TL operation; Turkish Lira is retired for new writes.
+  if (sale.payment_currency === 'TL') {
+    return fail('UNSUPPORTED_CURRENCY', 422, 'Turkish Lira is no longer supported', {
+      currency: 'TL',
+    });
+  }
 
   const now = new Date();
   const timeZone = await storeTimezone(db);

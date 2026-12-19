@@ -2,7 +2,7 @@
  * Barcode / shelf label print modal (opened from the Products page).
  *
  * Left: searchable product list with checkboxes; selecting a product reveals
- * inline USD / TL / SYP price editors (prefilled from `defaultLabelPrices`)
+ * inline USD / SYP price editors (prefilled from `defaultLabelPrices`)
  * and a copies stepper. Right: template segmented control (product / shelf),
  * label size inputs with quick presets and a live preview grid (JsBarcode
  * rendered into `<svg>` refs). Print builds the label HTML via
@@ -48,15 +48,14 @@ export interface LabelPrintModalProps {
 }
 
 interface DraftItem {
-  prices: { usd: string; tl: string; syp: string }
+  prices: { usd: string; syp: string }
   copies: string
 }
 
-type PriceKey = 'usd' | 'tl' | 'syp'
+type PriceKey = 'usd' | 'syp'
 
-const CURRENCY_BY_KEY: Record<PriceKey, 'USD' | 'TL' | 'SYP'> = {
+const CURRENCY_BY_KEY: Record<PriceKey, 'USD' | 'SYP'> = {
   usd: 'USD',
-  tl: 'TL',
   syp: 'SYP',
 }
 
@@ -68,11 +67,10 @@ const SIZE_PRESETS: Array<{ width: number; height: number; key: 'preset4030' | '
 
 function parseDraftPrices(draft: DraftItem): LabelPrices | null {
   const usd = parseMoneyInput(draft.prices.usd, 'USD')
-  const tl = parseMoneyInput(draft.prices.tl, 'TL')
   const syp = parseMoneyInput(draft.prices.syp, 'SYP')
-  if (!Number.isFinite(usd) || !Number.isFinite(tl) || !Number.isFinite(syp)) return null
-  if (usd < 0 || tl < 0 || syp < 0) return null
-  return { usdMinor: usd, tlMinor: tl, sypMinor: syp }
+  if (!Number.isFinite(usd) || !Number.isFinite(syp)) return null
+  if (usd < 0 || syp < 0) return null
+  return { usdMinor: usd, sypMinor: syp }
 }
 
 function parsePriceField(value: string, key: PriceKey): number | null {
@@ -170,8 +168,6 @@ function PricePreview({
               {formatMoney(prices.usdMinor, 'USD', lang)}
             </div>
             <div className="flex flex-wrap items-center gap-x-1.5 text-[9px] font-semibold text-muted">
-              <span>{formatMoney(prices.tlMinor, 'TL', lang)}</span>
-              <span className="text-[#b3cde4]">•</span>
               <span>{formatMoney(prices.sypMinor, 'SYP', lang)}</span>
             </div>
             {showCost ? (
@@ -187,11 +183,8 @@ function PricePreview({
                 {formatMoney(prices.usdMinor, 'USD', lang)}
               </span>
               <span className="text-[16px] font-extrabold leading-none text-muted">
-                {formatMoney(prices.tlMinor, 'TL', lang)}
+                {formatMoney(prices.sypMinor, 'SYP', lang)}
               </span>
-            </div>
-            <div className="truncate text-[9px] font-semibold text-muted">
-              {formatMoney(prices.sypMinor, 'SYP', lang)}
             </div>
             {showCost ? (
               <div className="text-[8px] text-muted">
@@ -251,7 +244,6 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
     return {
       prices: {
         usd: toMajorInput(prices.usdMinor, 'USD'),
-        tl: toMajorInput(prices.tlMinor, 'TL'),
         syp: toMajorInput(prices.sypMinor, 'SYP'),
       },
       copies: '1',
@@ -489,8 +481,6 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                           <span className="mt-0.5 block text-[11px] font-medium text-brand">
                             {formatMoney(shownPrices.usdMinor, 'USD', lang)}
                             {' · '}
-                            {formatMoney(shownPrices.tlMinor, 'TL', lang)}
-                            {' · '}
                             {formatMoney(shownPrices.sypMinor, 'SYP', lang)}
                           </span>
                         ) : null}
@@ -498,17 +488,13 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                     </label>
 
                     {checked && draft ? (
-                      <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-line pt-2.5 sm:grid-cols-4">
-                        {(['usd', 'tl', 'syp'] as PriceKey[]).map((key) => {
+                      <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-line pt-2.5 sm:grid-cols-3">
+                        {(['usd', 'syp'] as PriceKey[]).map((key) => {
                           const invalid = parsePriceField(draft.prices[key], key) === null
                           return (
                             <label key={key} className="flex min-w-0 flex-col gap-1">
                               <span className="text-[10.5px] font-medium text-muted">
-                                {key === 'usd'
-                                  ? labels.currencyUsd
-                                  : key === 'tl'
-                                    ? labels.currencyTl
-                                    : labels.currencySyp}
+                                {key === 'usd' ? labels.currencyUsd : labels.currencySyp}
                               </span>
                               <Input
                                 value={draft.prices[key]}
@@ -639,7 +625,7 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                 {previewItems.map((product) => {
                   const draft = selected[product.id]
                   if (!draft) return null
-                  const prices = parseDraftPrices(draft) ?? { usdMinor: 0, tlMinor: 0, sypMinor: 0 }
+                  const prices = parseDraftPrices(draft) ?? { usdMinor: 0, sypMinor: 0 }
                   const copies = parseCopies(draft.copies) ?? 1
                   return (
                     <PricePreview

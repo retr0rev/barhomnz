@@ -244,7 +244,7 @@ describe('cash movements API + X/Z shift reports end-to-end', () => {
       ctx(
         db,
         jsonRequest('http://127.0.0.1/api/shifts/open', 'POST', {
-          floats: { USD: 10000, TL: 50000, SYP: 0 },
+          floats: { USD: 10000, TL: 0, SYP: 0 },
         }),
       ),
     );
@@ -464,10 +464,10 @@ describe('cash movements API + X/Z shift reports end-to-end', () => {
       drop: { USD: 600, TL: 0, SYP: 0 },
       noSaleCount: 1,
     });
-    expect(xReport.opening).toEqual({ USD: 10000, TL: 50000, SYP: 0 });
+    expect(xReport.opening).toEqual({ USD: 10000, TL: 0, SYP: 0 });
     expect(xReport.expected).toEqual({
       USD: { cash: 12900, shamcash: 2000 },
-      TL: { cash: 50000, shamcash: 0 },
+      TL: { cash: 0, shamcash: 0 },
       SYP: { cash: 0, shamcash: 0 },
     });
     expect(xReport.counted).toBeNull();
@@ -502,7 +502,7 @@ describe('cash movements API + X/Z shift reports end-to-end', () => {
       ctx(
         db,
         jsonRequest(`http://127.0.0.1/api/shifts/${shift.id}/close`, 'POST', {
-          countedCash: { USD: 12900, TL: 50000, SYP: 0 },
+          countedCash: { USD: 12900, TL: 0, SYP: 0 },
           countedShamCash: { USD: 2000, TL: 0, SYP: 0 },
           notes: 'وردية متوازنة',
         }),
@@ -519,7 +519,7 @@ describe('cash movements API + X/Z shift reports end-to-end', () => {
     expect(zReport.kind).toBe('z');
     expect(zReport.expected).toEqual({
       USD: { cash: 12900, shamcash: 2000 },
-      TL: { cash: 50000, shamcash: 0 },
+      TL: { cash: 0, shamcash: 0 },
       SYP: { cash: 0, shamcash: 0 },
     });
     expect(zReport.counted).toEqual(zReport.expected);

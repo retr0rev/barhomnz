@@ -5,7 +5,7 @@
  * Subscribes to snapshots published by the POS (`src/lib/display.ts`) and
  * renders one of three FOREST MIST states:
  *   - idle → welcome screen (logo, store name, tagline)
- *   - cart → live item list + totals + USD/TL/SYP equivalents
+ *   - cart → live item list + totals + USD/SYP equivalents
  *   - paid → success check, receipt no, total paid, change, equivalents
  * With no published snapshot yet it shows an idle welcome built from the
  * booted store settings. A live clock ticks every second. No shell chrome.
@@ -34,7 +34,7 @@ import displayStrings from '../i18n/v2/display'
 
 type DisplayStrings = (typeof displayStrings)['ar']
 
-const CURRENCY_CODES: readonly CurrencyCode[] = ['USD', 'TL', 'SYP']
+const CURRENCY_CODES = ['USD', 'SYP'] as const
 
 /** FOREST MIST canvas: deep navy → brand navy with mist-blue ambient glows. */
 const CANVAS_STYLE: CSSProperties = {
@@ -117,7 +117,7 @@ export function CustomerDisplayPage() {
   const equivalents =
     rawEquivalents && typeof rawEquivalents === 'object'
       ? rawEquivalents
-      : { USD: 0, TL: 0, SYP: 0 }
+      : { USD: 0, SYP: 0 }
   const itemCount = safeNumber(snapshot?.itemCount)
   const qtyTotal = safeNumber(snapshot?.qtyTotal)
   const countQty = qtyTotal > 0 ? qtyTotal : itemCount
@@ -271,7 +271,7 @@ interface CartViewProps {
   promoDiscountMinor: number
   taxMinor: number
   totalMinor: number
-  equivalents: { USD: number; TL: number; SYP: number }
+  equivalents: { USD: number; SYP: number }
 }
 
 function CartView({
@@ -471,7 +471,7 @@ function EquivalentsList({
   lang,
 }: {
   label: string
-  equivalents: { USD: number; TL: number; SYP: number }
+  equivalents: { USD: number; SYP: number }
   currency: CurrencyCode
   lang: Lang
 }) {
@@ -513,7 +513,7 @@ interface PaidViewProps {
   totalMinor: number
   changeMinor: number | null
   currency: CurrencyCode
-  equivalents: { USD: number; TL: number; SYP: number }
+  equivalents: { USD: number; SYP: number }
   countQty: number
 }
 

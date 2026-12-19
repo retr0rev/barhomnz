@@ -84,7 +84,10 @@ interface ChequeRow {
 
 export const CHEQUE_DIRECTIONS = ['incoming', 'outgoing'] as const;
 export const CHEQUE_PARTY_TYPES = ['customer', 'supplier', 'other'] as const;
+/** Legacy row/read set (historical TL cheques remain readable). */
 export const CHEQUE_CURRENCIES = ['USD', 'TL', 'SYP'] as const;
+/** New writes accept USD/SYP only (Turkish Lira retired in 4.1). */
+export const CHEQUE_WRITE_CURRENCIES = ['USD', 'SYP'] as const;
 export const CHEQUE_STATUSES = ['pending', 'deposited', 'cleared', 'bounced', 'cancelled'] as const;
 
 const ALLOWED_TRANSITIONS: Record<ChequeStatus, readonly ChequeStatus[]> = {
@@ -134,7 +137,7 @@ const chequeInputSchema = z.object({
   partyType: z.enum(CHEQUE_PARTY_TYPES).optional(),
   partyName: z.string().trim().min(1).max(160),
   bankName: z.string().trim().max(120).nullable().optional(),
-  currency: z.enum(CHEQUE_CURRENCIES).optional(),
+  currency: z.enum(CHEQUE_WRITE_CURRENCIES).optional(),
   amountMinor: positiveSafeInt,
   amountUsdCents: positiveSafeInt,
   dueDate: dateSchema,
@@ -148,6 +151,20 @@ type ChequeInput = z.infer<typeof chequeInputSchema>;
 function validateChequeInput(
   raw: unknown,
 ): { ok: true; value: ChequeInput } | { ok: false; response: Response } {
+  // Turkish Lira is retired for new/edited cheques (legacy TL rows stay
+  // readable and can still transition status); reject it explicitly.
+  if (
+    raw !== null &&
+    typeof raw === 'object' &&
+    (raw as { currency?: unknown }).currency === 'TL'
+  ) {
+    return {
+      ok: false,
+      response: fail('UNSUPPORTED_CURRENCY', 422, 'Turkish Lira is no longer supported', {
+        currency: 'TL',
+      }),
+    };
+  }
   const parsed = chequeInputSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, response: validationFail('Validation failed', parsed.error.issues) };
