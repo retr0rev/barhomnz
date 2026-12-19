@@ -960,6 +960,8 @@ export interface SupplierDto {
   /** v2 additions. */
   email?: string | null
   address?: string | null
+  /** v5.0 payment term in days (additive). */
+  paymentTermDays?: number
 }
 
 /** Create/edit payload for a supplier; `active: false` archives it. */
@@ -970,6 +972,7 @@ export interface SupplierInput {
   active?: boolean
   email?: string | null
   address?: string | null
+  paymentTermDays?: number
 }
 
 /** One received line of a purchase (`GET/POST /api/purchases`, Task 8). */
@@ -1019,6 +1022,10 @@ export interface PurchaseDto {
   landedCostMethod?: 'value' | 'qty'
   landedCostNote?: string | null
   returnsTotalUsdCents?: number
+  /** v5.0 purchase input VAT (optional). */
+  taxRateBp?: number
+  taxUsdCents?: number
+  totalDueUsdCents?: number
 }
 
 /** Optional landed-cost allocation payload on purchase create/update. */
@@ -1044,6 +1051,8 @@ export interface PurchaseInput {
   receivedDate?: string
   lines: PurchaseLineInput[]
   landedCost?: PurchaseLandedCostInput
+  /** v5.0 purchase input VAT rate in basis points (0..10000). */
+  taxRateBp?: number
 }
 
 /** `PATCH /api/purchases/:id` payload — full target state. */
@@ -1055,6 +1064,7 @@ export interface PurchaseUpdateInput {
   receivedDate?: string
   lines: PurchaseLineInput[]
   landedCost?: PurchaseLandedCostInput
+  taxRateBp?: number
 }
 
 /** One supplier payment voucher (`GET /api/supplier-payments`). */
@@ -1099,7 +1109,7 @@ export class ApiRequestError extends Error {
 }
 
 /** Fetch + parse JSON, raising {@link ApiRequestError} on failures. */
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -2609,6 +2619,9 @@ export interface CustomerDto {
   /** v4.1 ledger-derived fields (additive). */
   ledgerBalanceUsdCents?: number
   hasLedgerActivity?: boolean
+  /** v5.0 credit terms & limit (additive). */
+  creditLimitUsdCents?: number | null
+  paymentTermDays?: number
 }
 
 export interface CustomerInput {
@@ -2617,6 +2630,8 @@ export interface CustomerInput {
   email?: string | null
   address?: string | null
   notes?: string | null
+  creditLimitUsdCents?: number | null
+  paymentTermDays?: number
 }
 
 export type DebtCollectMethod = 'cash' | 'shamcash' | 'card' | 'wallet'
@@ -2657,6 +2672,10 @@ function mapCustomer(raw: unknown): CustomerDto {
   const ledger = nullableFiniteNumber(row.ledgerBalanceUsdCents)
   if (ledger !== null) dto.ledgerBalanceUsdCents = ledger
   if (typeof row.hasLedgerActivity === 'boolean') dto.hasLedgerActivity = row.hasLedgerActivity
+  if ('creditLimitUsdCents' in row) dto.creditLimitUsdCents = nullableFiniteNumber(row.creditLimitUsdCents)
+  if (typeof row.paymentTermDays === 'number' && Number.isFinite(row.paymentTermDays)) {
+    dto.paymentTermDays = row.paymentTermDays
+  }
   return dto
 }
 
@@ -3976,6 +3995,10 @@ export interface JournalLineDto {
   partyName: string | null
   currency: CurrencyCode | null
   amountMinor: number | null
+  costCenterId?: number | null
+  costCenterCode?: string | null
+  costCenterNameAr?: string | null
+  costCenterNameEn?: string | null
 }
 
 export interface JournalEntryDto {
@@ -4015,6 +4038,7 @@ export interface JournalLineInput {
   partyId?: number | null
   currency?: CurrencyCode | null
   amountMinor?: number | null
+  costCenterId?: number | null
 }
 
 export interface JournalEntryInput {
@@ -4302,6 +4326,10 @@ export interface VoucherDto {
   createdAt: string
   reversedBy: string | null
   reversedAt: string | null
+  costCenterId?: number | null
+  costCenterCode?: string | null
+  costCenterNameAr?: string | null
+  costCenterNameEn?: string | null
 }
 
 export interface VoucherListResponse {
@@ -4323,6 +4351,7 @@ export interface VoucherInput {
   description: string
   note?: string | null
   clientRequestId?: string
+  costCenterId?: number | null
 }
 
 export interface OpeningEntryLineDto {

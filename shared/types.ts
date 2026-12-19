@@ -555,6 +555,9 @@ export interface CustomerDto {
   /** v4.1 ledger-derived balance fields (additive, optional on legacy mocks). */
   ledgerBalanceUsdCents?: number;
   hasLedgerActivity?: boolean;
+  /** v5.0 credit terms & limit (additive). */
+  creditLimitUsdCents?: number | null;
+  paymentTermDays?: number;
 }
 
 /** One debt-collection payment against a customer's credit balance. */
@@ -634,6 +637,8 @@ export interface SupplierDto {
   active: boolean;
   email?: string | null;
   address?: string | null;
+  /** v5.0 payment term in days (additive). */
+  paymentTermDays?: number;
 }
 
 /** Purchase-order lifecycle. */

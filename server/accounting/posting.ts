@@ -35,6 +35,7 @@ export interface PostingLineInput {
   partyName?: string | null;
   currency?: 'USD' | 'TL' | 'SYP' | null;
   amountMinor?: number | null;
+  costCenterId?: number | null;
 }
 
 export interface CreateJournalEntryInput {
@@ -90,6 +91,7 @@ interface LineRow {
   party_name: string | null;
   currency: 'USD' | 'TL' | 'SYP' | null;
   amount_minor: number | null;
+  cost_center_id: number | null;
 }
 
 interface NormalizedLine {
@@ -102,6 +104,7 @@ interface NormalizedLine {
   partyName: string | null;
   currency: 'USD' | 'TL' | 'SYP' | null;
   amountMinor: number | null;
+  costCenterId: number | null;
 }
 
 interface NormalizedEntry {
@@ -378,6 +381,16 @@ async function validateEntryInput(
         field: 'amountMinor',
       });
     }
+    if (
+      raw.costCenterId !== undefined &&
+      raw.costCenterId !== null &&
+      !isPositiveSafeInt(raw.costCenterId)
+    ) {
+      throw new AccountingError('VALIDATION_ERROR', 422, 'costCenterId must be a positive safe integer', {
+        index,
+        field: 'costCenterId',
+      });
+    }
 
     totalDebit += debit;
     totalCredit += credit;
@@ -397,6 +410,7 @@ async function validateEntryInput(
       partyName,
       currency: currencyRaw,
       amountMinor: raw.amountMinor ?? null,
+      costCenterId: raw.costCenterId ?? null,
     });
   }
 
@@ -513,8 +527,9 @@ async function writeEntry(
       .prepare(
         `INSERT INTO journal_lines
            (entry_id, account_id, debit_usd_cents, credit_usd_cents, memo,
-            party_type, party_id, party_name, currency, amount_minor)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            party_type, party_id, party_name, currency, amount_minor,
+            cost_center_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         id,
@@ -527,6 +542,7 @@ async function writeEntry(
         line.partyName,
         line.currency,
         line.amountMinor,
+        line.costCenterId,
       )
       .run();
   }
@@ -603,7 +619,7 @@ export async function reverseEntry(
     const { results: originalLines } = await db
       .prepare(
         `SELECT account_id, debit_usd_cents, credit_usd_cents, memo, party_type,
-                party_id, party_name, currency, amount_minor
+                party_id, party_name, currency, amount_minor, cost_center_id
            FROM journal_lines WHERE entry_id = ? ORDER BY id ASC`,
       )
       .bind(original.id)
@@ -620,6 +636,7 @@ export async function reverseEntry(
       partyName: line.party_name,
       currency: line.currency,
       amountMinor: line.amount_minor,
+      costCenterId: line.cost_center_id ?? null,
     }));
 
     const input: CreateJournalEntryInput = {

@@ -60,6 +60,10 @@ const BUSINESS_TABLES_DELETE_ORDER = [
   'sales',
   'debt_payments',
   'held_carts',
+  'payroll_items',
+  'payroll_runs',
+  'bank_reconciliation_lines',
+  'bank_reconciliations',
   'fiscal_closings',
   'vouchers',
   'fixed_asset_depreciations',
@@ -68,6 +72,14 @@ const BUSINESS_TABLES_DELETE_ORDER = [
   'journal_lines',
   'journal_entries',
   'accounts',
+  'warehouse_transfer_items',
+  'warehouse_transfers',
+  'warehouse_stock',
+  'warehouses',
+  'budget_lines',
+  'budgets',
+  'cost_centers',
+  'employees',
   'supplier_payments',
   'purchase_return_items',
   'purchase_returns',
@@ -132,6 +144,7 @@ const DEFAULT_ACCOUNTS: readonly DefaultAccountSeed[] = [
   { code: '1030', nameAr: 'المحافظ الإلكترونية', nameEn: 'E-wallets', type: 'asset', systemKey: 'wallet', isGroup: 0 },
   { code: '1040', nameAr: 'الخزنة', nameEn: 'Safe', type: 'asset', systemKey: 'safe', isGroup: 0 },
   { code: '1100', nameAr: 'الذمم المدينة (العملاء)', nameEn: 'Accounts receivable', type: 'asset', systemKey: 'ar', isGroup: 0 },
+  { code: '1150', nameAr: 'ضريبة القيمة المضافة - مشتريات', nameEn: 'Input VAT receivable', type: 'asset', systemKey: 'tax_receivable', isGroup: 0 },
   { code: '1200', nameAr: 'المخزون', nameEn: 'Inventory', type: 'asset', systemKey: 'inventory', isGroup: 0 },
   { code: '1300', nameAr: 'الأصول الثابتة', nameEn: 'Fixed assets', type: 'asset', systemKey: 'fixed_assets', isGroup: 0 },
   { code: '1390', nameAr: 'مجمع إهلاك الأصول الثابتة', nameEn: 'Accumulated depreciation', type: 'asset', systemKey: 'accum_depreciation', isGroup: 0 },
@@ -282,6 +295,7 @@ export async function onRequestReset(context: SystemContext): Promise<Response> 
     ...PRE_DELETE_UPDATE_SQL.map((sql) => db.prepare(sql).bind()),
     ...BUSINESS_TABLES_DELETE_ORDER.map((table) => db.prepare(`DELETE FROM ${table}`).bind()),
     ...buildDefaultAccountSeedStatements(db),
+    ...buildDefaultWarehouseSeedStatements(db),
   ];
 
   if (parsed.data.mode === 'demo') {
@@ -320,6 +334,18 @@ function buildDefaultAccountSeedStatements(db: DatabaseHandle): PreparedStatemen
     statements.push(db.prepare(sql).bind());
   }
   return statements;
+}
+
+/** Re-insert the default warehouse after the tables are cleared. */
+function buildDefaultWarehouseSeedStatements(db: DatabaseHandle): PreparedStatement[] {
+  return [
+    db
+      .prepare(
+        `INSERT INTO warehouses (code, name_ar, name_en, is_default, active)
+         VALUES ('MAIN', 'المستودع الرئيسي', 'Main warehouse', 1, 1)`,
+      )
+      .bind(),
+  ];
 }
 
 /** Append the deterministic demo catalog inserts to the reset batch. */
