@@ -15,7 +15,7 @@ No cloud account, no deploy, no network calls.
 - In-app updates no longer hit a "Retry" file-lock prompt: the Node sidecar is bound to a Windows
   kill-on-close job object, so it terminates instantly when the shell exits for the installer; the process
   watchdog fallback was also sped up to 400 ms. No database changes in 4.0.1.
-- See `docs/release-4.0.1-ar.md`, and the complete Arabic user manual in [`docs/USER-GUIDE-ar.md`](docs/USER-GUIDE-ar.md).
+- See `docs/release-4.0.1-ar.md`, and the complete Arabic user manual in [`docs/USER-GUIDE-ar.md`](docs/USER-GUIDE-ar.md) (printable PDF: [`docs/USER-GUIDE-ar.pdf`](docs/USER-GUIDE-ar.pdf)).
 
 ## What's new in 4.0
 

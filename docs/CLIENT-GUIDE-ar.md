@@ -1,7 +1,7 @@
 # Barhomnz — دليل التثبيت والاستخدام
 **Barhomnz POS — install & first-run guide**
 
-> 📘 **للدليل الكامل التفصيلي لجميع شاشات البرنامج وميزاته (نقطة البيع، المخزون، المشتريات، المحاسبة، الإعدادات، حل المشكلات) راجع:** [`docs/USER-GUIDE-ar.md`](USER-GUIDE-ar.md)
+> 📘 **للدليل الكامل التفصيلي لجميع شاشات البرنامج وميزاته (نقطة البيع، المخزون، المشتريات، المحاسبة، الإعدادات، حل المشكلات) راجع:** [`docs/USER-GUIDE-ar.md`](USER-GUIDE-ar.md) — أو النسخة الجاهزة للطباعة: [`docs/USER-GUIDE-ar.pdf`](USER-GUIDE-ar.pdf)
 
 نظام نقاط بيع وإدارة مخزون يعمل بالكامل على حاسوبك، بدون إنترنت.
 Fully offline point-of-sale and stock system. No internet, no account, no cloud.
