@@ -42,6 +42,13 @@ const V2_MIGRATIONS = [
 const migration = (name: string) =>
   readFileSync(join(process.cwd(), 'migrations', name), 'utf8');
 
+// applyMigrations applies every `.sql` file in migrations/, including any
+// later additive versions (0014+). Count them dynamically so this test keeps
+// proving "all migrations applied".
+const ALL_MIGRATION_COUNT = readdirSync(join(process.cwd(), 'migrations')).filter((name) =>
+  name.endsWith('.sql'),
+).length;
+
 type SqlValue = string | number | null;
 type Row = Record<string, SqlValue>;
 
@@ -1038,7 +1045,7 @@ describe('applyMigrations pre-migration safety backup', () => {
     expect(migratedTables.has('sale_payments')).toBe(true);
     expect(migratedTables.has('purchase_orders')).toBe(true);
     const rows = await db.prepare('SELECT COUNT(*) AS n FROM _migrations').first<{ n: number }>();
-    expect(rows?.n).toBe(LEGACY_MIGRATIONS.length + V2_MIGRATIONS.length);
+    expect(rows?.n).toBe(ALL_MIGRATION_COUNT);
     const taxSetting = await db
       .prepare("SELECT value FROM settings WHERE key = 'tax_rate_bp'")
       .first<{ value: string }>();
@@ -1062,7 +1069,7 @@ describe('applyMigrations pre-migration safety backup', () => {
     expect(logs.some((line) => line.includes('pre-migration backup'))).toBe(false);
     expect(existsSync(join(dataDir, 'backups'))).toBe(false);
     const rows = await db.prepare('SELECT COUNT(*) AS n FROM _migrations').first<{ n: number }>();
-    expect(rows?.n).toBe(LEGACY_MIGRATIONS.length + V2_MIGRATIONS.length);
+    expect(rows?.n).toBe(ALL_MIGRATION_COUNT);
     const tables = tableSet(db.raw as DatabaseSyncType);
     expect(tables.has('customers')).toBe(true);
     expect(tables.has('purchase_orders')).toBe(true);
@@ -1078,7 +1085,7 @@ describe('applyMigrations pre-migration safety backup', () => {
 
     expect(logs.some((line) => line.startsWith('[db] pre-migration backup failed'))).toBe(true);
     const rows = await db.prepare('SELECT COUNT(*) AS n FROM _migrations').first<{ n: number }>();
-    expect(rows?.n).toBe(LEGACY_MIGRATIONS.length + V2_MIGRATIONS.length);
+    expect(rows?.n).toBe(ALL_MIGRATION_COUNT);
     const tables = tableSet(db.raw as DatabaseSyncType);
     expect(tables.has('customers')).toBe(true);
     expect(tables.has('sale_payments')).toBe(true);

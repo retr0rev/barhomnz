@@ -104,9 +104,54 @@ function orderErrorText(err: unknown, s: PurchasesStrings): string {
   return s.orders.newModal.errSubmit
 }
 
+export interface NewPurchaseOrderInitialItem {
+  productId: number
+  qty: number
+  unit?: ProductUnit
+  unitCostUsdCents?: number
+}
+
+/** Build the initial line drafts (blank line, or prefill from a reorder link). */
+function buildInitialLines(
+  products: ProductSummary[],
+  initialItems: NewPurchaseOrderInitialItem[] | undefined,
+  nextKey: () => number,
+): LineDraft[] {
+  if (!initialItems || initialItems.length === 0) {
+    return [{ key: nextKey(), productId: '', qty: '1', unit: 'piece', unitCost: '' }]
+  }
+  const seeds: LineDraft[] = []
+  for (const item of initialItems) {
+    const product = products.find((entry) => entry.id === item.productId)
+    if (!product) continue
+    const fallbackUnit = defaultProductUnit(product)
+    const unit =
+      item.unit && productUnitFactor(product, item.unit) !== null ? item.unit : fallbackUnit
+    const qty =
+      Number.isFinite(item.qty) && item.qty > 0 ? Math.max(1, Math.trunc(item.qty)) : 1
+    const explicit = item.unitCostUsdCents
+    const cents =
+      typeof explicit === 'number' && Number.isFinite(explicit) && explicit >= 0
+        ? Math.trunc(explicit)
+        : (product.costUsdCents ?? 0) * (productUnitFactor(product, unit) ?? 1)
+    seeds.push({
+      key: nextKey(),
+      productId: String(product.id),
+      qty: String(qty),
+      unit,
+      unitCost: cents > 0 ? toMajorInput(cents, 'USD') : '',
+    })
+  }
+  if (seeds.length === 0) {
+    return [{ key: nextKey(), productId: '', qty: '1', unit: 'piece', unitCost: '' }]
+  }
+  return seeds
+}
+
 export function NewPurchaseOrderModal({
   suppliers,
   products,
+  initialItems,
   onClose,
   onCreated,
   onGoToSuppliers,
@@ -114,6 +159,7 @@ export function NewPurchaseOrderModal({
 }: {
   suppliers: SupplierDto[]
   products: ProductSummary[]
+  initialItems?: NewPurchaseOrderInitialItem[]
   onClose: () => void
   onCreated: (created: PurchaseOrderDetailDto) => void
   onGoToSuppliers: () => void
@@ -128,9 +174,9 @@ export function NewPurchaseOrderModal({
   const [supplierId, setSupplierId] = useState('')
   const [expectedDate, setExpectedDate] = useState('')
   const [notes, setNotes] = useState('')
-  const [lines, setLines] = useState<LineDraft[]>([
-    { key: 1, productId: '', qty: '1', unit: 'piece', unitCost: '' },
-  ])
+  const [lines, setLines] = useState<LineDraft[]>(() =>
+    buildInitialLines(products, initialItems, () => keyRef.current++),
+  )
   const [errors, setErrors] = useState<NewOrderErrors>(EMPTY_ERRORS)
   const [saving, setSaving] = useState(false)
 

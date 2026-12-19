@@ -271,7 +271,7 @@ export default function DashboardPage() {
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={() => navigate('pos')}
-                className="border-0 bg-[#F8FAFC] text-[#3730A3] shadow-md hover:bg-white dark:bg-[#F8FAFC] dark:text-[#3730A3]"
+                className="border-0 bg-[#eef3f9] text-[#001b2e] shadow-md hover:bg-white dark:bg-[#eef3f9] dark:text-[#001b2e]"
                 icon={<ShoppingCart className="size-4" />}
               >
                 {s.openPos}

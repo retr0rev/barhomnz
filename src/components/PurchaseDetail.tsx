@@ -1,55 +1,57 @@
 /**
  * Full receipt view for one purchase (opening stock, supplier deliveries)
- * with 1.4 edit/delete and supplier payment voucher management.
+ * with landed cost, purchase returns (debit notes) and supplier payment
+ * voucher management.
+ *
+ * FOREST MIST palette: semantic Tailwind tokens only.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import {
+  Building2,
+  CircleAlert,
+  CircleCheck,
+  Pencil,
+  Printer,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react'
+import { toast } from 'sonner'
 import type { PaymentMethod } from '../../shared/types'
 import {
   ApiRequestError,
   newClientRequestId,
+  purchaseReturnsApi,
   purchasesApi,
   supplierPaymentsApi,
   type PurchaseDto,
+  type PurchaseReturnDto,
   type SupplierPaymentDto,
 } from '../lib/api'
 import { usdInputToCents } from '../lib/inventory'
-import { formatUsdCents } from '../lib/format'
+import { UNIT_LABELS } from '../lib/constants'
+import { formatBusinessDate, formatMoney, formatQty } from '../lib/format'
 import { useI18n } from '../i18n'
-import type { Lang } from '../i18n/en'
-import { Badge, Button, Icon } from './ui'
-
-const DATE_LOCALES: Record<Lang, string> = {
-  en: 'en-US',
-  ar: 'ar-SY-u-nu-latn',
-}
-
-const INPUT_CLASS =
-  'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
-
-function displayName(
-  named: { nameEn: string | null; nameAr: string | null },
-  lang: Lang,
-  fallback: string,
-): string {
-  const primary = lang === 'ar' ? named.nameAr : named.nameEn
-  const secondary = lang === 'ar' ? named.nameEn : named.nameAr
-  return primary || secondary || fallback
-}
-
-function formatTimestamp(value: string, lang: Lang): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(DATE_LOCALES[lang], {
-    dateStyle: 'long',
-    timeStyle: 'short',
-  }).format(date)
-}
+import { tr } from '../i18n/v2/tr'
+import purchasesStrings from '../i18n/v2/purchases'
+import { useAppStore } from '../store/useAppStore'
+import { Badge, Button, Field, Input, Modal, Select } from './kit'
+import {
+  displayName,
+  errorMessage,
+  formatTimestamp,
+  returnReasonLabel,
+} from './purchases/helpers'
+import { printDebitNote } from './purchases/debitNote'
+import { PurchaseReturnModal } from './purchases/PurchaseReturnModal'
 
 function MetaTile({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="rounded-lg border border-border bg-canvas/50 px-3 py-2">
-      <p className="text-[11px] font-medium text-slate-500">{label}</p>
-      <p className={`mt-0.5 truncate text-sm text-ink ${mono ? 'font-mono' : ''}`} title={value}>
+    <div className="min-w-0 rounded-xl border border-line bg-surface-2/50 px-3 py-2">
+      <p className="text-[10.5px] font-medium leading-4 text-muted">{label}</p>
+      <p
+        className={`mt-0.5 truncate text-[12.5px] font-medium leading-5 text-ink ${mono ? 'num' : ''}`}
+        title={value}
+      >
         {value}
       </p>
     </div>
@@ -60,6 +62,11 @@ function paymentBadgeTone(status: PurchaseDto['paymentStatus']): 'success' | 'wa
   if (status === 'paid') return 'success'
   if (status === 'partial') return 'warning'
   return 'neutral'
+}
+
+/** Base unit of a purchase line (kg products count in kg, others in pieces). */
+function lineBaseUnit(line: PurchaseDto['lines'][number]): 'piece' | 'kg' {
+  return line.unit === 'kg' ? 'kg' : 'piece'
 }
 
 export function PurchaseDetail({
@@ -76,7 +83,14 @@ export function PurchaseDetail({
   onChanged: () => Promise<void> | void
 }) {
   const { t, lang } = useI18n()
+  const strings = tr(purchasesStrings, lang)
+  const f = strings.invoices.form
+  const settings = useAppStore((state) => state.settings)
+
   const [payments, setPayments] = useState<SupplierPaymentDto[]>([])
+  const [returnsList, setReturnsList] = useState<PurchaseReturnDto[]>([])
+  const [returnsError, setReturnsError] = useState<string | null>(null)
+  const [returnModalOpen, setReturnModalOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -85,6 +99,9 @@ export function PurchaseDetail({
 
   useEffect(() => {
     deleteRequestIdRef.current = newClientRequestId()
+    setReturnModalOpen(false)
+    setActionError(null)
+    setNotice(null)
   }, [purchase.id])
 
   const [paymentOpen, setPaymentOpen] = useState(false)
@@ -108,11 +125,24 @@ export function PurchaseDetail({
     void loadPayments()
   }, [loadPayments, purchase.paidUsdCents])
 
+  const loadReturns = useCallback(async () => {
+    try {
+      setReturnsList(await purchaseReturnsApi.list({ purchaseId: purchase.id }))
+      setReturnsError(null)
+    } catch (err) {
+      setReturnsList([])
+      setReturnsError(errorMessage(err) || strings.returns.loadError)
+    }
+  }, [purchase.id, strings.returns.loadError])
+
+  useEffect(() => {
+    void loadReturns()
+  }, [loadReturns, purchase.returnsTotalUsdCents])
+
   const totalQty = purchase.lines.reduce(
     (sum, line) => sum + (Number.isFinite(line.baseQty) ? line.baseQty : line.qty),
     0,
   )
-  const backIcon = lang === 'ar' ? 'chevron-right' : 'chevron-left'
   const statusLabel =
     purchase.paymentStatus === 'paid'
       ? t.purchases.paymentStatusPaid
@@ -120,8 +150,29 @@ export function PurchaseDetail({
         ? t.purchases.paymentStatusPartial
         : t.purchases.paymentStatusUnpaid
 
+  const landedTotal = purchase.landedCostUsdCents ?? 0
+  const returnsTotal = purchase.returnsTotalUsdCents ?? 0
+  const grandTotal = purchase.totalCostUsdCents + landedTotal
+  const hasReturns = returnsTotal > 0 || returnsList.length > 0
+  const blockedHint = strings.returns.editBlockedHint
+
+  const lineRows = useMemo(
+    () =>
+      purchase.lines.map((line) => {
+        const landedShare = line.landedCostUsdCents ?? 0
+        const goodsTotal = line.lineTotalUsdCents
+        const effectiveTotal =
+          line.effectiveLineTotalUsdCents ?? goodsTotal + landedShare
+        const baseQty = line.baseQty > 0 ? line.baseQty : line.qty
+        const perBase =
+          baseQty > 0 ? Math.round(effectiveTotal / baseQty) : effectiveTotal
+        return { line, landedShare, goodsTotal, effectiveTotal, baseQty, perBase }
+      }),
+    [purchase.lines],
+  )
+
   async function handleDelete() {
-    if (deleting) return
+    if (deleting || hasReturns) return
     if (!window.confirm(`${t.purchases.deleteConfirm}\n\n${purchase.supplierName}`)) return
     setDeleting(true)
     setActionError(null)
@@ -130,7 +181,9 @@ export function PurchaseDetail({
       await purchasesApi.remove(purchase.id, deleteRequestIdRef.current)
       onDeleted()
     } catch (error) {
-      if (error instanceof ApiRequestError && error.code === 'INSUFFICIENT_STOCK') {
+      if (error instanceof ApiRequestError && error.code === 'PURCHASE_HAS_RETURNS') {
+        setActionError(blockedHint)
+      } else if (error instanceof ApiRequestError && error.code === 'INSUFFICIENT_STOCK') {
         setActionError(t.purchases.errInsufficientStock)
       } else if (error instanceof ApiRequestError && error.code === 'PURCHASE_HAS_PAYMENTS') {
         setActionError(t.purchases.errHasPayments)
@@ -201,7 +254,11 @@ export function PurchaseDetail({
 
   async function handleVoidPayment(payment: SupplierPaymentDto) {
     if (voidingId !== null) return
-    if (!window.confirm(`${t.purchases.voidPaymentConfirm}\n\n${formatUsdCents(payment.amountUsdCents, lang)}`)) {
+    if (
+      !window.confirm(
+        `${t.purchases.voidPaymentConfirm}\n\n${formatMoney(payment.amountUsdCents, 'USD', lang)}`,
+      )
+    ) {
       return
     }
     setVoidingId(payment.id)
@@ -219,67 +276,109 @@ export function PurchaseDetail({
     }
   }
 
+  function handlePrintDebitNote(ret: PurchaseReturnDto) {
+    try {
+      printDebitNote({ purchase, ret, settings, lang, strings })
+    } catch {
+      toast.error(strings.returns.printError)
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4 p-4 lg:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="ghost" className="px-2.5 py-1.5 text-sm" onClick={onBack}>
-          <Icon name={backIcon} className="h-4 w-4" />
+        <Button variant="ghost" size="sm" onClick={onBack} className="text-muted hover:text-ink">
           {t.purchases.backToList}
         </Button>
-        <span className="text-xs text-slate-400">{t.purchases.receiptDetail}</span>
+        <span className="text-[11px] text-muted">{t.purchases.receiptDetail}</span>
       </div>
 
-      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border p-5">
+      <section className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line p-5">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/20">
-              <Icon name="purchases" className="h-5 w-5" />
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand ring-1 ring-inset ring-brand/15">
+              <Building2 className="size-5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h1 className="truncate text-lg font-semibold text-ink">{purchase.supplierName}</h1>
+              <h1 className="truncate text-[17px] font-semibold leading-7 text-ink">
+                {purchase.supplierName}
+              </h1>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <Badge tone="neutral">
+                <Badge tone="neutral" className="num">
                   {t.purchases.receiptNo} {purchase.id}
                 </Badge>
                 {purchase.invoiceRef ? (
-                  <Badge tone="neutral">
+                  <Badge tone="neutral" className="num">
                     {t.purchases.invoice} {purchase.invoiceRef}
                   </Badge>
                 ) : null}
-                <Badge tone="success">{formatTimestamp(purchase.receivedAt, lang)}</Badge>
+                <Badge tone="brand">{formatTimestamp(purchase.receivedAt, lang)}</Badge>
                 <Badge tone={paymentBadgeTone(purchase.paymentStatus)}>{statusLabel}</Badge>
+                {hasReturns ? (
+                  <Badge tone="warning">{strings.returns.sectionTitle}</Badge>
+                ) : null}
               </div>
             </div>
           </div>
           <div className="text-end">
-            <p className="text-xs font-medium text-slate-500">{t.purchases.total}</p>
-            <p className="text-2xl font-semibold tabular-nums text-ink">
-              {formatUsdCents(purchase.totalCostUsdCents, lang)}
+            <p className="text-[11px] font-medium text-muted">
+              {landedTotal > 0 ? f.grandTotal : t.purchases.total}
+            </p>
+            <p className="num text-[22px] font-semibold leading-8 text-ink">
+              {formatMoney(grandTotal, 'USD', lang)}
             </p>
           </div>
         </header>
 
-        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-          <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={onEdit}>
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Pencil className="size-4" />}
+            onClick={onEdit}
+            disabled={hasReturns}
+            title={hasReturns ? blockedHint : undefined}
+          >
             {t.inventory.edit}
           </Button>
           <Button
             variant="ghost"
-            className="px-3 py-1.5 text-xs text-rose-600 hover:bg-rose-50"
+            size="sm"
+            icon={<Trash2 className="size-4" />}
+            className="text-danger hover:bg-danger-soft"
             onClick={() => void handleDelete()}
-            disabled={deleting}
+            disabled={deleting || hasReturns}
+            title={hasReturns ? blockedHint : undefined}
+            loading={deleting}
           >
             {t.purchases.deletePurchase}
           </Button>
           <Button
+            variant="soft"
+            size="sm"
+            icon={<RotateCcw className="size-4" />}
+            onClick={() => setReturnModalOpen(true)}
+            disabled={purchase.lines.length === 0}
+          >
+            {strings.returns.action}
+          </Button>
+          <Button
             variant="secondary"
-            className="ms-auto px-3 py-1.5 text-xs"
+            size="sm"
+            className="ms-auto"
             onClick={openPayment}
             disabled={purchase.balanceUsdCents <= 0}
           >
             {t.purchases.addPayment}
           </Button>
         </div>
+
+        {hasReturns ? (
+          <p className="flex items-center gap-1.5 border-b border-line bg-surface-2/40 px-4 py-2 text-[11.5px] leading-5 text-muted">
+            <CircleAlert className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
+            {blockedHint}
+          </p>
+        ) : null}
 
         <div className="grid gap-2 p-4 sm:grid-cols-3">
           <MetaTile label={t.purchases.supplier} value={purchase.supplierName} />
@@ -289,10 +388,13 @@ export function PurchaseDetail({
             mono={Boolean(purchase.invoiceRef)}
           />
           <MetaTile label={t.purchases.actor} value={purchase.actor ?? '—'} />
-          <MetaTile label={t.purchases.paid} value={formatUsdCents(purchase.paidUsdCents, lang)} />
+          <MetaTile
+            label={t.purchases.paid}
+            value={formatMoney(purchase.paidUsdCents, 'USD', lang)}
+          />
           <MetaTile
             label={t.purchases.remaining}
-            value={formatUsdCents(purchase.balanceUsdCents, lang)}
+            value={formatMoney(purchase.balanceUsdCents, 'USD', lang)}
           />
           {purchase.updatedAt ? (
             <MetaTile
@@ -303,113 +405,297 @@ export function PurchaseDetail({
         </div>
 
         {actionError ? (
-          <p role="alert" className="px-4 pb-3 text-sm text-rose-600">
-            {actionError}
+          <p
+            role="alert"
+            className="mx-4 mb-3 flex items-start gap-1.5 rounded-xl bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger"
+          >
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{actionError}</span>
           </p>
         ) : null}
         {notice ? (
-          <p role="status" className="px-4 pb-3 text-sm text-emerald-700">
-            {notice}
+          <p
+            role="status"
+            className="mx-4 mb-3 flex items-start gap-1.5 rounded-xl bg-success-soft px-3 py-2 text-[12px] leading-5 text-success"
+          >
+            <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{notice}</span>
           </p>
         ) : null}
 
-        <div className="border-t border-border">
-          <table className="w-full text-sm">
-            <thead className="bg-canvas/60 text-[11px] text-slate-500">
+        <div className="thin-scroll overflow-x-auto border-t border-line">
+          <table className="w-full min-w-[560px] text-sm">
+            <thead className="bg-surface-2/60 text-[10.5px] text-muted">
               <tr>
-                <th scope="col" className="px-4 py-2 text-start font-medium">
+                <th scope="col" className="px-4 py-2.5 text-start font-medium">
                   {t.purchases.product}
                 </th>
-                <th scope="col" className="px-3 py-2 text-end font-medium">
+                <th scope="col" className="px-3 py-2.5 text-end font-medium">
                   {t.purchases.qty}
                 </th>
-                <th scope="col" className="px-3 py-2 text-end font-medium">
+                <th scope="col" className="px-3 py-2.5 text-end font-medium">
                   {t.purchases.unitCost}
                 </th>
-                <th scope="col" className="px-4 py-2 text-end font-medium">
+                <th scope="col" className="px-4 py-2.5 text-end font-medium">
                   {t.purchases.lineTotal}
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
-              {purchase.lines.map((line, index) => (
-                <tr key={`${line.productId}-${index}`} className="transition-colors hover:bg-canvas/50">
-                  <td className="px-4 py-2.5">
-                    <p className="font-medium text-ink">{displayName(line, lang, line.sku)}</p>
-                    <p className="font-mono text-[11px] text-slate-400">{line.sku}</p>
-                  </td>
-                  <td className="px-3 py-2.5 text-end tabular-nums text-slate-700">
-                    {line.qty} {t.units[line.unit] ?? line.unit}
-                    {line.unitFactor > 1 && line.baseQty ? (
-                      <span className="block text-[10px] text-slate-400">
-                        = {line.baseQty}
+            <tbody className="divide-y divide-line/70">
+              {lineRows.map(({ line, landedShare, goodsTotal, effectiveTotal, baseQty, perBase }, index) => {
+                const unitLabel = UNIT_LABELS[line.unit]?.[lang] ?? line.unit
+                const baseUnitLabel = UNIT_LABELS[lineBaseUnit(line)][lang]
+                return (
+                  <tr key={`${line.productId}-${index}`} className="align-top transition-colors hover:bg-surface-2/40">
+                    <td className="px-4 py-2.5">
+                      <p className="text-[12.5px] font-medium leading-5 text-ink">
+                        {displayName(line, lang, line.sku)}
+                      </p>
+                      <p dir="ltr" className="num mt-0.5 text-[10.5px] leading-4 text-muted">
+                        {line.sku}
+                      </p>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-end">
+                      <span className="num text-[12px] text-ink">
+                        {formatQty(line.qty, lang)} {unitLabel}
                       </span>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2.5 text-end tabular-nums text-slate-700">
-                    {formatUsdCents(line.unitCostUsdCents, lang)}
-                  </td>
-                  <td className="px-4 py-2.5 text-end font-medium tabular-nums text-ink">
-                    {formatUsdCents(line.lineTotalUsdCents, lang)}
-                  </td>
-                </tr>
-              ))}
+                      {line.unitFactor > 1 && line.baseQty ? (
+                        <span className="num block text-[10px] leading-4 text-muted">
+                          = {formatQty(line.baseQty, lang)} {baseUnitLabel}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-end">
+                      <span dir="ltr" className="num text-[12px] text-ink">
+                        {formatMoney(line.unitCostUsdCents, 'USD', lang)}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-end">
+                      {landedShare > 0 ? (
+                        <>
+                          <p className="num text-[12.5px] font-semibold leading-5 text-ink">
+                            {formatMoney(effectiveTotal, 'USD', lang)}
+                          </p>
+                          <p className="text-[10px] leading-4 text-brand">{f.inclLanded}</p>
+                          <p className="num text-[10px] leading-4 text-muted">
+                            {formatMoney(goodsTotal, 'USD', lang)} +{' '}
+                            {formatMoney(landedShare, 'USD', lang)}
+                          </p>
+                          {baseQty > 0 ? (
+                            <p className="num text-[10px] leading-4 text-muted">
+                              {formatMoney(perBase, 'USD', lang)} / {baseUnitLabel}
+                            </p>
+                          ) : null}
+                        </>
+                      ) : (
+                        <span className="num text-[12.5px] font-medium leading-5 text-ink">
+                          {formatMoney(goodsTotal, 'USD', lang)}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
             <tfoot>
-              <tr className="border-t border-border bg-canvas/60">
-                <td className="px-4 py-3 text-xs text-slate-500" colSpan={2}>
+              <tr className="border-t border-line bg-surface-2/60">
+                <td className="px-4 py-3 text-[11px] text-muted" colSpan={2}>
                   {t.purchases.linesLabel}: {purchase.lines.length} ({t.purchases.qty}: {totalQty})
                 </td>
-                <td className="px-3 py-3 text-end text-sm font-semibold text-ink">
+                <td className="px-3 py-3 text-end text-[12px] font-semibold text-ink">
                   {t.purchases.total}
                 </td>
-                <td className="px-4 py-3 text-end text-base font-semibold tabular-nums text-ink">
-                  {formatUsdCents(purchase.totalCostUsdCents, lang)}
+                <td className="num px-4 py-3 text-end text-[13px] font-semibold text-ink">
+                  {formatMoney(purchase.totalCostUsdCents, 'USD', lang)}
                 </td>
               </tr>
+              {landedTotal > 0 ? (
+                <tr className="border-t border-line/70 bg-surface-2/40">
+                  <td colSpan={3} className="px-4 py-2 text-end text-[11.5px] text-muted">
+                    {f.landedRow}
+                  </td>
+                  <td className="num px-4 py-2 text-end text-[12px] font-medium text-ink">
+                    {formatMoney(landedTotal, 'USD', lang)}
+                  </td>
+                </tr>
+              ) : null}
+              {landedTotal > 0 ? (
+                <tr className="border-t border-line bg-surface-2/60">
+                  <td colSpan={3} className="px-4 py-2.5 text-end text-[12px] font-semibold text-ink">
+                    {f.grandTotal}
+                  </td>
+                  <td className="num px-4 py-2.5 text-end text-[14px] font-semibold text-ink">
+                    {formatMoney(grandTotal, 'USD', lang)}
+                  </td>
+                </tr>
+              ) : null}
+              {returnsTotal > 0 ? (
+                <tr className="border-t border-line/70 bg-surface-2/40">
+                  <td colSpan={3} className="px-4 py-2 text-end text-[11.5px] text-muted">
+                    {strings.returns.returnsTotalRow}
+                  </td>
+                  <td className="num px-4 py-2 text-end text-[12px] font-medium text-danger">
+                    −{formatMoney(returnsTotal, 'USD', lang)}
+                  </td>
+                </tr>
+              ) : null}
             </tfoot>
           </table>
         </div>
 
+        {landedTotal > 0 && purchase.landedCostNote ? (
+          <div className="border-t border-line px-4 py-3">
+            <p className="text-[10.5px] font-medium leading-4 text-muted">{f.landedNote}</p>
+            <p className="mt-1 whitespace-pre-wrap text-[12px] leading-5 text-ink">
+              {purchase.landedCostNote}
+            </p>
+          </div>
+        ) : null}
+
         {purchase.note ? (
-          <div className="border-t border-border p-4">
-            <p className="text-[11px] font-medium text-slate-500">{t.purchases.note}</p>
-            <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+          <div className="border-t border-line p-4">
+            <p className="text-[10.5px] font-medium leading-4 text-muted">{t.purchases.note}</p>
+            <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-6 text-ink">
               {purchase.note}
             </p>
           </div>
         ) : null}
 
-        <div className="border-t border-border p-4">
+        {/* Purchase returns (hidden while none exist and no load error) */}
+        {returnsList.length > 0 || returnsError !== null ? (
+          <div className="border-t border-line p-4">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <h2 className="flex items-center gap-1.5 font-display text-[13px] font-semibold text-ink">
+                <RotateCcw className="size-4 text-brand" aria-hidden="true" />
+                {strings.returns.sectionTitle}
+              </h2>
+              {returnsList.length > 0 ? (
+                <Badge tone="warning" className="num">
+                  {returnsList.length}
+                </Badge>
+              ) : null}
+              {returnsList.length === 0 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void loadReturns()}
+                  className="ms-auto h-8"
+                >
+                  {strings.common.retry}
+                </Button>
+              ) : null}
+            </div>
+            {returnsError !== null ? (
+              <p
+                role="alert"
+                className="flex items-center gap-1.5 rounded-xl bg-danger-soft px-3 py-2 text-[12px] text-danger"
+              >
+                <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+                {returnsError}
+              </p>
+            ) : null}
+            {returnsList.length > 0 ? (
+              <ul className="space-y-2">
+                {returnsList.map((ret) => {
+                  const reasonText = returnReasonLabel(ret.reason, strings, lang)
+                  const itemsSummary = ret.items
+                    .map((item) => {
+                      const unitLabel = UNIT_LABELS[item.unit]?.[lang] ?? item.unit
+                      return `${displayName(item, lang, item.sku)} × ${formatQty(item.qty, lang)} ${unitLabel}`
+                    })
+                    .join(' · ')
+                  return (
+                    <li
+                      key={ret.id}
+                      className="rounded-xl border border-line bg-surface-2/40 p-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              dir="ltr"
+                              className="num inline-flex items-center rounded-lg bg-surface px-2 py-0.5 text-[11px] font-semibold leading-5 text-ink ring-1 ring-inset ring-line"
+                            >
+                              {ret.returnNo}
+                            </span>
+                            <span className="num text-[11.5px] text-muted">
+                              {formatBusinessDate(ret.businessDate, lang)}
+                            </span>
+                            <span className="num text-[12px] font-semibold text-ink">
+                              {formatMoney(ret.totalUsdCents, 'USD', lang)}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-[11px] leading-5 text-muted" title={itemsSummary}>
+                            {itemsSummary}
+                          </p>
+                          {reasonText || ret.note ? (
+                            <p className="mt-1 text-[11px] leading-5 text-muted">
+                              {reasonText ? (
+                                <>
+                                  <span className="font-medium text-ink">
+                                    {strings.returns.debitNote.reason}:
+                                  </span>{' '}
+                                  {reasonText}
+                                </>
+                              ) : null}
+                              {reasonText && ret.note ? ' · ' : null}
+                              {ret.note ? (
+                                <span className="whitespace-pre-wrap">{ret.note}</span>
+                              ) : null}
+                            </p>
+                          ) : null}
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon={<Printer className="size-4" />}
+                          onClick={() => handlePrintDebitNote(ret)}
+                          className="shrink-0"
+                        >
+                          {strings.returns.printDebitNote}
+                        </Button>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="border-t border-line p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-ink">{t.purchases.payments}</h2>
+            <h2 className="font-display text-[13px] font-semibold text-ink">
+              {t.purchases.payments}
+            </h2>
           </div>
           {payments.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-slate-500">
+            <p className="rounded-xl border border-dashed border-line bg-surface-2/40 px-3 py-4 text-center text-[11.5px] leading-5 text-muted">
               {t.purchases.paymentsEmpty}
             </p>
           ) : (
-            <ul className="divide-y divide-border rounded-lg border border-border">
+            <ul className="divide-y divide-line/70 overflow-hidden rounded-xl border border-line">
               {payments.map((payment) => (
                 <li key={payment.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium tabular-nums text-ink">
-                      {formatUsdCents(payment.amountUsdCents, lang)}
-                      <span className="ms-2 text-xs font-normal text-slate-500">
+                    <p className="num text-[12.5px] font-medium text-ink">
+                      {formatMoney(payment.amountUsdCents, 'USD', lang)}
+                      <span className="ms-2 text-[11px] font-normal text-muted">
                         {payment.method === 'shamcash'
                           ? t.history.methodShamcash
                           : t.history.methodCash}
                       </span>
                     </p>
-                    <p className="text-xs text-slate-500">
-                      <span className="tabular-nums">{formatTimestamp(payment.paidAt, lang)}</span>
+                    <p className="text-[11px] leading-5 text-muted">
+                      <span className="num">{formatTimestamp(payment.paidAt, lang)}</span>
                       {payment.reference ? ` · ${payment.reference}` : ''}
                       {payment.note ? ` · ${payment.note}` : ''}
                     </p>
                   </div>
                   <Button
                     variant="ghost"
-                    className="px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
+                    size="sm"
+                    className="text-danger hover:bg-danger-soft"
                     onClick={() => void handleVoidPayment(payment)}
                     disabled={voidingId === payment.id}
                   >
@@ -422,89 +708,101 @@ export function PurchaseDetail({
         </div>
       </section>
 
-      {paymentOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t.purchases.addPayment}
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !paymentSubmitting) {
-              setPaymentOpen(false)
-            }
+      {returnModalOpen ? (
+        <PurchaseReturnModal
+          open={returnModalOpen}
+          purchase={purchase}
+          onClose={() => setReturnModalOpen(false)}
+          onChanged={async () => {
+            await onChanged()
+            await loadReturns()
           }}
-        >
-          <form
-            onSubmit={(event) => void submitPayment(event)}
-            className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in"
-          >
-            <h2 className="text-base font-semibold text-ink">{t.purchases.addPayment}</h2>
-            <p className="text-xs text-slate-500">
-              {purchase.supplierName} · {t.purchases.remaining}:{' '}
-              <span className="tabular-nums">
-                {formatUsdCents(purchase.balanceUsdCents, lang)}
-              </span>
-            </p>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-slate-600">{t.purchases.paymentAmount}</span>
-              <input
-                inputMode="decimal"
-                autoComplete="off"
-                value={paymentAmount}
-                onChange={(event) => setPaymentAmount(event.target.value)}
-                className={INPUT_CLASS}
-                autoFocus
-              />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-slate-600">{t.purchases.paymentMethod}</span>
-              <select
-                value={paymentMethod}
-                onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
-                className={INPUT_CLASS}
-              >
-                <option value="cash">{t.checkout.cash}</option>
-                <option value="shamcash">{t.checkout.shamcash}</option>
-              </select>
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-slate-600">{t.purchases.paymentReference}</span>
-              <input
-                value={paymentReference}
-                onChange={(event) => setPaymentReference(event.target.value)}
-                maxLength={100}
-                className={INPUT_CLASS}
-              />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-slate-600">{t.purchases.paymentNote}</span>
-              <input
-                value={paymentNote}
-                onChange={(event) => setPaymentNote(event.target.value)}
-                maxLength={1000}
-                className={INPUT_CLASS}
-              />
-            </label>
-            {paymentError ? (
-              <p role="alert" className="text-sm text-rose-600">
-                {paymentError}
-              </p>
-            ) : null}
-            <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
-              <Button
-                variant="secondary"
-                onClick={() => setPaymentOpen(false)}
-                disabled={paymentSubmitting}
-              >
-                {t.purchases.cancel}
-              </Button>
-              <Button type="submit" disabled={paymentSubmitting}>
-                {t.purchases.savePayment}
-              </Button>
-            </div>
-          </form>
-        </div>
+        />
       ) : null}
+
+      <Modal
+        open={paymentOpen}
+        onClose={() => {
+          if (!paymentSubmitting) setPaymentOpen(false)
+        }}
+        size="sm"
+        dismissible={!paymentSubmitting}
+        title={t.purchases.addPayment}
+        description={
+          <>
+            {purchase.supplierName} · {t.purchases.remaining}:{' '}
+            <span className="num">{formatMoney(purchase.balanceUsdCents, 'USD', lang)}</span>
+          </>
+        }
+        closeLabel={t.purchases.cancel}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setPaymentOpen(false)}
+              disabled={paymentSubmitting}
+            >
+              {t.purchases.cancel}
+            </Button>
+            <Button type="submit" form="supplier-payment-form" loading={paymentSubmitting}>
+              {t.purchases.savePayment}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="supplier-payment-form"
+          onSubmit={(event) => void submitPayment(event)}
+          noValidate
+          className="space-y-4"
+        >
+          <Field label={t.purchases.paymentAmount} htmlFor="supplier-payment-amount">
+            <Input
+              id="supplier-payment-amount"
+              inputMode="decimal"
+              autoComplete="off"
+              value={paymentAmount}
+              onChange={(event) => setPaymentAmount(event.target.value)}
+              className="num"
+              data-autofocus
+            />
+          </Field>
+          <Field label={t.purchases.paymentMethod} htmlFor="supplier-payment-method">
+            <Select
+              id="supplier-payment-method"
+              value={paymentMethod}
+              onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
+            >
+              <option value="cash">{t.checkout.cash}</option>
+              <option value="shamcash">{t.checkout.shamcash}</option>
+            </Select>
+          </Field>
+          <Field label={t.purchases.paymentReference} htmlFor="supplier-payment-reference">
+            <Input
+              id="supplier-payment-reference"
+              value={paymentReference}
+              onChange={(event) => setPaymentReference(event.target.value)}
+              maxLength={100}
+              autoComplete="off"
+            />
+          </Field>
+          <Field label={t.purchases.paymentNote} htmlFor="supplier-payment-note">
+            <Input
+              id="supplier-payment-note"
+              value={paymentNote}
+              onChange={(event) => setPaymentNote(event.target.value)}
+              maxLength={1000}
+              autoComplete="off"
+            />
+          </Field>
+          {paymentError ? (
+            <p role="alert" className="flex items-start gap-1.5 text-[12px] leading-5 text-danger">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>{paymentError}</span>
+            </p>
+          ) : null}
+        </form>
+      </Modal>
     </div>
   )
 }

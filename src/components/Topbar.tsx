@@ -2,6 +2,7 @@ import {
   Bell,
   ChevronDown,
   Globe,
+  Lock,
   LogOut,
   Moon,
   PanelRightClose,
@@ -11,6 +12,7 @@ import {
   Sun,
   Wallet,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { useAppStore } from '../store/useAppStore'
 import {
   fetchCurrentShift,
@@ -21,6 +23,7 @@ import {
 import { useLoad } from '../lib/hooks'
 import { formatDate } from '../lib/format'
 import { navigate, type Route } from '../lib/router'
+import { canAccessRoute } from '../lib/permissions'
 import { cn } from '../lib/cn'
 import { useI18n } from '../i18n'
 import { fill, tr } from '../i18n/v2/tr'
@@ -42,6 +45,12 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
   const collapsed = useAppStore((state) => state.sidebarCollapsed)
   const setCommandOpen = useAppStore((state) => state.setCommandOpen)
   const dataVersion = useAppStore((state) => state.dataVersion)
+  const sessionUser = useAppStore((state) => state.sessionUser)
+  const pinEnabled = useAppStore((state) => state.pinEnabled)
+  const lock = useAppStore((state) => state.lock)
+
+  const canViewShift = sessionUser ? canAccessRoute(sessionUser, 'shifts') : true
+  const canViewInventory = sessionUser ? canAccessRoute(sessionUser, 'inventory') : true
 
   const { data } = useLoad<{
     shift: CurrentShiftResponse | null
@@ -49,12 +58,12 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
   }>(
     async () => {
       const [shift, kpis] = await Promise.all([
-        fetchCurrentShift().catch(() => null),
-        inventoryApi.kpis().catch(() => null),
+        canViewShift ? fetchCurrentShift().catch(() => null) : Promise.resolve(null),
+        canViewInventory ? inventoryApi.kpis().catch(() => null) : Promise.resolve(null),
       ])
       return { shift, kpis }
     },
-    [route, dataVersion],
+    [route, dataVersion, canViewShift, canViewInventory],
   )
 
   const shiftOpen = data?.shift?.open !== null && data?.shift?.open !== undefined
@@ -66,6 +75,21 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
       : settings?.shopNameEn || settings?.shopNameAr || 'Barhomnz'
   const shiftLabel = shiftOpen ? s.topbar.shiftOpen : s.topbar.shiftClosed
   const lowStockAria = fill(s.topbar.lowStockAria, { count: lowStockCount })
+  const pageTitle = s.nav.items[route].label
+
+  const displayName = sessionUser?.username || username || s.sidebar.defaultUser
+  const roleLabel = sessionUser ? s.roles[sessionUser.role] : s.sidebar.role
+  const initial = displayName.trim().slice(0, 1).toUpperCase() || '؟'
+
+  const handleLock = () => {
+    if (pinEnabled) {
+      lock()
+      toast.success(s.sidebar.lockedToast)
+    } else {
+      toast.info(s.sidebar.pinRequiredToast)
+      navigate('settings', { section: 'security' })
+    }
+  }
 
   return (
     <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line bg-bg/80 px-4 backdrop-blur-md sm:px-5">
@@ -83,13 +107,16 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
             <PanelRightClose className="size-[18px]" />
           )}
         </button>
-        <div className="hidden items-center gap-2 rounded-xl border border-line bg-surface/70 px-3 py-1.5 sm:flex">
+        <h1 className="hidden truncate font-display text-[17px] font-bold leading-6 text-ink sm:block">
+          {pageTitle}
+        </h1>
+        <div className="hidden items-center gap-2 rounded-xl border border-line bg-surface/70 px-3 py-1.5 xl:flex">
           <Store className="size-4 shrink-0 text-brand" />
           <span className="max-w-[170px] truncate text-[12.5px] font-medium text-ink">
             {storeName}
           </span>
         </div>
-        <span className="hidden text-[12px] text-muted xl:inline">
+        <span className="hidden text-[12px] text-muted 2xl:inline">
           {formatDate(Date.now(), 'long', lang)}
         </span>
       </div>
@@ -116,47 +143,53 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
           <Search className="size-[18px]" />
         </button>
 
-        <button
-          type="button"
-          onClick={() => navigate('shifts')}
-          title={s.topbar.shiftTitle}
-          className={cn(
-            'hidden h-10 items-center gap-2 rounded-xl border px-3 text-[12px] font-medium transition md:flex',
-            shiftOpen
-              ? 'border-success/25 bg-success-soft text-success hover:brightness-95'
-              : 'border-line bg-surface/70 text-muted hover:bg-surface hover:text-ink',
-          )}
-        >
-          <span
+        {canViewShift ? (
+          <button
+            type="button"
+            onClick={() => navigate('shifts')}
+            title={s.topbar.shiftTitle}
             className={cn(
-              'size-2 rounded-full',
-              shiftOpen ? 'bg-success' : 'bg-muted/50',
+              'hidden h-10 items-center gap-2 rounded-xl border px-3 text-[12px] font-medium transition md:flex',
+              shiftOpen
+                ? 'border-success/25 bg-success-soft text-success hover:brightness-95'
+                : 'border-line bg-surface/70 text-muted hover:bg-surface hover:text-ink',
             )}
-          />
-          <Wallet className="size-4" />
-          <span>{shiftLabel}</span>
-          {shiftOpen && shiftSummary ? (
-            <span className="num hidden rounded-md bg-black/5 px-1.5 py-0.5 text-[10.5px] opacity-80 xl:inline">
-              {shiftSummary.salesCount}
-            </span>
-          ) : null}
-          <ChevronDown className="size-3.5 opacity-60" />
-        </button>
+          >
+            <span
+              className={cn(
+                'size-2 rounded-full',
+                shiftOpen ? 'bg-success' : 'bg-muted/50',
+              )}
+            />
+            <Wallet className="size-4" />
+            <span>{shiftLabel}</span>
+            {shiftOpen && shiftSummary ? (
+              <span className="num hidden rounded-md bg-black/5 px-1.5 py-0.5 text-[10.5px] opacity-80 xl:inline">
+                {shiftSummary.salesCount}
+              </span>
+            ) : null}
+            <ChevronDown className="size-3.5 opacity-60" />
+          </button>
+        ) : null}
 
-        <button
-          type="button"
-          onClick={() => navigate('inventory', { filter: 'low' })}
-          aria-label={lowStockAria}
-          title={s.topbar.lowStockTitle}
-          className="relative flex size-10 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
-        >
-          <Bell className={cn('size-[18px]', lowStockCount > 0 && 'motion-safe:animate-pulse')} />
-          {lowStockCount > 0 ? (
-            <span className="absolute -end-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold leading-none text-white dark:text-[#2a0b08]">
-              {lowStockCount > 99 ? '99+' : lowStockCount}
-            </span>
-          ) : null}
-        </button>
+        {canViewInventory ? (
+          <button
+            type="button"
+            onClick={() => navigate('inventory', { filter: 'low' })}
+            aria-label={lowStockAria}
+            title={s.topbar.lowStockTitle}
+            className="relative flex size-10 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
+          >
+            <Bell className={cn('size-[18px]', lowStockCount > 0 && 'motion-safe:animate-pulse')} />
+            {lowStockCount > 0 ? (
+              <span className="absolute -end-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold leading-none text-white dark:text-[#2a0b08]">
+                {lowStockCount > 99 ? '99+' : lowStockCount}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
+
+        <span className="mx-0.5 hidden h-7 w-px bg-line md:inline-block" aria-hidden="true" />
 
         <button
           type="button"
@@ -183,11 +216,38 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
           )}
         </button>
 
+        <div
+          className="hidden items-center gap-2 rounded-xl border border-line bg-surface/70 px-2.5 py-1.5 md:flex"
+          title={`${displayName} — ${roleLabel}`}
+        >
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-[11px] font-bold text-brand">
+            {initial}
+          </span>
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="max-w-[110px] truncate text-[12px] font-medium text-ink">
+              {displayName}
+            </span>
+            <span className="max-w-[110px] truncate text-[10px] font-medium text-brand">
+              {roleLabel}
+            </span>
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleLock}
+          aria-label={pinEnabled ? s.sidebar.lockAria : s.sidebar.lockPinHint}
+          title={pinEnabled ? s.sidebar.lock : s.sidebar.lockPinHint}
+          className="flex size-10 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
+        >
+          <Lock className="size-[18px]" />
+        </button>
+
         <button
           type="button"
           onClick={onSignOut}
           aria-label={s.topbar.signOutAria}
-          title={username ? `${s.topbar.signOut} — ${username}` : s.topbar.signOut}
+          title={displayName ? `${s.topbar.signOut} — ${displayName}` : s.topbar.signOut}
           className="flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-muted transition hover:bg-danger-soft hover:text-danger"
         >
           <LogOut className="size-[17px]" />

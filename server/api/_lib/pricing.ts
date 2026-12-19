@@ -12,19 +12,25 @@
  *   the converted cost of one full selected unit (base cost × factor).
  * - Payment-currency line total = qty × unitPriceMinor (no conversion of the
  *   entered price; the invoice is issued in the selected currency).
- * - Invoice-level discount `d = clamp(discountTotalMinor, 0, Σ gross)` is
- *   allocated across lines with `allocateDiscountByLine` (half-up BigInt,
- *   last line absorbs the remainder, leftovers pass back on clamp).
- * - Tax per line: rate = product override ?? ticket default (basis points);
- *   inclusive → `tax = roundDiv(net × bp, 10000 + bp)`, charged = net;
- *   exclusive → `tax = roundDiv(net × bp, 10000)`, charged = net + tax.
+ * - Promotions (3.0): the shared engine picks the single best active
+ *   promotion per line on the pre-discount gross lines. The manual
+ *   invoice-level discount `d = clamp(discountTotalMinor, 0, Σ (gross −
+ *   promo))` is allocated across the post-promo bases with
+ *   `allocateDiscountByLine` (half-up BigInt, last line absorbs the
+ *   remainder, leftovers pass back on clamp); v2 when no promo applies.
+ * - Tax per line on `lineNet = gross − promo − manual`: rate = product
+ *   override ?? ticket default (basis points); inclusive → `tax =
+ *   roundDiv(lineNet × bp, 10000 + bp)`, charged = lineNet; exclusive →
+ *   `tax = roundDiv(lineNet × bp, 10000)`, charged = lineNet + tax.
  *   `convertedSubtotalMinor = Σ gross + (inclusive ? 0 : Σ tax)` and
  *   `totalDueMinor = Σ charged` so `total_due = converted_subtotal - discount`
- *   (DB CHECK).
+ *   (DB CHECK), where discount = promo + manual.
  * - USD accounting amounts: `unitPriceUsdCents = netUsd(unitPriceMinor)`,
- *   `grossUsd = qty × unitPriceUsdCents`, the USD discount allocated by
- *   largest remainder, `net_ex_tax_usd_cents` and legacy profit CHECK
- *   (`profit = net − baseQty × cost`).
+ *   `grossUsd = qty × unitPriceUsdCents`; promo USD per line is
+ *   `netUsd(promo minor)` and the manual USD discount is allocated by
+ *   largest remainder over the line gross USD weights, then clamped to
+ *   each line's gross USD. `net_ex_tax_usd_cents` and legacy profit CHECK
+ *   (`profit = net − baseQty × cost`) are unchanged.
  *
  * Money math lives in `shared/money.ts`: exact BigInt/rational arithmetic.
  * With `discountTotalMinor = 0`, `taxRateBp = 0` and `taxInclusive = false`
@@ -36,6 +42,11 @@ import {
   convertUsdCentsToPaymentMinor,
   netUsdCentsFromPaymentMinor,
 } from '../../../shared/money';
+import {
+  applyPromotions,
+  type AppliedPromotion,
+  type PromotionRule,
+} from '../../../shared/promotions';
 import type { CurrencyCode, FxRate } from '../../../shared/types';
 
 /** One product snapshot as reloaded from the DB for pricing. */
@@ -55,6 +66,8 @@ export interface PriceLineInput {
   onHand: number;
   /** Per-product tax override in basis points; null/undefined → ticket default. */
   taxRateBp?: number | null;
+  /** Product category id (used by category-targeted promotions). */
+  categoryId?: number | null;
 }
 
 /** One priced line in both payment-currency minor and USD cents. */
@@ -75,15 +88,23 @@ export interface PricedLine {
   unitCostUsdCents: number;
   /** `qty × unitPriceUsdCents` (legacy CHECK basis). */
   grossUsdCents: number;
-  /** Allocated share of the invoice discount in USD cents. */
+  /** Allocated share of the invoice discount (promo + manual) in USD cents. */
   discountUsdCents: number;
+  /** Promotion share of the line discount in payment-currency minor units. */
+  promoDiscountMinor: number;
+  /** USD-cent value of `promoDiscountMinor`. */
+  promoDiscountUsdCents: number;
+  /** Applied promotion identity for this line (null when none). */
+  promotionId: number | null;
+  promotionName: string | null;
+  promotionType: string | null;
   /** `grossUsdCents - discountUsdCents` (`sale_items.net_line_total_usd_cents`). */
   netUsdCents: number;
   /** Net line USD total excluding tax. */
   netExTaxUsdCents: number;
   /** `netUsdCents - baseQty × unitCostUsdCents` (legacy profit CHECK). */
   profitUsdCents: number;
-  /** Allocated discount share in payment-currency minor units. */
+  /** Allocated discount share (promo + manual) in payment-currency minor units. */
   allocatedDiscountPaymentMinor: number;
   /** `lineTotalMinor - allocatedDiscountPaymentMinor`. */
   lineNetMinor: number;
@@ -104,10 +125,17 @@ export interface PricedSale {
   subtotalUsdCents: number;
   /** Payment-currency subtotal (gross + exclusive tax). */
   convertedSubtotalMinor: number;
+  /** Total discount (promotion + manual) in payment-currency minor units. */
   discountPaymentMinor: number;
+  /** Promotion-only share of `discountPaymentMinor`. */
+  promoDiscountPaymentMinor: number;
   totalDueMinor: number;
   netUsdCents: number;
   discountUsdCents: number;
+  /** Promotion-only share of `discountUsdCents`. */
+  promoDiscountUsdCents: number;
+  /** Applied promotions aggregated by promotionId ascending. */
+  appliedPromotions: AppliedPromotion[];
   taxUsdCents: number;
   taxPaymentMinor: number;
   taxInclusive: boolean;
@@ -165,8 +193,10 @@ export function priceSale(input: {
   lines: PriceLineInput[];
   paymentCurrency: CurrencyCode;
   rate: FxRate | null;
-  /** Invoice-level discount in payment currency, clamped to `[0, Σ gross]`. */
+  /** Manual invoice-level discount, clamped to `[0, Σ post-promo bases]`. */
   discountTotalMinor?: number;
+  /** Active/known promotion rules; the best single promo applies per line. */
+  promotions?: PromotionRule[];
   /** Default tax rate in basis points (settings.tax_rate_bp). */
   taxRateBp?: number;
   /** Whether entered prices include tax (settings.tax_inclusive === '1'). */
@@ -204,6 +234,7 @@ export function priceSale(input: {
     grossUsdCents: number;
     baseCostUsdCents: number;
     taxRateBp: number;
+    categoryId: number | null;
   }
 
   const intermediate: IntermediateLine[] = [];
@@ -315,35 +346,72 @@ export function priceSale(input: {
       grossUsdCents,
       baseCostUsdCents,
       taxRateBp,
+      categoryId: line.categoryId ?? null,
     });
   }
 
+  // Promotions are evaluated on the pre-discount gross lines; the best
+  // single active promotion per line wins (shared engine, same as client).
+  const promoResult = applyPromotions(
+    intermediate.map((line) => ({
+      productId: line.productId,
+      categoryId: line.categoryId,
+      qty: line.qty,
+      unitPriceMinor: line.unitPriceMinor,
+      grossMinor: line.lineTotalMinor,
+    })),
+    input.promotions ?? [],
+    { currency, rate },
+  );
+  const promoDiscounts = intermediate.map((line, index) => {
+    const raw = promoResult.lines[index]?.promoDiscountMinor ?? 0;
+    const integer = Number.isSafeInteger(raw) ? raw : 0;
+    return Math.min(Math.max(integer, 0), line.lineTotalMinor);
+  });
+  const totalPromoDiscountMinor = promoDiscounts.reduce((sum, value) => sum + value, 0);
+
+  // Manual discount is clamped to the post-promo bases and allocated across
+  // them proportionally (identical to v2 when there are no promotions).
+  const baseForManual = intermediate.map(
+    (line, index) => line.lineTotalMinor - promoDiscounts[index],
+  );
+  const manualBaseTotal = baseForManual.reduce((sum, value) => sum + value, 0);
   const rawDiscount = input.discountTotalMinor ?? 0;
   if (!Number.isSafeInteger(rawDiscount)) {
     throw new PricingError('INVALID_LINE', 'discountTotalMinor must be a safe integer');
   }
-  const appliedDiscount = Math.min(Math.max(rawDiscount, 0), grossTotalMinor);
+  const appliedManualDiscount = Math.min(Math.max(rawDiscount, 0), manualBaseTotal);
 
-  const discountAllocations = allocateDiscountByLine(
-    intermediate.map((line) => line.lineTotalMinor),
-    appliedDiscount,
-  );
+  const manualAllocations = allocateDiscountByLine(baseForManual, appliedManualDiscount);
 
-  const discountUsdCentsTotal = netUsdCentsFromPaymentMinor(appliedDiscount, rate, currency);
+  // USD values per line: promo USD = netUsd(promo minor); manual USD allocated
+  // by largest remainder over the line gross USD weights (exactly the v2
+  // allocation when there are no promotions), then clamped to line gross.
   const lineGrossUsd = intermediate.map((line) => line.grossUsdCents);
   const weightSum = lineGrossUsd.reduce((sum, value) => sum + value, 0);
-  const discountUsdAllocations =
-    discountUsdCentsTotal === 0 || weightSum === 0
+  const promoUsdAllocations = promoDiscounts.map((value) =>
+    netUsdCentsFromPaymentMinor(value, rate, currency),
+  );
+  const manualUsdTotal = netUsdCentsFromPaymentMinor(
+    appliedManualDiscount,
+    rate,
+    currency,
+  );
+  const manualUsdAllocations =
+    appliedManualDiscount === 0 || weightSum === 0
       ? lineGrossUsd.map(() => 0)
-      : allocateByLargestRemainder(lineGrossUsd, discountUsdCentsTotal);
+      : allocateByLargestRemainder(lineGrossUsd, manualUsdTotal);
 
   const pricedLines: PricedLine[] = [];
   let taxPaymentMinorTotal = 0;
   let taxUsdCentsTotal = 0;
   let totalDueMinor = 0;
+  let discountPaymentMinorTotal = 0;
 
   intermediate.forEach((line, index) => {
-    const allocatedDiscountPaymentMinor = discountAllocations[index];
+    const promoDiscountMinor = promoDiscounts[index];
+    const manualDiscountMinor = manualAllocations[index];
+    const allocatedDiscountPaymentMinor = promoDiscountMinor + manualDiscountMinor;
     const lineNetMinor = line.lineTotalMinor - allocatedDiscountPaymentMinor;
     const taxPaymentMinor = Number(
       taxInclusive
@@ -357,17 +425,24 @@ export function priceSale(input: {
           ),
     );
     const chargedMinor = taxInclusive ? lineNetMinor : lineNetMinor + taxPaymentMinor;
-    const discountUsdCents = discountUsdAllocations[index];
+    const promoDiscountUsdCents = promoUsdAllocations[index];
+    const discountUsdCents = Math.min(
+      line.grossUsdCents,
+      promoDiscountUsdCents + manualUsdAllocations[index],
+    );
     const netUsdCents = line.grossUsdCents - discountUsdCents;
     const taxUsdCents = netUsdCentsFromPaymentMinor(taxPaymentMinor, rate, currency);
     const netExTaxUsdCents = taxInclusive
       ? Math.max(0, netUsdCents - taxUsdCents)
       : netUsdCents;
     const profitUsdCents = netUsdCents - line.baseCostUsdCents;
+    const promoLine = promoResult.lines[index];
     if (
       !Number.isSafeInteger(lineNetMinor) ||
       !Number.isSafeInteger(taxPaymentMinor) ||
       !Number.isSafeInteger(chargedMinor) ||
+      !Number.isSafeInteger(discountUsdCents) ||
+      !Number.isSafeInteger(promoDiscountUsdCents) ||
       !Number.isSafeInteger(netUsdCents) ||
       !Number.isSafeInteger(taxUsdCents) ||
       !Number.isSafeInteger(netExTaxUsdCents) ||
@@ -393,6 +468,11 @@ export function priceSale(input: {
       unitCostUsdCents: line.unitCostUsdCents,
       grossUsdCents: line.grossUsdCents,
       discountUsdCents,
+      promoDiscountMinor,
+      promoDiscountUsdCents,
+      promotionId: promoLine?.promotionId ?? null,
+      promotionName: promoLine?.promotionName ?? null,
+      promotionType: promoLine?.promotionType ?? null,
       netUsdCents,
       netExTaxUsdCents,
       profitUsdCents,
@@ -407,12 +487,14 @@ export function priceSale(input: {
     taxPaymentMinorTotal += taxPaymentMinor;
     taxUsdCentsTotal += taxUsdCents;
     totalDueMinor += chargedMinor;
+    discountPaymentMinorTotal += allocatedDiscountPaymentMinor;
   });
 
   if (
     !Number.isSafeInteger(taxPaymentMinorTotal) ||
     !Number.isSafeInteger(taxUsdCentsTotal) ||
-    !Number.isSafeInteger(totalDueMinor)
+    !Number.isSafeInteger(totalDueMinor) ||
+    !Number.isSafeInteger(discountPaymentMinorTotal)
   ) {
     throw new PricingError('INVALID_LINE', 'ticket total exceeds the safe integer range');
   }
@@ -424,7 +506,7 @@ export function priceSale(input: {
   }
   // The DB CHECK requires total_due = converted_subtotal − discount; both
   // sides are derived from the per-line allocations so they agree exactly.
-  const dueFromSubtotal = convertedSubtotalMinor - appliedDiscount;
+  const dueFromSubtotal = convertedSubtotalMinor - discountPaymentMinorTotal;
   if (dueFromSubtotal !== totalDueMinor) {
     throw new PricingError('INVALID_LINE', 'discount allocation did not reconcile');
   }
@@ -434,10 +516,21 @@ export function priceSale(input: {
     rate,
     currency,
   );
-  const discountUsdCents = discountUsdCentsTotal;
+  const discountUsdCents = netUsdCentsFromPaymentMinor(
+    discountPaymentMinorTotal,
+    rate,
+    currency,
+  );
+  const promoDiscountUsdCents = netUsdCentsFromPaymentMinor(
+    totalPromoDiscountMinor,
+    rate,
+    currency,
+  );
   const netUsdCents = subtotalUsdCents - discountUsdCents;
   if (
     !Number.isSafeInteger(subtotalUsdCents) ||
+    !Number.isSafeInteger(discountUsdCents) ||
+    !Number.isSafeInteger(promoDiscountUsdCents) ||
     !Number.isSafeInteger(netUsdCents)
   ) {
     throw new PricingError('INVALID_LINE', 'subtotal exceeds the safe integer range');
@@ -447,10 +540,13 @@ export function priceSale(input: {
     lines: pricedLines,
     subtotalUsdCents,
     convertedSubtotalMinor,
-    discountPaymentMinor: appliedDiscount,
+    discountPaymentMinor: discountPaymentMinorTotal,
+    promoDiscountPaymentMinor: totalPromoDiscountMinor,
     totalDueMinor,
     netUsdCents,
     discountUsdCents,
+    promoDiscountUsdCents,
+    appliedPromotions: promoResult.appliedPromotions,
     taxUsdCents: taxUsdCentsTotal,
     taxPaymentMinor: taxPaymentMinorTotal,
     taxInclusive,

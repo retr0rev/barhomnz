@@ -1,40 +1,75 @@
 ﻿/**
- * Settings page (v2) — five-tab layout over the shop settings store:
- * Store, Currencies & Rates, Tax & Invoicing, Security, and
- * Data & Backup. Deep link `section=<tab>` selects a tab and clears the
- * query so refreshes return to the default tab.
+ * Settings page (v3) — permission-filtered tab layout over the shop settings
+ * store: Store, Currencies & Rates, Tax & Invoicing, Operations, Printers,
+ * Users, Audit log, Security, and Data & Backup.
+ *
+ * Visibility:
+ * - security: every signed-in user (password + PIN lock);
+ * - store / currencies / tax / operations / printers / data: `settings_manage`;
+ * - users: `users_manage`; audit: `audit_view`.
+ *
+ * Deep link `#/settings?section=<tab>` selects an allowed tab and clears the
+ * query; forbidden tabs fall back to the default tab (store for settings
+ * managers, security otherwise).
  */
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   Coins,
   Database,
   Percent,
+  Printer,
+  ScrollText,
   ShieldCheck,
+  SlidersHorizontal,
   Store,
+  Users,
   type LucideIcon,
 } from 'lucide-react'
 import { useI18n } from '../i18n'
 import { tr } from '../i18n/v2/tr'
 import settingsStrings from '../i18n/v2/settings'
 import { navigate } from '../lib/router'
+import { hasPermission } from '../lib/permissions'
 import { cn } from '../lib/cn'
 import { PageHeader, Skeleton } from '../components/kit'
 import { useAppStore } from '../store/useAppStore'
 import { StoreTab } from '../components/settings/StoreTab'
 import { CurrenciesTab } from '../components/settings/CurrenciesTab'
 import { TaxTab } from '../components/settings/TaxTab'
+import { OperationsTab } from '../components/settings/OperationsTab'
+import { PrintersTab } from '../components/settings/PrintersTab'
+import { UsersTab } from '../components/settings/UsersTab'
+import { AuditTab } from '../components/settings/AuditTab'
 import { SecurityTab } from '../components/settings/SecurityTab'
 import { DataTab } from '../components/settings/DataTab'
 
-const SECTION_KEYS = ['store', 'currencies', 'tax', 'security', 'data'] as const
+const SECTION_KEYS = [
+  'store',
+  'currencies',
+  'tax',
+  'operations',
+  'printers',
+  'users',
+  'audit',
+  'security',
+  'data',
+] as const
 type Section = (typeof SECTION_KEYS)[number]
 
-const SECTIONS: readonly { key: Section; icon: LucideIcon }[] = [
-  { key: 'store', icon: Store },
-  { key: 'currencies', icon: Coins },
-  { key: 'tax', icon: Percent },
-  { key: 'security', icon: ShieldCheck },
-  { key: 'data', icon: Database },
+const SECTIONS: readonly {
+  key: Section
+  icon: LucideIcon
+  permission: string | null
+}[] = [
+  { key: 'store', icon: Store, permission: 'settings_manage' },
+  { key: 'currencies', icon: Coins, permission: 'settings_manage' },
+  { key: 'tax', icon: Percent, permission: 'settings_manage' },
+  { key: 'operations', icon: SlidersHorizontal, permission: 'settings_manage' },
+  { key: 'printers', icon: Printer, permission: 'settings_manage' },
+  { key: 'users', icon: Users, permission: 'users_manage' },
+  { key: 'audit', icon: ScrollText, permission: 'audit_view' },
+  { key: 'security', icon: ShieldCheck, permission: null },
+  { key: 'data', icon: Database, permission: 'settings_manage' },
 ]
 
 export default function SettingsPage({
@@ -57,33 +92,51 @@ export default function SettingsPage({
   const unlock = useAppStore((state) => state.unlock)
   const bumpData = useAppStore((state) => state.bumpData)
   const boot = useAppStore((state) => state.boot)
+  const sessionUser = useAppStore((state) => state.sessionUser)
+
+  const visibleSections = SECTIONS.filter(
+    (section) => section.permission === null || hasPermission(sessionUser, section.permission),
+  )
+  const visibleKeys = visibleSections.map((section) => section.key)
+  const visibleSignature = visibleKeys.join(',')
+  const canManageSettings = hasPermission(sessionUser, 'settings_manage')
+  const defaultSection: Section = canManageSettings ? 'store' : 'security'
+  const isOwner =
+    sessionUser?.role === 'owner' || hasPermission(sessionUser, 'data_reset')
 
   const [activeSection, setActiveSection] = useState<Section>(() => {
     const requested = params?.section
-    return requested && (SECTION_KEYS as readonly string[]).includes(requested)
-      ? (requested as Section)
-      : 'store'
+    if (requested && visibleKeys.includes(requested as Section)) {
+      return requested as Section
+    }
+    return defaultSection
   })
 
-  // Deep link: `#/settings?section=security` → open that tab, then clear the query.
+  // Deep link: `#/settings?section=security` → open that tab (if allowed), then clear the query.
   useEffect(() => {
     const requested = params?.section
     if (!requested) return
     setActiveSection(
-      (SECTION_KEYS as readonly string[]).includes(requested)
-        ? (requested as Section)
-        : 'store',
+      visibleKeys.includes(requested as Section) ? (requested as Section) : defaultSection,
     )
     navigate('settings')
-  }, [params?.section])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params?.section, visibleSignature, defaultSection])
+
+  // If the active tab becomes hidden (session user / permissions changed), fall back.
+  useEffect(() => {
+    if (!visibleKeys.includes(activeSection)) setActiveSection(defaultSection)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSection, visibleSignature, defaultSection])
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
     event.preventDefault()
     const rtl = typeof document !== 'undefined' && document.documentElement.dir === 'rtl'
     const step = (event.key === 'ArrowRight' ? 1 : -1) * (rtl ? -1 : 1)
-    const index = SECTION_KEYS.indexOf(activeSection)
-    const next = SECTION_KEYS[(index + step + SECTION_KEYS.length) % SECTION_KEYS.length]
+    const index = visibleKeys.indexOf(activeSection)
+    if (index < 0 || visibleKeys.length === 0) return
+    const next = visibleKeys[(index + step + visibleKeys.length) % visibleKeys.length]
     setActiveSection(next)
     document.getElementById(`settings-tab-${next}`)?.focus()
   }
@@ -93,14 +146,14 @@ export default function SettingsPage({
       <div className="mx-auto w-full max-w-[1120px]">
         <PageHeader title={s.title} description={s.subtitle} />
 
-        {/* Tab strip — five pill buttons with icons */}
+        {/* Tab strip — pill buttons filtered by permission */}
         <div
           role="tablist"
           aria-label={s.tabsAria}
           onKeyDown={handleTabKeyDown}
           className="thin-scroll mb-4 flex gap-1 overflow-x-auto rounded-2xl border border-line bg-surface p-1.5 shadow-soft"
         >
-          {SECTIONS.map(({ key, icon: Icon }) => {
+          {visibleSections.map(({ key, icon: Icon }) => {
             const active = activeSection === key
             return (
               <button
@@ -133,7 +186,18 @@ export default function SettingsPage({
           aria-labelledby={`settings-tab-${activeSection}`}
           className="view-enter"
         >
-          {settings ? (
+          {activeSection === 'security' ? (
+            <SecurityTab
+              pinEnabled={pinEnabled}
+              setPinEnabled={setPinEnabled}
+              lock={lock}
+              unlock={unlock}
+            />
+          ) : activeSection === 'users' ? (
+            <UsersTab currentUsername={sessionUser?.username ?? null} />
+          ) : activeSection === 'audit' ? (
+            <AuditTab />
+          ) : settings ? (
             activeSection === 'store' ? (
               <StoreTab settings={settings} refreshSettings={refreshSettings} />
             ) : activeSection === 'currencies' ? (
@@ -146,18 +210,20 @@ export default function SettingsPage({
               />
             ) : activeSection === 'tax' ? (
               <TaxTab settings={settings} refreshSettings={refreshSettings} />
-            ) : activeSection === 'security' ? (
-              <SecurityTab
-                pinEnabled={pinEnabled}
-                setPinEnabled={setPinEnabled}
-                lock={lock}
-                unlock={unlock}
+            ) : activeSection === 'operations' ? (
+              <OperationsTab
+                settings={settings}
+                settingsRaw={settingsRaw}
+                refreshSettings={refreshSettings}
               />
+            ) : activeSection === 'printers' ? (
+              <PrintersTab settings={settings} refreshSettings={refreshSettings} />
             ) : (
               <DataTab
                 boot={boot}
                 bumpData={bumpData}
                 refreshCategories={refreshCategories}
+                canReset={isOwner}
               />
             )
           ) : (

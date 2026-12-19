@@ -69,6 +69,14 @@ const ar = {
   reasonWrongItem: 'صنف خاطئ',
   reasonChangedMind: 'تغيير الرأي',
   reasonOther: 'أخرى',
+  promoDiscount: 'عروض ترويجية',
+  approxEquivalent: 'ما يعادل',
+  qrLabel: 'رمز الفاتورة',
+  copyText: 'نسخ النص',
+  copied: 'تم نسخ نص الفاتورة',
+  copyFailed: 'تعذّر نسخ النص',
+  shareWhatsapp: 'مشاركة واتساب',
+  shareFailed: 'تعذّر فتح واتساب',
 }
 
 const en: typeof ar = {
@@ -138,6 +146,14 @@ const en: typeof ar = {
   reasonWrongItem: 'Wrong item',
   reasonChangedMind: 'Changed mind',
   reasonOther: 'Other',
+  promoDiscount: 'Promotions',
+  approxEquivalent: 'Equivalent',
+  qrLabel: 'Receipt QR',
+  copyText: 'Copy text',
+  copied: 'Receipt text copied',
+  copyFailed: 'Could not copy the text',
+  shareWhatsapp: 'Share on WhatsApp',
+  shareFailed: 'Could not open WhatsApp',
 }
 
 const receiptStrings = { ar, en }

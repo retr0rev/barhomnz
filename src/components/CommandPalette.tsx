@@ -16,6 +16,7 @@ import {
 import { toast } from 'sonner'
 import { NAV_ITEMS } from '../lib/nav'
 import { navigate } from '../lib/router'
+import { canAccessRoute } from '../lib/permissions'
 import { useAppStore } from '../store/useAppStore'
 import { cn } from '../lib/cn'
 import { useI18n } from '../i18n'
@@ -30,6 +31,8 @@ interface Command {
   keywords: string
   shortcut?: string
   group: 'quick' | 'nav'
+  /** Route permission required for this command (quick actions only). */
+  requires?: string
   run: () => void
 }
 
@@ -49,6 +52,7 @@ export function CommandPalette({
   const theme = useAppStore((state) => state.theme)
   const pinEnabled = useAppStore((state) => state.pinEnabled)
   const lock = useAppStore((state) => state.lock)
+  const sessionUser = useAppStore((state) => state.sessionUser)
 
   const commands = useMemo<Command[]>(() => {
     const c = s.command.commands
@@ -61,6 +65,7 @@ export function CommandPalette({
         keywords: c.newSale.keywords,
         shortcut: 'F2',
         group: 'quick',
+        requires: 'pos',
         run: () => navigate('pos'),
       },
       {
@@ -71,6 +76,7 @@ export function CommandPalette({
         keywords: c.addProduct.keywords,
         shortcut: 'F3',
         group: 'quick',
+        requires: 'products',
         run: () => navigate('products', { action: 'new' }),
       },
       {
@@ -80,6 +86,7 @@ export function CommandPalette({
         icon: ReceiptText,
         keywords: c.addExpense.keywords,
         group: 'quick',
+        requires: 'expenses',
         run: () => navigate('expenses', { action: 'new' }),
       },
       {
@@ -89,6 +96,7 @@ export function CommandPalette({
         icon: Wallet,
         keywords: c.shifts.keywords,
         group: 'quick',
+        requires: 'shifts',
         run: () => navigate('shifts'),
       },
       {
@@ -130,7 +138,9 @@ export function CommandPalette({
         },
       },
     ]
-    const navs: Command[] = NAV_ITEMS.map((item) => {
+    const navs: Command[] = NAV_ITEMS.filter((item) =>
+      canAccessRoute(sessionUser, item.route),
+    ).map((item) => {
       const localized = s.nav.items[item.route]
       return {
         id: `nav-${item.route}`,
@@ -143,8 +153,11 @@ export function CommandPalette({
         run: () => navigate(item.route),
       }
     })
-    return [...actions, ...navs]
-  }, [theme, pinEnabled, toggleTheme, lock, s])
+    const allowedActions = actions.filter(
+      (command) => !command.requires || canAccessRoute(sessionUser, command.requires),
+    )
+    return [...allowedActions, ...navs]
+  }, [theme, pinEnabled, toggleTheme, lock, s, sessionUser])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -215,7 +228,7 @@ export function CommandPalette({
       dir={dir}
     >
       <div
-        className="absolute inset-0 animate-fade-in bg-[#0B1020]/55 backdrop-blur-[3px]"
+        className="absolute inset-0 animate-fade-in bg-[#001b2e]/55 backdrop-blur-[3px]"
         onClick={onClose}
         aria-hidden="true"
       />

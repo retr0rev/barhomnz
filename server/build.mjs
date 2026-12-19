@@ -26,6 +26,12 @@ const result = await build({
   platform: 'node',
   target: 'node22',
   format: 'esm',
+  // Some bundled CommonJS dependencies (iconv-lite / safer-buffer) call
+  // `require('buffer')`. In an ESM output there is no ambient `require`, so
+  // provide one backed by createRequire before esbuild's helpers run.
+  banner: {
+    js: "import { createRequire as __bhCreateRequire } from 'node:module'; const require = __bhCreateRequire(import.meta.url);",
+  },
   // Keep the .mjs extension so Node treats the output as ESM.
   outExtension: { '.js': '.mjs' },
   // Extensionless TS specifiers are the whole reason for bundling.

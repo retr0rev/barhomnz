@@ -1,15 +1,18 @@
 /**
- * Barhomnz 2.0 app shell.
+ * Barhomnz app shell.
  *
  * Flow: session check → LoginPage → store boot (splash / boot error) →
- * PIN lock screen when enabled → shell (Sidebar + Topbar + routed page +
- * CommandPalette) with global shortcuts and sonner toasts.
+ * customer display (standalone `#/display`) or PIN lock screen → shell
+ * (Sidebar + Topbar + routed page + CommandPalette) with global shortcuts
+ * and sonner toasts. Routes the signed-in role cannot open redirect to the
+ * first allowed route.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Toaster } from 'sonner'
 import { useAppStore } from './store/useAppStore'
 import { navigate, useRoute, type Route } from './lib/router'
 import { fetchSession, logout, type SessionUser } from './lib/auth'
+import { canAccessRoute, firstAllowedRoute } from './lib/permissions'
 import { useI18n } from './i18n'
 import { Sidebar } from './components/Sidebar'
 import { Topbar } from './components/Topbar'
@@ -21,12 +24,15 @@ import DashboardPage from './pages/DashboardPage'
 import PosPage from './pages/PosPage'
 import ProductsPage from './pages/ProductsPage'
 import InventoryPage from './pages/InventoryPage'
+import StocktakesPage from './pages/StocktakesPage'
 import SalesPage from './pages/SalesPage'
 import PurchasesPage from './pages/PurchasesPage'
 import ReportsPage from './pages/ReportsPage'
 import ShiftsPage from './pages/ShiftsPage'
 import ExpensesPage from './pages/ExpensesPage'
+import PromotionsPage from './pages/PromotionsPage'
 import SettingsPage from './pages/SettingsPage'
+import CustomerDisplayPage from './pages/CustomerDisplayPage'
 
 function renderPage(route: Route, params: Record<string, string>) {
   switch (route) {
@@ -38,6 +44,8 @@ function renderPage(route: Route, params: Record<string, string>) {
       return <ProductsPage params={params} />
     case 'inventory':
       return <InventoryPage params={params} />
+    case 'stocktakes':
+      return <StocktakesPage />
     case 'sales':
       return <SalesPage params={params} />
     case 'purchases':
@@ -48,6 +56,8 @@ function renderPage(route: Route, params: Record<string, string>) {
       return <ShiftsPage />
     case 'expenses':
       return <ExpensesPage params={params} />
+    case 'promotions':
+      return <PromotionsPage />
     case 'settings':
       return <SettingsPage params={params} />
     default:
@@ -67,6 +77,8 @@ export default function App() {
   const commandOpen = useAppStore((state) => state.commandOpen)
   const setCommandOpen = useAppStore((state) => state.setCommandOpen)
   const resetLockState = useAppStore((state) => state.unlock)
+  const sessionUser = useAppStore((state) => state.sessionUser)
+  const setSessionUser = useAppStore((state) => state.setSessionUser)
   const { route, params } = useRoute()
 
   // `undefined` = still checking for a session; `null` = signed out.
@@ -75,12 +87,14 @@ export default function App() {
   useEffect(() => {
     let cancelled = false
     void fetchSession().then((user) => {
-      if (!cancelled) setSession(user)
+      if (cancelled) return
+      setSession(user)
+      setSessionUser(user)
     })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [setSessionUser])
 
   // Boot the store once a session exists (and again after a fresh sign-in).
   useEffect(() => {
@@ -97,16 +111,37 @@ export default function App() {
     }
   }, [settings, lang])
 
+  const handleSignedIn = useCallback(
+    (user: SessionUser) => {
+      setSession(user)
+      setSessionUser(user)
+    },
+    [setSessionUser],
+  )
+
   const handleSignOut = useCallback(async () => {
     await logout()
     setSession(null)
+    setSessionUser(null)
     resetLockState()
     setCommandOpen(false)
     navigate('dashboard')
-  }, [resetLockState, setCommandOpen])
+  }, [resetLockState, setCommandOpen, setSessionUser])
+
+  // Route guard: a signed-in user may only open routes their role allows
+  // (`display` and `settings` are open to any authenticated user).
+  const routeForbidden =
+    !!session && !!sessionUser && route !== 'display' && !canAccessRoute(sessionUser, route)
+
+  useEffect(() => {
+    if (!routeForbidden || !sessionUser) return
+    const target = firstAllowedRoute(sessionUser) as Route
+    if (target !== route) navigate(target)
+  }, [routeForbidden, route, sessionUser])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (route === 'display') return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         if (unlocked) setCommandOpen(!useAppStore.getState().commandOpen)
@@ -133,19 +168,31 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [unlocked, setCommandOpen])
+  }, [unlocked, setCommandOpen, route])
 
   let content
   if (session === undefined) {
     content = <SplashScreen />
   } else if (session === null) {
-    content = <LoginPage onSignedIn={setSession} />
+    content = <LoginPage onSignedIn={handleSignedIn} />
   } else if (bootLoading || (!settings && !bootError)) {
     content = <SplashScreen />
   } else if (bootError) {
     content = <BootErrorScreen message={bootError} onRetry={() => void boot()} />
+  } else if (route === 'display') {
+    // Standalone customer display (second Tauri window or browser tab at
+    // `#/display`): no shell, no palette. It deliberately skips the in-memory
+    // PIN lock — the second window boots with its own `unlocked` state and
+    // must render unattended; a valid session is still required.
+    content = (
+      <div className="h-screen w-screen overflow-hidden bg-bg text-ink">
+        <CustomerDisplayPage />
+      </div>
+    )
   } else if (pinEnabled && !unlocked) {
     content = <LockScreen />
+  } else if (routeForbidden) {
+    content = <SplashScreen />
   } else {
     content = (
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-ink">

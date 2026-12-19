@@ -8,7 +8,7 @@
  */
 import type { CurrencyCode, ProductUnit } from '../../shared/types'
 import type { ProductSummary } from './api'
-import { convertUsdCentsToCurrencyMinor, type RateInput } from './rates'
+import { convertUsdCentsToCurrencyMinor, roundToStep, type RateInput } from './rates'
 import { maxQtyInUnit } from './cart'
 import {
   calcCartTotals,
@@ -77,56 +77,159 @@ export function rateUnits(rate: RateInput): string | null {
   return typeof text === 'string' && text.trim() ? text : null
 }
 
-/**
- * Default selling price of one `unit` in payment-currency minor units:
- * `convertUsdCentsToCurrencyMinor(salePriceUsdCents × unitFactor, currency, rate)`.
- * Returns `null` when the product has no USD sale price (`<= 0`) or the rate
- * needed for a non-USD currency is missing/invalid — the cashier must then
- * type a manual price.
- */
-export function defaultUnitPriceMinor(
+/** POS price list mode (Feature 6): retail or wholesale defaults. */
+export type PricingMode = 'retail' | 'wholesale'
+
+/** Today's TL/SYP rate inputs used for price resolution/display. */
+export interface PricingRates {
+  TL?: RateInput
+  SYP?: RateInput
+}
+
+/** Inputs controlling how default/display prices are resolved. */
+export interface PricingOptions {
+  mode?: PricingMode
+  rates?: PricingRates | null
+  roundingStepTl?: number
+  roundingStepSyp?: number
+}
+
+/** Resolved base-unit prices in minor units of each currency. */
+export interface ResolvedBasePrices {
+  usdMinor: number | null
+  tlMinor: number | null
+  sypMinor: number | null
+}
+
+function positiveMinor(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
+}
+
+/** Mode-specific base USD cents for one base unit (`null` when unset). */
+function baseUsdMinor(product: ProductSummary, mode: PricingMode): number | null {
+  const sale = positiveMinor(product.salePriceUsdCents)
+  if (mode === 'wholesale') {
+    return positiveMinor(product.wholesalePriceUsdCents) ?? sale
+  }
+  return sale
+}
+
+function resolvePriceForFactor(
   product: ProductSummary,
-  unit: ProductUnit,
+  factor: number,
   currency: CurrencyCode,
-  rate: RateInput,
+  options: PricingOptions,
 ): number | null {
-  const sale = product.salePriceUsdCents ?? 0
-  if (!(sale > 0)) return null
-  const factor = productUnitFactor(product, unit)
-  if (factor === null) return null
-  const usdCents = sale * factor
-  if (!Number.isSafeInteger(usdCents)) return null
+  const mode: PricingMode = options.mode === 'wholesale' ? 'wholesale' : 'retail'
+  const usd = baseUsdMinor(product, mode)
+
+  if (currency === 'USD') {
+    if (usd === null) return null
+    const scaled = usd * factor
+    return Number.isSafeInteger(scaled) ? scaled : null
+  }
+
+  // Fixed per-currency retail prices win over USD conversion in retail mode.
+  if (mode === 'retail') {
+    const fixed =
+      currency === 'TL'
+        ? positiveMinor(product.salePriceTlMinor)
+        : positiveMinor(product.salePriceSypMinor)
+    if (fixed !== null) {
+      const scaled = fixed * factor
+      return Number.isSafeInteger(scaled) ? scaled : null
+    }
+  }
+
+  if (usd === null) return null
+  const scaledUsd = usd * factor
+  if (!Number.isSafeInteger(scaledUsd)) return null
+  const rate = currency === 'TL' ? options.rates?.TL : options.rates?.SYP
+  const units = rateUnits(rate ?? null)
+  if (!units) return null
   try {
-    return convertUsdCentsToCurrencyMinor(
-      usdCents,
-      currency,
-      currency === 'USD' ? null : rateUnits(rate),
-    )
+    const converted = convertUsdCentsToCurrencyMinor(scaledUsd, currency, units)
+    const step =
+      currency === 'TL' ? (options.roundingStepTl ?? 0) : (options.roundingStepSyp ?? 0)
+    return roundToStep(converted, step)
   } catch {
     return null
   }
 }
 
 /**
- * Display price of the product's base unit in the payment currency from
- * `salePriceUsdCents` (null when `salePriceUsdCents <= 0` or rate missing).
+ * Default selling price of one `unit` in the chosen currency under the
+ * active pricing mode: retail fixed TL/SYP prices when set (× unit factor),
+ * otherwise the mode's USD price converted at today's rate and rounded to
+ * the configured rounding step. Returns `null` when no price can be
+ * resolved — the cashier must then type a manual price.
+ */
+export function resolveUnitPriceMinor(
+  product: ProductSummary,
+  unit: ProductUnit,
+  currency: CurrencyCode,
+  options: PricingOptions = {},
+): number | null {
+  const factor = productUnitFactor(product, unit)
+  if (factor === null) return null
+  return resolvePriceForFactor(product, factor, currency, options)
+}
+
+/**
+ * Resolved base-unit prices for all three currencies: `usdMinor` is the
+ * mode's base USD price; TL/SYP use the retail fixed price when present and
+ * otherwise convert + round the USD base.
+ */
+export function resolveBasePrices(
+  product: ProductSummary,
+  options: PricingOptions = {},
+): ResolvedBasePrices {
+  const factor = productUnitFactor(product, productBaseUnit(product)) ?? 1
+  return {
+    usdMinor: resolvePriceForFactor(product, factor, 'USD', options),
+    tlMinor: resolvePriceForFactor(product, factor, 'TL', options),
+    sypMinor: resolvePriceForFactor(product, factor, 'SYP', options),
+  }
+}
+
+/**
+ * Default selling price of one `unit` in payment-currency minor units
+ * (legacy signature kept for callers that pass only the chosen rate).
+ */
+export function defaultUnitPriceMinor(
+  product: ProductSummary,
+  unit: ProductUnit,
+  currency: CurrencyCode,
+  rate: RateInput,
+  options: { mode?: PricingMode; roundingStepMinor?: number } = {},
+): number | null {
+  const roundingStep = options.roundingStepMinor ?? 0
+  return resolveUnitPriceMinor(product, unit, currency, {
+    mode: options.mode ?? 'retail',
+    rates: currency === 'TL' ? { TL: rate } : currency === 'SYP' ? { SYP: rate } : null,
+    roundingStepTl: currency === 'TL' ? roundingStep : 0,
+    roundingStepSyp: currency === 'SYP' ? roundingStep : 0,
+  })
+}
+
+/**
+ * Display price of the product's base unit in the chosen currency (legacy
+ * signature; resolves fixed retail prices / converted + rounded USD prices).
  */
 export function displayBasePriceMinor(
   product: ProductSummary,
   currency: CurrencyCode,
   rate: RateInput,
+  options: { mode?: PricingMode; roundingStepMinor?: number } = {},
 ): number | null {
-  const sale = product.salePriceUsdCents ?? 0
-  if (!(sale > 0)) return null
-  try {
-    return convertUsdCentsToCurrencyMinor(
-      sale,
-      currency,
-      currency === 'USD' ? null : rateUnits(rate),
-    )
-  } catch {
-    return null
-  }
+  const roundingStep = options.roundingStepMinor ?? 0
+  const prices = resolveBasePrices(product, {
+    mode: options.mode ?? 'retail',
+    rates: currency === 'TL' ? { TL: rate } : currency === 'SYP' ? { SYP: rate } : null,
+    roundingStepTl: currency === 'TL' ? roundingStep : 0,
+    roundingStepSyp: currency === 'SYP' ? roundingStep : 0,
+  })
+  return currency === 'USD' ? prices.usdMinor : currency === 'TL' ? prices.tlMinor : prices.sypMinor
 }
 
 /**

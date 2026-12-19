@@ -11,6 +11,30 @@ import type purchasesStrings from '../../i18n/v2/purchases'
 
 export type PurchasesStrings = (typeof purchasesStrings)['ar']
 
+/** Stable reason codes accepted by `POST /api/purchase-returns`. */
+export const RETURN_REASON_CODES = ['damaged', 'expired', 'wrong_item', 'other'] as const
+export type ReturnReasonCode = (typeof RETURN_REASON_CODES)[number]
+
+export function isReturnReasonCode(value: string): value is ReturnReasonCode {
+  return (RETURN_REASON_CODES as readonly string[]).includes(value)
+}
+
+/**
+ * Human label for a return reason: known stable codes are localized, any
+ * custom free text is shown as-is.
+ */
+export function returnReasonLabel(
+  reason: string | null | undefined,
+  strings: PurchasesStrings,
+  lang: Lang,
+): string {
+  const text = reason?.trim() ?? ''
+  if (!text) return ''
+  if (isReturnReasonCode(text)) return strings.returns.reasons[text]
+  if (lang === 'ar' && text === 'other') return strings.returns.reasons.other
+  return text
+}
+
 /** Product/line name with cross-language fallback. */
 export function displayName(
   named: { nameEn: string | null; nameAr: string | null },

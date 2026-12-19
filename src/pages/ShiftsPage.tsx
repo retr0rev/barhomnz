@@ -639,7 +639,7 @@ export default function ShiftsPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
                           onClick={startClose}
-                          className="border-0 bg-[#F5F1E8] text-[#312E81] shadow-md hover:bg-white dark:bg-[#F5F1E8] dark:text-[#312E81]"
+                          className="border-0 bg-[#eef3f9] text-[#001b2e] shadow-md hover:bg-white dark:bg-[#eef3f9] dark:text-[#001b2e]"
                           icon={<Wallet className="size-4" />}
                         >
                           {s.closeShiftButton}

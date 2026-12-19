@@ -57,6 +57,10 @@ const ar = {
         label: 'المخزون',
         description: 'الكميات والحركات وتسويات الجرد',
       },
+      stocktakes: {
+        label: 'الجرد',
+        description: 'جلسات الجرد بالباركود ومراجعة الفروقات',
+      },
       purchases: {
         label: 'المشتريات',
         description: 'أوامر الشراء والموردون',
@@ -73,13 +77,27 @@ const ar = {
         label: 'المصروفات',
         description: 'سجل المصروفات التشغيلية للوردية',
       },
+      promotions: {
+        label: 'العروض الترويجية',
+        description: 'العروض الترويجية والخصومات التلقائية',
+      },
       settings: {
         label: 'الإعدادات',
         description: 'المتجر والعملات والنسخ الاحتياطي',
       },
+      display: {
+        label: 'شاشة العميل',
+        description: 'شاشة العرض الثانية للعميل',
+      },
     },
     collapse: 'طي القائمة الجانبية',
     expand: 'توسيع القائمة الجانبية',
+  },
+  roles: {
+    owner: 'المالك',
+    manager: 'مدير',
+    cashier: 'كاشير',
+    stockkeeper: 'أمين مستودع',
   },
   topbar: {
     searchPlaceholder: 'ابحث أو انتقل…',
@@ -286,6 +304,10 @@ const en: typeof ar = {
         label: 'Inventory',
         description: 'Stock levels, movements and adjustments',
       },
+      stocktakes: {
+        label: 'Stocktakes',
+        description: 'Barcode count sessions and variance review',
+      },
       purchases: {
         label: 'Purchases',
         description: 'Purchase orders, invoices and suppliers',
@@ -302,13 +324,27 @@ const en: typeof ar = {
         label: 'Expenses',
         description: 'Record and review drawer operating expenses',
       },
+      promotions: {
+        label: 'Promotions',
+        description: 'Promotions and automatic discounts',
+      },
       settings: {
         label: 'Settings',
         description: 'Store, currencies, backup and security',
       },
+      display: {
+        label: 'Customer display',
+        description: 'Second-screen customer display',
+      },
     },
     collapse: 'Collapse sidebar',
     expand: 'Expand sidebar',
+  },
+  roles: {
+    owner: 'Owner',
+    manager: 'Manager',
+    cashier: 'Cashier',
+    stockkeeper: 'Stockkeeper',
   },
   topbar: {
     searchPlaceholder: 'Search or jump to…',

@@ -41,9 +41,11 @@ import {
   newClientRequestId,
   refundsApi,
   salesApi,
+  type RefundCreateInput,
   type RefundDtoV2,
   type RefundMethod,
   type SaleDtoV2,
+  type SalePaymentDto,
   type SaleState,
 } from '../lib/api'
 import {
@@ -72,6 +74,7 @@ import { navigate } from '../lib/router'
 import { cn } from '../lib/cn'
 import { saveUrl } from '../lib/download'
 import { computeReturnPreview, computeReturnableLines } from '../lib/returnsPreview'
+import { hasPermission } from '../lib/permissions'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n/en'
 import { fill, tr } from '../i18n/v2/tr'
@@ -92,6 +95,10 @@ import { Skeleton } from '../components/kit/Skeleton'
 import { Switch } from '../components/kit/Switch'
 import { Textarea } from '../components/kit/Textarea'
 import { ReceiptModal } from '../components/ReceiptView'
+import {
+  ManagerApprovalModal,
+  type ManagerApprovalValue,
+} from '../components/ManagerApprovalModal'
 
 type PeriodValue = '1' | '7' | '30' | '0'
 type StatusFilter = 'all' | SaleState
@@ -138,6 +145,10 @@ function returnErrorMessage(err: unknown, s: SalesStrings): string {
         return s.shamcashRequired
       case 'INVALID_RETURN_LINES':
         return s.errInvalidLines
+      case 'APPROVAL_REQUIRED':
+        return s.approvalRequired
+      case 'APPROVAL_INVALID':
+        return s.approvalInvalid
       case 'NETWORK_ERROR':
         return s.errNetwork
       default:
@@ -378,16 +389,36 @@ function SaleDetailContent({
   const state = saleRefundState(sale)
   const cashier = saleCashierName(sale, cashierFallback)
   const lines = sale.lines ?? []
-  const payments = sale.payments ?? []
+  // `SaleDtoV2` intersects the shared and client payment shapes; read the
+  // client shape so the v3 optional row fields (currency, *InvoiceMinor) type.
+  const payments = (sale.payments ?? []) as SalePaymentDto[]
   const taxPaymentMinor = sale.taxPaymentMinor ?? 0
   const discountPaymentMinor = sale.discountPaymentMinor
   const subtotalExTaxMinor = Math.max(taxPaymentMinor > 0 ? sale.convertedSubtotalMinor - taxPaymentMinor : sale.totalDueMinor + discountPaymentMinor, 0)
+  const promoDiscountMinor = sale.promoDiscountPaymentMinor ?? 0
+  const promoDiscountUsdCents = sale.promoDiscountUsdCents ?? 0
+  const appliedPromotions = sale.appliedPromotions ?? []
+  const hasPromoDiscount = promoDiscountMinor > 0 || promoDiscountUsdCents > 0
+  const hasMixedPaymentCurrencies = payments.some((payment) => (payment.currency ?? code) !== code)
 
   let paidTotalMinor = 0
   let changeDueMinor = 0
   if (payments.length > 0) {
     for (const payment of payments) {
-      if (payment.method === 'cash') {
+      const rowCurrency = payment.currency ?? code
+      if (rowCurrency !== code) {
+        // Cross-currency row: invoice-currency values live on the *InvoiceMinor fields.
+        const appliedInvoice = payment.appliedInvoiceMinor ?? payment.amountMinor
+        if (payment.method === 'cash') {
+          const tenderedInvoice = payment.tenderedInvoiceMinor ?? appliedInvoice
+          const changeInvoice =
+            payment.changeInvoiceMinor ?? Math.max(0, tenderedInvoice - appliedInvoice)
+          paidTotalMinor += tenderedInvoice
+          changeDueMinor += changeInvoice
+        } else {
+          paidTotalMinor += appliedInvoice
+        }
+      } else if (payment.method === 'cash') {
         const tendered = payment.tenderedMinor ?? payment.amountMinor
         paidTotalMinor += tendered
         changeDueMinor += payment.changeMinor ?? Math.max(0, tendered - payment.amountMinor)
@@ -511,6 +542,12 @@ function SaleDetailContent({
                             {formatMoney(line.allocatedDiscountPaymentMinor, code, lang)}
                           </span>
                         ) : null}
+                        {(line.promoDiscountMinor ?? 0) > 0 ? (
+                          <span className="font-medium text-brand">
+                            · {s.promoDiscountLabel}{' '}
+                            {formatMoney(-(line.promoDiscountMinor ?? 0), code, lang)}
+                          </span>
+                        ) : null}
                         {lineTaxRate > 0 || lineTaxMinor > 0 ? (
                           <span>
                             · {s.taxLabel}{' '}
@@ -561,6 +598,37 @@ function SaleDetailContent({
             }
             mutedValue={discountPaymentMinor === 0}
           />
+          {hasPromoDiscount ? (
+            <div className="space-y-1 rounded-xl bg-brand-soft px-2.5 py-1.5 text-[11.5px] leading-5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-medium text-brand">{s.promoDiscountLabel}</span>
+                <span className="num font-medium text-brand">
+                  {promoDiscountMinor > 0
+                    ? formatMoney(-promoDiscountMinor, code, lang)
+                    : formatMoney(-promoDiscountUsdCents, 'USD', lang)}
+                </span>
+              </div>
+              {appliedPromotions.length > 0 ? (
+                <ul className="space-y-0.5 text-[10.5px] leading-4 text-muted">
+                  {appliedPromotions.map((promo, index) => (
+                    <li
+                      key={`${promo.promotionId}-${index}`}
+                      className="flex items-center justify-between gap-3"
+                    >
+                      <span className="min-w-0 truncate">
+                        {promo.name || s.promoDiscountLabel}
+                      </span>
+                      {promoDiscountMinor > 0 ? (
+                        <span className="num shrink-0">
+                          {formatMoney(-promo.discountMinor, code, lang)}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
           <TotalRow
             label={
               sale.taxInclusive ? `${s.taxLabel} (${s.taxInclusiveTag})` : s.taxLabel
@@ -605,17 +673,27 @@ function SaleDetailContent({
           <div className="mt-2 divide-y divide-line overflow-hidden rounded-[18px] border border-line bg-surface">
             {payments.map((payment, index) => {
               const Icon = PAYMENT_ICONS[payment.method]
+              const rowCurrency = payment.currency ?? code
+              const isCrossCurrency = rowCurrency !== code
+              const showCurrencyChip = hasMixedPaymentCurrencies || isCrossCurrency
               const reference =
                 payment.reference?.trim() ||
                 (payment.shamcashReceiptNo?.trim()
                   ? `${s.shamcashReceipt}: ${payment.shamcashReceiptNo.trim()}`
                   : '')
+              const tenderedMinor = payment.tenderedMinor
               const showTendered =
                 payment.method === 'cash' &&
-                payment.tenderedMinor !== null &&
-                payment.tenderedMinor !== undefined &&
-                payment.tenderedMinor > 0
-              const changeMinor = payment.changeMinor ?? 0
+                tenderedMinor !== null &&
+                tenderedMinor !== undefined &&
+                tenderedMinor > 0
+              const rowChangeMinor = payment.changeMinor ?? 0
+              const invoiceFallbackChange =
+                isCrossCurrency ? (payment.changeInvoiceMinor ?? 0) : 0
+              const changeMinor = rowChangeMinor > 0 ? rowChangeMinor : invoiceFallbackChange
+              const changeCurrency = rowChangeMinor > 0 ? rowCurrency : code
+              const appliedInvoiceMinor = payment.appliedInvoiceMinor
+              const showApprox = isCrossCurrency && appliedInvoiceMinor !== undefined
               return (
                 <div key={`${payment.id}-${index}`} className="px-4 py-3">
                   <div className="flex items-center gap-3">
@@ -626,9 +704,26 @@ function SaleDetailContent({
                       <Icon className="size-4" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[12.5px] font-medium leading-5 text-ink">
-                        {localizedBi(SALE_PAYMENT_METHOD_LABELS[payment.method], payment.method, lang)}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-[12.5px] font-medium leading-5 text-ink">
+                          {localizedBi(
+                            SALE_PAYMENT_METHOD_LABELS[payment.method],
+                            payment.method,
+                            lang,
+                          )}
+                        </p>
+                        {showCurrencyChip ? (
+                          <span
+                            title={tr(
+                              (CURRENCY_META[rowCurrency] ?? CURRENCY_META.USD).name,
+                              lang,
+                            )}
+                            className="bidi-ltr num inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 text-[10px] font-medium leading-4 text-muted"
+                          >
+                            {rowCurrency}
+                          </span>
+                        ) : null}
+                      </div>
                       {reference ? (
                         <p className="mt-0.5 truncate text-[11px] text-muted">
                           {reference.startsWith(s.shamcashReceipt) ? (
@@ -642,23 +737,33 @@ function SaleDetailContent({
                       ) : null}
                     </div>
                     <span className="num shrink-0 text-[13px] font-semibold text-ink">
-                      {formatMoney(payment.amountMinor, code, lang)}
+                      {formatMoney(payment.amountMinor, rowCurrency, lang)}
                     </span>
                   </div>
-                  {showTendered || changeMinor > 0 ? (
+                  {showApprox || showTendered || changeMinor > 0 ? (
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 ps-11 text-[10.5px] leading-4 text-muted">
+                      {showApprox ? (
+                        <span>
+                          {s.equivalentLabel}:{' '}
+                          <span className="num">
+                            ≈ {formatMoney(appliedInvoiceMinor ?? 0, code, lang)}
+                          </span>
+                        </span>
+                      ) : null}
                       {showTendered ? (
                         <span>
                           {s.tendered}:{' '}
                           <span className="num">
-                            {formatMoney(payment.tenderedMinor ?? 0, code, lang)}
+                            {formatMoney(tenderedMinor ?? 0, rowCurrency, lang)}
                           </span>
                         </span>
                       ) : null}
                       {changeMinor > 0 ? (
                         <span>
                           {s.changeShort}:{' '}
-                          <span className="num">{formatMoney(changeMinor, code, lang)}</span>
+                          <span className="num">
+                            {formatMoney(changeMinor, changeCurrency, lang)}
+                          </span>
                         </span>
                       ) : null}
                     </p>
@@ -807,6 +912,9 @@ function ReturnSaleModal({
 }) {
   const code = sale.paymentCurrency
   const taxInclusive = sale.taxInclusive === true
+  const sessionUser = useAppStore((state) => state.sessionUser)
+  const needsApproval =
+    sessionUser !== null && !hasPermission(sessionUser, 'refunds_manage')
 
   const returnable = useMemo(
     () =>
@@ -826,6 +934,16 @@ function ReturnSaleModal({
   const [showErrors, setShowErrors] = useState(false)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [approvalOpen, setApprovalOpen] = useState(false)
+  const [approvalLoading, setApprovalLoading] = useState(false)
+  const [pendingPayload, setPendingPayload] = useState<RefundCreateInput | null>(null)
+
+  const resetApproval = () => {
+    if (approvalLoading) return
+    setApprovalOpen(false)
+    setApprovalLoading(false)
+    setPendingPayload(null)
+  }
 
   const reasonChips: Array<{ value: ReturnReason; label: string }> = [
     { value: 'defective', label: s.reasonDefective },
@@ -876,10 +994,39 @@ function ReturnSaleModal({
     for (const entry of returnable) next[entry.line.id] = String(entry.remainingQty)
     setQtyInputs(next)
     setFormError(null)
+    resetApproval()
+  }
+
+  const submitPayload = async (payload: RefundCreateInput) => {
+    setSaving(true)
+    setFormError(null)
+    try {
+      await refundsApi.create(sale.id, payload)
+      setApprovalOpen(false)
+      setApprovalLoading(false)
+      setPendingPayload(null)
+      onReturned(sale.id)
+    } catch (err) {
+      if (
+        err instanceof ApiRequestError &&
+        (err.code === 'APPROVAL_REQUIRED' || err.code === 'APPROVAL_INVALID')
+      ) {
+        const message = err.code === 'APPROVAL_REQUIRED' ? s.approvalRequired : s.approvalInvalid
+        setPendingPayload(payload)
+        setApprovalOpen(true)
+        toast.error(message)
+        return
+      }
+      const message = returnErrorMessage(err, s)
+      setFormError(message)
+      toast.error(message)
+    } finally {
+      setSaving(false)
+    }
   }
 
   const submit = async () => {
-    if (saving) return
+    if (saving || approvalLoading) return
     setShowErrors(true)
     setFormError(null)
 
@@ -917,24 +1064,59 @@ function ReturnSaleModal({
       return
     }
 
-    setSaving(true)
+    const payload: RefundCreateInput = {
+      clientRequestId: newClientRequestId(),
+      lines: selected,
+      reason: reasonChip ?? undefined,
+      reasonText: trimmedReasonText || null,
+      refundMethod,
+      shamcashSentConfirmed: refundMethod === 'shamcash' ? shamcashConfirmed : false,
+      note: note.trim() || null,
+    }
+
+    if (needsApproval) {
+      setPendingPayload(payload)
+      setApprovalOpen(true)
+      return
+    }
+
+    await submitPayload(payload)
+  }
+
+  const handleApprovalClose = () => {
+    if (approvalLoading) return
+    setApprovalOpen(false)
+    setPendingPayload(null)
+  }
+
+  const handleApproved = async (approval: ManagerApprovalValue) => {
+    if (approvalLoading || saving) return
+    const payload = pendingPayload
+    if (!payload) return
+    setApprovalLoading(true)
+    setFormError(null)
     try {
-      await refundsApi.create(sale.id, {
-        clientRequestId: newClientRequestId(),
-        lines: selected,
-        reason: reasonChip ?? undefined,
-        reasonText: trimmedReasonText || null,
-        refundMethod,
-        shamcashSentConfirmed: refundMethod === 'shamcash' ? shamcashConfirmed : false,
-        note: note.trim() || null,
-      })
+      await refundsApi.create(sale.id, { ...payload, managerApproval: approval })
+      setApprovalOpen(false)
+      setApprovalLoading(false)
+      setPendingPayload(null)
       onReturned(sale.id)
     } catch (err) {
+      setApprovalLoading(false)
+      if (
+        err instanceof ApiRequestError &&
+        (err.code === 'APPROVAL_REQUIRED' || err.code === 'APPROVAL_INVALID')
+      ) {
+        const message = err.code === 'APPROVAL_REQUIRED' ? s.approvalRequired : s.approvalInvalid
+        setApprovalOpen(true)
+        toast.error(message)
+        return
+      }
       const message = returnErrorMessage(err, s)
+      setApprovalOpen(false)
+      setPendingPayload(null)
       setFormError(message)
       toast.error(message)
-    } finally {
-      setSaving(false)
     }
   }
 
@@ -949,42 +1131,47 @@ function ReturnSaleModal({
   )
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      size="lg"
-      title={s.returnTitleShort}
-      description={
-        <span>
-          <InvoiceNoText template={s.returnDescription} value={sale.receiptNo} />
-        </span>
-      }
-      icon={<RotateCcw className="size-5" />}
-      dismissible={!saving}
-      closeLabel={s.cancel}
-      footer={
-        <>
-          <div className="me-auto flex items-baseline gap-2 text-[11.5px] text-muted">
-            <span>{s.summaryTotal}</span>
-            <span className="num font-display text-[17px] font-semibold text-ink">
-              {formatMoney(preview.refundPaymentMinor, code, lang)}
-            </span>
-          </div>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            {s.cancel}
-          </Button>
-          <Button
-            type="submit"
-            form={RETURN_FORM_ID}
-            icon={<Check className="size-4" />}
-            loading={saving}
-            disabled={returnable.length === 0}
-          >
-            {s.submitReturn}
-          </Button>
-        </>
-      }
-    >
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        size="lg"
+        title={s.returnTitleShort}
+        description={
+          <span>
+            <InvoiceNoText template={s.returnDescription} value={sale.receiptNo} />
+          </span>
+        }
+        icon={<RotateCcw className="size-5" />}
+        dismissible={!saving && !approvalOpen}
+        closeLabel={s.cancel}
+        footer={
+          <>
+            <div className="me-auto flex items-baseline gap-2 text-[11.5px] text-muted">
+              <span>{s.summaryTotal}</span>
+              <span className="num font-display text-[17px] font-semibold text-ink">
+                {formatMoney(preview.refundPaymentMinor, code, lang)}
+              </span>
+            </div>
+            <Button
+              variant="secondary"
+              onClick={onClose}
+              disabled={saving || approvalOpen || approvalLoading}
+            >
+              {s.cancel}
+            </Button>
+            <Button
+              type="submit"
+              form={RETURN_FORM_ID}
+              icon={<Check className="size-4" />}
+              loading={saving}
+              disabled={returnable.length === 0 || approvalOpen || approvalLoading}
+            >
+              {s.submitReturn}
+            </Button>
+          </>
+        }
+      >
       <form id={RETURN_FORM_ID} noValidate onSubmit={handleSubmit} className="space-y-5">
         {/* Returnable items */}
         <section>
@@ -1073,6 +1260,7 @@ function ReturnSaleModal({
                               const value = e.target.value
                               setQtyInputs((prev) => ({ ...prev, [line.id]: value }))
                               setFormError(null)
+                              resetApproval()
                             }}
                             onFocus={(e) => e.currentTarget.select()}
                             inputMode="numeric"
@@ -1125,6 +1313,7 @@ function ReturnSaleModal({
                 onChange={(e) => {
                   setReasonText(e.target.value)
                   setFormError(null)
+                  resetApproval()
                 }}
                 placeholder={s.reasonTextPlaceholder}
                 invalid={showErrors && reasonError !== null}
@@ -1142,6 +1331,7 @@ function ReturnSaleModal({
                     onClick={() => {
                       setReasonChip(active ? null : chip.value)
                       setFormError(null)
+                      resetApproval()
                     }}
                     className={cn(
                       'rounded-full border px-3 py-1 text-[11.5px] font-medium leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -1169,6 +1359,7 @@ function ReturnSaleModal({
                 onChange={(e) => {
                   setRefundMethod(e.target.value as RefundMethod)
                   setFormError(null)
+                  resetApproval()
                 }}
               >
                 {RETURN_REFUND_METHODS.map((method) => (
@@ -1186,7 +1377,10 @@ function ReturnSaleModal({
               </div>
               <Switch
                 checked={restock}
-                onChange={setRestock}
+                onChange={(next) => {
+                  setRestock(next)
+                  resetApproval()
+                }}
                 label={s.restockTitle}
                 id="return-restock"
               />
@@ -1213,6 +1407,7 @@ function ReturnSaleModal({
                   onChange={(e) => {
                     setShamcashConfirmed(e.target.checked)
                     setFormError(null)
+                    resetApproval()
                   }}
                   className="mt-1 size-4 shrink-0 accent-[var(--brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
@@ -1230,7 +1425,10 @@ function ReturnSaleModal({
             <Textarea
               id="return-note"
               value={note}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => {
+                setNote(e.target.value)
+                resetApproval()
+              }}
               placeholder={s.notePlaceholder}
               rows={2}
               maxLength={300}
@@ -1278,7 +1476,16 @@ function ReturnSaleModal({
           </div>
         ) : null}
       </form>
-    </Modal>
+      </Modal>
+      <ManagerApprovalModal
+        open={approvalOpen}
+        onClose={handleApprovalClose}
+        title={s.approvalTitle}
+        description={s.approvalDescription}
+        onApproved={(approval) => void handleApproved(approval)}
+        loading={approvalLoading}
+      />
+    </>
   )
 }
 
@@ -1729,8 +1936,15 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                         {sales.map((sale) => {
                           const code = sale.paymentCurrency
                           const state = saleRefundState(sale)
-                          const methods = Array.from(
-                            new Set((sale.payments ?? []).map((payment) => payment.method)),
+                          const salePayments = (sale.payments ?? []) as SalePaymentDto[]
+                          const paymentChips = Array.from(
+                            new Map(
+                              salePayments.map((payment) => {
+                                const currency = payment.currency ?? code
+                                const key = `${payment.method}:${currency}`
+                                return [key, { key, method: payment.method, currency }] as const
+                              }),
+                            ).values(),
                           )
                           const rowCashier = saleCashierName(sale, cashierFallback)
                           return (
@@ -1766,20 +1980,22 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                                 </span>
                               </td>
                               <td className="px-3.5 py-3.5">
-                                {methods.length === 0 ? (
+                                {paymentChips.length === 0 ? (
                                   <span className="text-muted">—</span>
                                 ) : (
                                   <div className="flex flex-wrap items-center gap-1">
-                                    {methods.map((method) => {
+                                    {paymentChips.map(({ key, method, currency }) => {
                                       const Icon = PAYMENT_ICONS[method]
+                                      const currencyMeta =
+                                        CURRENCY_META[currency] ?? CURRENCY_META.USD
                                       return (
                                         <span
-                                          key={method}
-                                          title={localizedBi(
+                                          key={key}
+                                          title={`${localizedBi(
                                             SALE_PAYMENT_METHOD_LABELS[method],
                                             method,
                                             lang,
-                                          )}
+                                          )} · ${tr(currencyMeta.name, lang)}`}
                                           className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium leading-5 text-muted"
                                         >
                                           <Icon className="size-3" aria-hidden="true" />
@@ -1788,6 +2004,9 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                                             method,
                                             lang,
                                           )}
+                                          <span className="bidi-ltr num text-[10px] opacity-80">
+                                            {currencyMeta.symbol}
+                                          </span>
                                         </span>
                                       )
                                     })}

@@ -41,6 +41,7 @@
  */
 import { getActor, type Actor, type AuthContext } from './_lib/auth';
 import { ApiError, fail } from './_lib/errors';
+import { hasPermission, permissionForRequest } from './_lib/permissions';
 
 export interface MiddlewareContext extends AuthContext {
   data: { actor?: Actor } & Record<string, unknown>;
@@ -121,6 +122,19 @@ export async function onRequest(context: MiddlewareContext): Promise<Response> {
     }
     // Fail closed: an unexpected auth error must never reach a handler.
     return withSecurityHeaders(fail('UNAUTHORIZED', 401, 'Unauthorized'));
+  }
+
+  // Permission check (after authentication, before the CSRF guard):
+  // unauthenticated callers still see 401 above; authenticated callers who
+  // lack the permission for this route get 403 FORBIDDEN.
+  const requiredPermission = permissionForRequest(
+    context.request.method,
+    new URL(context.request.url).pathname,
+  );
+  if (requiredPermission !== null && !hasPermission(actor, requiredPermission)) {
+    return withSecurityHeaders(
+      fail('FORBIDDEN', 403, 'You do not have permission to perform this action'),
+    );
   }
 
   const csrfError = checkMutationOrigin(context.request);

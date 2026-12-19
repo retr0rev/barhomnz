@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BadgePercent, Trash2 } from 'lucide-react'
 import type { CurrencyCode } from '../../../shared/types'
+import type { PromotionRule } from '../../../shared/promotions'
 import type { RateInput } from '../../lib/rates'
 import type { SaleCalcLineInput } from '../../lib/saleCalc'
 import {
@@ -47,6 +48,8 @@ export interface DiscountModalProps {
   grossTotalMinor: number
   discount: DiscountState
   onApply: (next: DiscountState) => void
+  /** Active promotion rules so the preview includes automatic promo discounts. */
+  promotions?: PromotionRule[]
 }
 
 export function DiscountModal({
@@ -60,6 +63,7 @@ export function DiscountModal({
   grossTotalMinor,
   discount,
   onApply,
+  promotions = [],
 }: DiscountModalProps) {
   const { lang } = useI18n()
   const s = tr(posStrings, lang)
@@ -106,11 +110,14 @@ export function DiscountModal({
         currency,
         rate,
         discountTotalMinor: previewDiscount,
+        promotions,
         taxRateBp,
         taxInclusive,
       }),
-    [calcLines, currency, rate, previewDiscount, taxRateBp, taxInclusive],
+    [calcLines, currency, rate, previewDiscount, promotions, taxRateBp, taxInclusive],
   )
+  const previewPromoDiscount = previewTotals.promoDiscountPaymentMinor ?? 0
+  const previewTotalDiscount = previewTotals.discountPaymentMinor
 
   const symbol = CURRENCY_META[currency].symbol
 
@@ -263,8 +270,14 @@ export function DiscountModal({
                 ? `(${formatPercentBp(Math.round(percentValue * 100), 1, lang)})`
                 : ''}
             </span>
-            <span className="num">{formatMoney(-previewDiscount, currency, lang)}</span>
+            <span className="num">{formatMoney(-previewTotalDiscount, currency, lang)}</span>
           </div>
+          {previewPromoDiscount > 0 ? (
+            <div className="flex items-center justify-between ps-2 text-[11.5px] text-accent">
+              <span>{s.cart.promoDiscountRow}</span>
+              <span className="num">{formatMoney(-previewPromoDiscount, currency, lang)}</span>
+            </div>
+          ) : null}
           {previewTotals.taxPaymentMinor > 0 ? (
             <div className="flex items-center justify-between text-muted">
               <span>
@@ -286,7 +299,7 @@ export function DiscountModal({
               {formatMoney(previewTotals.totalDueMinor, currency, lang)}
             </span>
           </div>
-          {currency !== 'USD' && previewDiscount > 0 ? (
+          {currency !== 'USD' && previewTotalDiscount > 0 ? (
             <p className="text-end text-[10.5px] text-muted">
               {fill(s.discount.usdEquivDiscount, {
                 amount: formatMoney(previewTotals.discountUsdCents, 'USD', lang),

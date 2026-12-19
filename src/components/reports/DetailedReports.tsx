@@ -5,16 +5,19 @@
  * the CSV export points at `exportCsvUrl` with the SAME params, so screen and
  * file can never disagree. PDF summaries exist for the daily and profit tabs.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  Archive,
   BadgeDollarSign,
   Check,
   Download,
   History,
+  Hourglass,
   Package,
   Percent,
   ReceiptText,
   RefreshCw,
+  ShoppingCart,
   TrendingUp,
   TriangleAlert,
   Truck,
@@ -26,10 +29,14 @@ import {
   exportCsvUrl,
   reportsApi,
   type DailyReport,
+  type DeadStockReportDto,
+  type InventoryAgeBucketKey,
+  type InventoryAgeReportDto,
   type LowStockRow,
   type ProfitReport,
   type PurchaseReportRow,
   type ReconciliationReport,
+  type ReorderReportDto,
   type ReportExportType,
   type ReportParams,
   type StockRow,
@@ -51,8 +58,10 @@ import {
   generateProfitPdf,
 } from '../../lib/reportPdf'
 import { saveBlob, saveUrl } from '../../lib/download'
+import { navigate } from '../../lib/router'
+import { useAppStore } from '../../store/useAppStore'
 import { useI18n } from '../../i18n'
-import { tr } from '../../i18n/v2/tr'
+import { fill, tr } from '../../i18n/v2/tr'
 import reportsStrings from '../../i18n/v2/reports'
 import {
   Badge,
@@ -67,7 +76,17 @@ import {
   type BadgeTone,
 } from '../kit'
 
-type DetailedTab = 'daily' | 'profit' | 'top' | 'stock' | 'low' | 'recon' | 'purchases'
+type DetailedTab =
+  | 'daily'
+  | 'profit'
+  | 'top'
+  | 'stock'
+  | 'low'
+  | 'recon'
+  | 'purchases'
+  | 'reorder'
+  | 'dead'
+  | 'aging'
 
 const TABS: readonly DetailedTab[] = [
   'daily',
@@ -77,6 +96,9 @@ const TABS: readonly DetailedTab[] = [
   'low',
   'recon',
   'purchases',
+  'reorder',
+  'dead',
+  'aging',
 ]
 
 const EXPORT_TYPES: Record<DetailedTab, ReportExportType> = {
@@ -87,6 +109,19 @@ const EXPORT_TYPES: Record<DetailedTab, ReportExportType> = {
   low: 'low-stock',
   recon: 'reconciliation',
   purchases: 'purchases',
+  reorder: 'reorder',
+  dead: 'dead-stock',
+  aging: 'inventory-age',
+}
+
+/** Inventory-age buckets in display order (backend may omit empty buckets). */
+const AGE_BUCKETS: readonly InventoryAgeBucketKey[] = ['0_30', '31_60', '61_90', '90_plus']
+
+const AGE_BUCKET_TONES: Record<InventoryAgeBucketKey, BadgeTone> = {
+  '0_30': 'brand',
+  '31_60': 'info',
+  '61_90': 'warning',
+  '90_plus': 'danger',
 }
 
 const STOCK_BADGE_TONES: Record<StockStatus, BadgeTone> = {
@@ -120,9 +155,12 @@ type ReportData =
   | { tab: 'low'; low: LowStockRow[] }
   | { tab: 'recon'; recon: ReconciliationReport }
   | { tab: 'purchases'; purchases: PurchaseReportRow[] }
+  | { tab: 'reorder'; reorder: ReorderReportDto }
+  | { tab: 'dead'; dead: DeadStockReportDto }
+  | { tab: 'aging'; aging: InventoryAgeReportDto }
 
 /** Only the params the current report understands, empty values omitted. */
-function csvParams(tab: DetailedTab, filters: Filters): ReportParams {
+function csvParams(tab: DetailedTab, filters: Filters, deadDays: number): ReportParams {
   const range: ReportParams = {}
   if (filters.from) range.from = filters.from
   if (filters.to) range.to = filters.to
@@ -137,6 +175,8 @@ function csvParams(tab: DetailedTab, filters: Filters): ReportParams {
       return { ...range, limit: filters.limit }
     case 'recon':
       return filters.shiftId ? { shiftId: Number(filters.shiftId) } : {}
+    case 'dead':
+      return { days: deadDays }
     default:
       return {}
   }
@@ -205,6 +245,20 @@ export function DetailedReports() {
   const [csvBusy, setCsvBusy] = useState(false)
   const [pdfBusy, setPdfBusy] = useState(false)
 
+  const settings = useAppStore((state) => state.settings)
+  const defaultDeadDays = settings?.deadStockDays ?? 60
+  const [deadDaysInput, setDeadDaysInput] = useState(() => String(defaultDeadDays))
+  const [deadDays, setDeadDays] = useState(defaultDeadDays)
+  const [deadDaysInvalid, setDeadDaysInvalid] = useState(false)
+  const deadTouched = useRef(false)
+
+  // Adopt the saved setting once it arrives, unless the user already edited it.
+  useEffect(() => {
+    if (deadTouched.current || settings?.deadStockDays === undefined) return
+    setDeadDaysInput(String(settings.deadStockDays))
+    setDeadDays(settings.deadStockDays)
+  }, [settings?.deadStockDays])
+
   useEffect(() => {
     let cancelled = false
     setLoading(true)
@@ -262,6 +316,21 @@ export function DetailedReports() {
             if (!cancelled) setData({ tab: 'purchases', purchases })
             break
           }
+          case 'reorder': {
+            const reorder = await reportsApi.reorder()
+            if (!cancelled) setData({ tab: 'reorder', reorder })
+            break
+          }
+          case 'dead': {
+            const dead = await reportsApi.deadStock(deadDays)
+            if (!cancelled) setData({ tab: 'dead', dead })
+            break
+          }
+          case 'aging': {
+            const aging = await reportsApi.inventoryAge()
+            if (!cancelled) setData({ tab: 'aging', aging })
+            break
+          }
         }
       } catch {
         if (cancelled) return
@@ -275,7 +344,7 @@ export function DetailedReports() {
     return () => {
       cancelled = true
     }
-  }, [tab, applied, refreshKey, s])
+  }, [tab, applied, refreshKey, deadDays, s])
 
   function selectTab(next: DetailedTab) {
     if (next === tab) return
@@ -294,8 +363,24 @@ export function DetailedReports() {
     setFilters((current) => ({ ...current, ...patch }))
   }
 
+  function applyDeadDays() {
+    const raw = deadDaysInput.trim()
+    const parsed = Number(raw)
+    if (!/^\d+$/.test(raw) || !Number.isInteger(parsed) || parsed < 1 || parsed > 3650) {
+      setDeadDaysInvalid(true)
+      return
+    }
+    setDeadDaysInvalid(false)
+    deadTouched.current = true
+    if (parsed === deadDays) {
+      setRefreshKey((key) => key + 1)
+    } else {
+      setDeadDays(parsed)
+    }
+  }
+
   const dailyShownDate = filters.date || (data?.tab === 'daily' ? data.daily.date : '')
-  const csvHref = exportCsvUrl(EXPORT_TYPES[tab], csvParams(tab, applied))
+  const csvHref = exportCsvUrl(EXPORT_TYPES[tab], csvParams(tab, applied, deadDays))
 
   async function handleDownloadCsv(): Promise<void> {
     if (csvBusy) return
@@ -497,6 +582,38 @@ export function DetailedReports() {
             </Button>
           </>
         )
+      case 'dead':
+        return (
+          <>
+            <Field
+              label={s.dead.daysLabel}
+              htmlFor="report-dead-days"
+              className="w-full sm:w-52"
+              error={deadDaysInvalid ? s.dead.daysInvalid : null}
+            >
+              <Input
+                id="report-dead-days"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={deadDaysInput}
+                invalid={deadDaysInvalid}
+                onChange={(event) => {
+                  deadTouched.current = true
+                  setDeadDaysInput(event.target.value.replace(/[^\d]/g, ''))
+                  if (deadDaysInvalid) setDeadDaysInvalid(false)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') applyDeadDays()
+                }}
+                className="num"
+              />
+            </Field>
+            <Button icon={<Check className="size-4" />} onClick={applyDeadDays}>
+              {s.apply}
+            </Button>
+          </>
+        )
       default:
         return null
     }
@@ -507,7 +624,9 @@ export function DetailedReports() {
       ? s.todayHint
       : tab === 'profit' || tab === 'top' || tab === 'purchases'
         ? s.rangeHint
-        : null
+        : tab === 'dead'
+          ? s.dead.daysHint
+          : null
 
   function renderDaily(report: DailyReport) {
     const cards = [
@@ -1209,6 +1328,362 @@ export function DetailedReports() {
     )
   }
 
+  function ProductCell({
+    row,
+  }: {
+    row: { nameEn: string | null; nameAr: string | null; sku: string }
+  }) {
+    return (
+      <td className="whitespace-nowrap px-4 py-2.5">
+        <p className="text-[12.5px] font-medium text-ink">
+          {displayName(row, lang, row.sku || DASH)}
+        </p>
+        <p className="num mt-0.5 text-[11px] text-muted">
+          <span dir="ltr">{row.sku || DASH}</span>
+        </p>
+      </td>
+    )
+  }
+
+  function renderReorder(report: ReorderReportDto) {
+    return (
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12px] text-muted">
+          <span className="flex items-center gap-1.5">
+            <ShoppingCart className="size-4 shrink-0 text-brand" aria-hidden="true" />
+            {fill(s.reorder.summary, {
+              lead: formatNumber(report.leadDays, 0, 0, lang),
+              cover: formatNumber(report.coverDays, 0, 0, lang),
+            })}
+          </span>
+          <span className="num">
+            {fill(s.reorder.rowsCount, {
+              count: formatNumber(report.rows.length, 0, 0, lang),
+            })}
+          </span>
+        </div>
+
+        {report.rows.length === 0 ? (
+          <EmptyState
+            compact
+            icon={<ShoppingCart className="size-5" />}
+            title={s.reorder.emptyTitle}
+            description={s.reorder.emptyDesc}
+          />
+        ) : (
+          <ReportTable minWidthClass="min-w-[1320px]">
+            <thead className="border-b border-line bg-surface-2/60">
+              <tr>
+                <th scope="col" className={TH}>
+                  {s.product}
+                </th>
+                <th scope="col" className={TH_END}>
+                  {s.onHand}
+                </th>
+                <th scope="col" className={TH_END}>
+                  {s.reorder.sold30}
+                </th>
+                <th scope="col" className={TH_END}>
+                  {s.reorder.avgDaily}
+                </th>
+                <th scope="col" className={TH_END}>
+                  {s.reorder.daysLeft}
+                </th>
+                <th scope="col" className={TH_END}>
+                  {s.reorder.onOrder}
+                </th>
+                <th scope="col" className={TH_END}>
+                  {s.reorder.suggestedQty}
+                </th>
+                <th scope="col" className={TH_END}>
+                  {s.reorder.unitCost}
+                </th>
+                <th scope="col" className={TH_END}>
+                  {s.reorder.estimatedCost}
+                </th>
+                <th scope="col" className={TH}>
+                  {s.supplier}
+                </th>
+                <th scope="col" className={TH_END}>
+                  <span className="sr-only">{s.reorder.createPo}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {report.rows.map((row) => (
+                <tr key={row.productId} className="transition-colors hover:bg-surface-2/40">
+                  <ProductCell row={row} />
+                  <td className={TD_END}>
+                    {formatQty(row.onHand, lang)} {unitLabel(row.unit, lang)}
+                  </td>
+                  <td className={TD_END_MUTED}>{formatQty(row.sold30, lang)}</td>
+                  <td className={TD_END_MUTED}>
+                    {formatNumber(row.avgDaily, 1, 1, lang)}
+                  </td>
+                  <td className={TD_END_MUTED}>
+                    {row.daysLeft === null ? DASH : formatNumber(row.daysLeft, 1, 0, lang)}
+                  </td>
+                  <td className={TD_END_MUTED}>{formatQty(row.onOrder, lang)}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-end">
+                    <Badge tone="brand" className="num">
+                      {formatQty(row.suggestedQty, lang)}
+                    </Badge>
+                  </td>
+                  <td className={TD_END_MUTED}>{money(row.unitCostUsdCents)}</td>
+                  <td className={TD_END_STRONG}>{money(row.estimatedCostUsdCents)}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                    {row.supplierName || DASH}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-end">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<ShoppingCart className="size-4" />}
+                      onClick={() =>
+                        navigate('purchases', {
+                          newPoProduct: String(row.productId),
+                          newPoQty: String(row.suggestedQty),
+                        })
+                      }
+                    >
+                      {s.reorder.createPo}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </ReportTable>
+        )}
+      </Card>
+    )
+  }
+
+  function renderDeadStock(report: DeadStockReportDto) {
+    const cards = [
+      {
+        label: s.dead.countLabel,
+        value: formatNumber(report.totals.count, 0, 0, lang),
+        icon: <Archive className="size-5" />,
+        tone: 'warning' as const,
+      },
+      {
+        label: s.dead.stockValueLabel,
+        value: money(report.totals.stockValueUsdCents),
+        icon: <Wallet className="size-5" />,
+        tone: 'info' as const,
+      },
+      {
+        label: s.dead.retailValueLabel,
+        value: money(report.totals.retailValueUsdCents),
+        icon: <BadgeDollarSign className="size-5" />,
+        tone: 'success' as const,
+      },
+    ]
+
+    return (
+      <div className="space-y-4">
+        <div className="stagger-children grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {cards.map((card) => (
+            <StatCard
+              key={card.label}
+              label={card.label}
+              value={card.value}
+              icon={card.icon}
+              tone={card.tone}
+            />
+          ))}
+        </div>
+
+        <Card className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12px] text-muted">
+            <span className="flex items-center gap-1.5">
+              <Archive className="size-4 shrink-0 text-brand" aria-hidden="true" />
+              {fill(s.dead.windowLabel, { days: formatNumber(report.days, 0, 0, lang) })}
+            </span>
+          </div>
+
+          {report.rows.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<Archive className="size-5" />}
+              title={s.dead.emptyTitle}
+              description={fill(s.dead.emptyDesc, {
+                days: formatNumber(report.days, 0, 0, lang),
+              })}
+            />
+          ) : (
+            <ReportTable minWidthClass="min-w-[1080px]">
+              <thead className="border-b border-line bg-surface-2/60">
+                <tr>
+                  <th scope="col" className={TH}>
+                    {s.product}
+                  </th>
+                  <th scope="col" className={TH_END}>
+                    {s.onHand}
+                  </th>
+                  <th scope="col" className={TH_END}>
+                    {s.cost}
+                  </th>
+                  <th scope="col" className={TH_END}>
+                    {s.stockValue}
+                  </th>
+                  <th scope="col" className={TH_END}>
+                    {s.dead.retailValue}
+                  </th>
+                  <th scope="col" className={TH}>
+                    {s.dead.lastSold}
+                  </th>
+                  <th scope="col" className={TH_END}>
+                    {s.dead.daysSinceLastSale}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {report.rows.map((row) => (
+                  <tr key={row.productId} className="transition-colors hover:bg-surface-2/40">
+                    <ProductCell row={row} />
+                    <td className={TD_END}>
+                      {formatQty(row.onHand, lang)} {unitLabel(row.unit, lang)}
+                    </td>
+                    <td className={TD_END_MUTED}>{money(row.unitCostUsdCents)}</td>
+                    <td className={TD_END_STRONG}>{money(row.stockValueUsdCents)}</td>
+                    <td className={TD_END_MUTED}>{money(row.retailValueUsdCents)}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                      {row.lastSoldDate
+                        ? formatBusinessDate(row.lastSoldDate, lang)
+                        : s.dead.neverSold}
+                    </td>
+                    <td className={TD_END_MUTED}>
+                      {row.daysSinceLastSale === null
+                        ? DASH
+                        : formatNumber(row.daysSinceLastSale, 0, 0, lang)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </ReportTable>
+          )}
+        </Card>
+      </div>
+    )
+  }
+
+  function renderInventoryAge(report: InventoryAgeReportDto) {
+    const bucketCards = AGE_BUCKETS.map((key, index) => {
+      const bucket = report.buckets.find((entry) => entry.key === key)
+      const icons = [
+        <Package key="0" className="size-5" />,
+        <Hourglass key="1" className="size-5" />,
+        <Hourglass key="2" className="size-5" />,
+        <Archive key="3" className="size-5" />,
+      ]
+      const tones = ['brand', 'info', 'warning', 'danger'] as const
+      return {
+        key,
+        label: s.aging.buckets[key],
+        value: money(bucket?.stockValueUsdCents ?? 0),
+        hint: `${fill(s.aging.bucketUnits, {
+          units: formatNumber(bucket?.units ?? 0, 0, 0, lang),
+        })} · ${fill(s.aging.bucketProducts, {
+          count: formatNumber(bucket?.productsCount ?? 0, 0, 0, lang),
+        })}`,
+        icon: icons[index],
+        tone: tones[index],
+      }
+    })
+
+    return (
+      <div className="space-y-4">
+        <div className="stagger-children grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {bucketCards.map((card) => (
+            <StatCard
+              key={card.key}
+              label={card.label}
+              value={card.value}
+              hint={card.hint}
+              icon={card.icon}
+              tone={card.tone}
+            />
+          ))}
+        </div>
+
+        <Card className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12px] text-muted">
+            <span className="flex items-center gap-1.5">
+              <Hourglass className="size-4 shrink-0 text-brand" aria-hidden="true" />
+              {s.aging.heading}
+            </span>
+            <span className="num">
+              {fill(s.aging.rowsCount, {
+                count: formatNumber(report.rows.length, 0, 0, lang),
+              })}
+            </span>
+          </div>
+
+          {report.rows.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<Hourglass className="size-5" />}
+              title={s.aging.emptyTitle}
+              description={s.aging.emptyDesc}
+            />
+          ) : (
+            <ReportTable minWidthClass="min-w-[1040px]">
+              <thead className="border-b border-line bg-surface-2/60">
+                <tr>
+                  <th scope="col" className={TH}>
+                    {s.product}
+                  </th>
+                  <th scope="col" className={TH_END}>
+                    {s.onHand}
+                  </th>
+                  <th scope="col" className={TH_END}>
+                    {s.stockValue}
+                  </th>
+                  <th scope="col" className={TH}>
+                    {s.dead.lastSold}
+                  </th>
+                  <th scope="col" className={TH_END}>
+                    {s.aging.ageDaysCol}
+                  </th>
+                  <th scope="col" className={TH}>
+                    {s.aging.bucketCol}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {report.rows.map((row) => (
+                  <tr key={row.productId} className="transition-colors hover:bg-surface-2/40">
+                    <ProductCell row={row} />
+                    <td className={TD_END}>
+                      {formatQty(row.onHand, lang)} {unitLabel(row.unit, lang)}
+                    </td>
+                    <td className={TD_END_STRONG}>{money(row.stockValueUsdCents)}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                      {row.lastSoldDate
+                        ? formatBusinessDate(row.lastSoldDate, lang)
+                        : s.dead.neverSold}
+                    </td>
+                    <td className={TD_END_MUTED}>
+                      {fill(s.aging.ageDays, {
+                        days: formatNumber(row.ageDays, 0, 0, lang),
+                      })}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <Badge tone={AGE_BUCKET_TONES[row.bucket]}>
+                        {s.aging.buckets[row.bucket]}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </ReportTable>
+          )}
+        </Card>
+      </div>
+    )
+  }
+
   function renderReport() {
     if (!data) return null
     switch (data.tab) {
@@ -1226,6 +1701,12 @@ export function DetailedReports() {
         return renderRecon(data.recon)
       case 'purchases':
         return renderPurchases(data.purchases)
+      case 'reorder':
+        return renderReorder(data.reorder)
+      case 'dead':
+        return renderDeadStock(data.dead)
+      case 'aging':
+        return renderInventoryAge(data.aging)
     }
   }
 

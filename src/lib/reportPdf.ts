@@ -228,7 +228,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
       bold = false,
       align = rtl ? 'right' : 'left',
       gapAfter = 2,
-      color = [15, 23, 42],
+      color = [0, 27, 46],
     }: ParagraphOptions = {},
   ): void => {
     const text = prepare(rawText, size, bold);
@@ -249,13 +249,13 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
       y += lineHeight;
     }
     y += gapAfter;
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(0, 27, 46);
   };
 
   const drawDivider = (): void => {
     ensureSpace(5);
-    // Barhomnz indigo hairline.
-    doc.setDrawColor(79, 70, 229);
+    // Barhomnz FOREST MIST navy hairline.
+    doc.setDrawColor(29, 63, 88);
     doc.setLineWidth(0.25);
     doc.line(MARGIN_MM, y, PAGE_WIDTH_MM - MARGIN_MM, y);
     y += 4;
@@ -294,10 +294,10 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
       const headerLines = Math.max(1, ...cells.map((lines) => lines.length));
       const headerHeight = headerLines * lineHeight + cellPadding * 2;
       ensureSpace(headerHeight);
-      // Barhomnz brand-soft header tint with deep-indigo labels.
-      doc.setFillColor(238, 242, 255);
+      // Barhomnz brand-soft header tint with deep-navy labels.
+      doc.setFillColor(238, 243, 249);
       doc.rect(MARGIN_MM, y - 0.4, CONTENT_WIDTH_MM, headerHeight, 'F');
-      doc.setTextColor(49, 46, 129);
+      doc.setTextColor(0, 27, 46);
       cells.forEach((lines, index) => {
         const align = columnAlign(table, index);
         const cell = table.header[index] ?? '';
@@ -312,7 +312,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
           });
         });
       });
-      doc.setTextColor(15, 23, 42);
+      doc.setTextColor(0, 27, 46);
       y += headerHeight;
     };
 
@@ -335,7 +335,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
         drawHeader();
       }
       const rowTop = y;
-      doc.setTextColor(15, 23, 42);
+      doc.setTextColor(0, 27, 46);
       prepared.forEach((cell, index) => {
         const align = columnAlign(table, index);
         const slot = MARGIN_MM + physical(index, columns) * colWidth;
@@ -351,15 +351,15 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
         });
       });
       y = rowTop + rowHeight;
-      doc.setDrawColor(229, 231, 235);
+      doc.setDrawColor(214, 226, 238);
       doc.setLineWidth(0.1);
       doc.line(MARGIN_MM, y, PAGE_WIDTH_MM - MARGIN_MM, y);
     }
     y += 4;
   };
 
-  // Header block: deep-indigo title with the Barhomnz amber accent bar.
-  doc.setFillColor(245, 158, 11);
+  // Header block: deep-navy title with the Barhomnz steel accent bar.
+  doc.setFillColor(83, 118, 146);
   doc.rect(PAGE_WIDTH_MM / 2 - 12, MARGIN_MM - 5, 24, 1.2, 'F');
   y = MARGIN_MM + 2;
   drawParagraph(options.title, {
@@ -367,13 +367,13 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
     bold: true,
     align: 'center',
     gapAfter: 2,
-    color: [49, 46, 129],
+    color: [0, 27, 46],
   });
   drawParagraph(options.shopLine ?? (rtl ? 'برهومنز · Barhomnz' : DEFAULT_SHOP_LINE), {
     size: 10,
     align: 'center',
     gapAfter: options.subtitle ? 1 : 3,
-    color: [100, 116, 139],
+    color: [83, 118, 146],
   });
   if (options.subtitle) {
     drawParagraph(options.subtitle, { size: 10, align: 'center', gapAfter: 3 });
@@ -404,7 +404,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
   }
 
   if (options.note) {
-    drawParagraph(options.note, { size: 9, gapAfter: 0, color: [100, 116, 139] });
+    drawParagraph(options.note, { size: 9, gapAfter: 0, color: [83, 118, 146] });
   }
 
   return new Blob([doc.output('arraybuffer')], { type: 'application/pdf' });

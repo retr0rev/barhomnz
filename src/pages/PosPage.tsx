@@ -23,6 +23,7 @@ import {
   CircleCheck,
   History,
   Minus,
+  Monitor,
   PauseCircle,
   Plus,
   ScanBarcode,
@@ -34,12 +35,17 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { CurrencyCode, ProductUnit } from '../../shared/types'
+import type { PromotionRule } from '../../shared/promotions'
 import {
   heldCartsApi,
   parseSettingsV2,
+  printApi,
+  productImageUrl,
   productsApi,
+  promotionsApi,
   type HeldCartDto,
   type ProductSummary,
+  type PromotionDto,
   type SaleDtoV2,
 } from '../lib/api'
 import { maxQtyInUnit, priceIssue, unitPriceFloorMinor } from '../lib/cart'
@@ -49,14 +55,16 @@ import {
   apiErrorText,
   calcTotalsSafe,
   computeDiscountTotalMinor,
-  defaultUnitPriceMinor,
-  displayBasePriceMinor,
   initialUnitForProduct,
   parseHeldPayload,
   rateUnits,
+  resolveBasePrices,
+  resolveUnitPriceMinor,
   unitOptionsForLine,
   type DiscountState,
   type PosLine,
+  type PricingMode,
+  type PricingOptions,
 } from '../lib/cartV2'
 import { CURRENCIES, CURRENCY_META, UNIT_LABELS } from '../lib/constants'
 import {
@@ -68,7 +76,13 @@ import {
   parseMoneyInput,
   toMajorInput,
 } from '../lib/format'
-import { convertUsdCentsToCurrencyMinor, formatRateDisplay, isRateStale } from '../lib/rates'
+import {
+  convertCurrencyMinorToUsdCents,
+  convertUsdCentsToCurrencyMinor,
+  formatRateDisplay,
+  isRateStale,
+} from '../lib/rates'
+import { openCustomerDisplay, publishDisplaySnapshot, type DisplaySnapshotInput } from '../lib/display'
 import { useLoad } from '../lib/hooks'
 import { navigate } from '../lib/router'
 import { CategoryIcon } from '../lib/icons'
@@ -92,7 +106,9 @@ import { HeldCartsModal } from '../components/pos/HeldCartsModal'
 import { PaymentModal } from '../components/pos/PaymentModal'
 import { ReceiptModal } from '../components/ReceiptView'
 
-const FALLBACK_COLOR = '#4F46E5'
+const FALLBACK_COLOR = '#1d3f58'
+const PRICING_MODE_STORAGE_KEY = 'barhomnz-pricing-mode'
+const PAID_DISPLAY_HOLD_MS = 3000
 
 type Lang = 'ar' | 'en'
 
@@ -104,6 +120,74 @@ function biName(
   const primary = lang === 'ar' ? item.nameAr : item.nameEn
   const secondary = lang === 'ar' ? item.nameEn : item.nameAr
   return primary || secondary || fallback
+}
+
+function readStoredPricingMode(): PricingMode {
+  if (typeof window === 'undefined') return 'retail'
+  try {
+    const stored = window.localStorage.getItem(PRICING_MODE_STORAGE_KEY)
+    if (stored === 'wholesale' || stored === 'retail') return stored
+  } catch {
+    /* storage may be unavailable */
+  }
+  return 'retail'
+}
+
+function persistPricingMode(mode: PricingMode): void {
+  try {
+    window.localStorage.setItem(PRICING_MODE_STORAGE_KEY, mode)
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
+function toPromotionRule(dto: PromotionDto): PromotionRule {
+  return {
+    id: dto.id,
+    name: dto.name,
+    type: dto.type,
+    targetType: dto.targetType,
+    productId: dto.productId,
+    categoryId: dto.categoryId,
+    percentBp: dto.percentBp,
+    amountUsdCents: dto.amountUsdCents,
+    minQty: dto.minQty,
+    buyQty: dto.buyQty,
+    getQty: dto.getQty,
+    active: dto.active,
+    startsAt: dto.startsAt,
+    endsAt: dto.endsAt,
+  }
+}
+
+/** Total customer change (invoice-currency minor) from a completed sale. */
+function saleChangeMinorOf(sale: SaleDtoV2): number {
+  const payments = sale.payments ?? []
+  if (payments.length > 0) {
+    let total = 0
+    let found = false
+    for (const payment of payments) {
+      if (payment.method !== 'cash') continue
+      if (
+        typeof payment.changeInvoiceMinor === 'number' &&
+        Number.isFinite(payment.changeInvoiceMinor)
+      ) {
+        total += payment.changeInvoiceMinor
+        found = true
+      } else if (
+        (payment.currency ?? sale.paymentCurrency) === sale.paymentCurrency &&
+        typeof payment.changeMinor === 'number' &&
+        Number.isFinite(payment.changeMinor)
+      ) {
+        total += payment.changeMinor
+        found = true
+      }
+    }
+    if (found) return total
+  }
+  return typeof sale.changeMinor === 'number' && Number.isFinite(sale.changeMinor)
+    ? sale.changeMinor
+    : 0
 }
 
 type IssueCode = 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST'
@@ -197,6 +281,8 @@ function CartLineRow({
   floorMinor,
   issue,
   priceText,
+  promoDiscountMinor,
+  promoName,
   onPriceChange,
   onUnitChange,
   onQtyChange,
@@ -208,6 +294,8 @@ function CartLineRow({
   floorMinor: number | null
   issue: IssueCode | null
   priceText: string
+  promoDiscountMinor: number
+  promoName: string | null
   onPriceChange: (text: string) => void
   onUnitChange: (unit: ProductUnit) => void
   onQtyChange: (qty: number) => void
@@ -226,15 +314,24 @@ function CartLineRow({
 
   return (
     <div className="flex gap-2.5 border-b border-line/70 py-3 last:border-b-0">
-      <div
-        className="flex size-10 shrink-0 items-center justify-center rounded-xl"
-        style={{
-          backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
-          color,
-        }}
-      >
-        <CategoryIcon name={product.categoryIcon} className="size-5" />
-      </div>
+      {product.hasImage ? (
+        <img
+          src={productImageUrl(product.id, product.imageUpdatedAt)}
+          alt=""
+          loading="lazy"
+          className="size-10 shrink-0 rounded-xl object-cover"
+        />
+      ) : (
+        <div
+          className="flex size-10 shrink-0 items-center justify-center rounded-xl"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
+            color,
+          }}
+        >
+          <CategoryIcon name={product.categoryIcon} className="size-5" />
+        </div>
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <p className="line-clamp-2 text-[12.5px] font-medium leading-5 text-ink">{name}</p>
@@ -304,6 +401,16 @@ function CartLineRow({
               : s.cart.issuePriceNotAboveCost}
           </p>
         ) : null}
+        {promoDiscountMinor > 0 ? (
+          <p
+            className="mt-1 truncate text-[10px] font-medium text-accent"
+            title={promoName ?? undefined}
+          >
+            {fill(s.cart.promoLine, {
+              amount: formatMoney(-promoDiscountMinor, currency, lang),
+            })}
+          </p>
+        ) : null}
 
         <div className="mt-2 flex items-center justify-between gap-2">
           <QtyStepper
@@ -350,6 +457,11 @@ export default function PosPage() {
   const [discount, setDiscount] = useState<DiscountState>(null)
   const [note, setNote] = useState('')
   const [currency, setCurrency] = useState<CurrencyCode>(settings.defaultCurrency)
+  const [pricingMode, setPricingMode] = useState<PricingMode>(readStoredPricingMode)
+  const [promotions, setPromotions] = useState<PromotionRule[]>([])
+  const [displayHold, setDisplayHold] = useState(false)
+  const displayHoldRef = useRef(false)
+  const paidHoldTimerRef = useRef<number | null>(null)
 
   const [query, setQuery] = useState('')
   const [categoryId, setCategoryId] = useState<number | 'all'>('all')
@@ -366,6 +478,39 @@ export default function PosPage() {
   const [clearOpen, setClearOpen] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
 
+  /* --------------------------- promotions --------------------------- */
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      try {
+        const rows = await promotionsApi.list({ activeNow: true })
+        if (!cancelled) setPromotions(rows.map(toPromotionRule))
+      } catch {
+        /* promotions are optional; keep the last known list on failure */
+      }
+    }
+    void load()
+    const onFocus = () => {
+      void load()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      cancelled = true
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (paidHoldTimerRef.current !== null) {
+        window.clearTimeout(paidHoldTimerRef.current)
+        paidHoldTimerRef.current = null
+      }
+    },
+    [],
+  )
+
   /* ----------------------------- pricing ---------------------------- */
 
   const rateFor = (code: CurrencyCode) =>
@@ -376,6 +521,16 @@ export default function PosPage() {
   const ratePresent = currency === 'USD' || rate !== null
   const rateStale = currency !== 'USD' && rate !== null && isRateStale(rate)
 
+  const pricingOptions = useMemo<PricingOptions>(
+    () => ({
+      mode: pricingMode,
+      rates: { TL: rates?.TL ?? null, SYP: rates?.SYP ?? null },
+      roundingStepTl: settings.roundingStepTl,
+      roundingStepSyp: settings.roundingStepSyp,
+    }),
+    [pricingMode, rates, settings.roundingStepTl, settings.roundingStepSyp],
+  )
+
   const calcLines = useMemo<SaleCalcLineInput[]>(
     () =>
       lines.map((line) => {
@@ -383,6 +538,7 @@ export default function PosPage() {
         if (!product) {
           return {
             productId: line.productId,
+            categoryId: null,
             qty: line.qty,
             unit: line.unit,
             unitFactor: 1,
@@ -393,6 +549,7 @@ export default function PosPage() {
         }
         return {
           productId: product.id,
+          categoryId: product.categoryId ?? null,
           sku: product.sku,
           nameEn: product.nameEn,
           nameAr: product.nameAr,
@@ -413,10 +570,11 @@ export default function PosPage() {
         currency,
         rate: calcRate,
         discountTotalMinor: 0,
+        promotions,
         taxRateBp: settings.taxRateBp,
         taxInclusive: settings.taxInclusive,
       }),
-    [calcLines, currency, calcRate, settings.taxRateBp, settings.taxInclusive],
+    [calcLines, currency, calcRate, promotions, settings.taxRateBp, settings.taxInclusive],
   )
 
   const discountTotalMinor = useMemo(
@@ -430,6 +588,7 @@ export default function PosPage() {
         currency,
         rate: calcRate,
         discountTotalMinor,
+        promotions,
         taxRateBp: settings.taxRateBp,
         taxInclusive: settings.taxInclusive,
       }),
@@ -438,12 +597,116 @@ export default function PosPage() {
       currency,
       calcRate,
       discountTotalMinor,
+      promotions,
       settings.taxRateBp,
       settings.taxInclusive,
     ],
   )
 
   const hasDiscount = totals.discountPaymentMinor > 0
+  const promoDiscountMinor = totals.promoDiscountPaymentMinor ?? 0
+
+  /* ------------------------ customer display ------------------------ */
+
+  const safeUsdToMinor = (usdCents: number, code: CurrencyCode): number | null => {
+    if (code === 'USD') return usdCents
+    const units = rateUnits(rateFor(code))
+    if (!units) return null
+    try {
+      return convertUsdCentsToCurrencyMinor(usdCents, code, units)
+    } catch {
+      return null
+    }
+  }
+  const safeMinorToUsd = (minor: number, code: CurrencyCode): number | null => {
+    if (code === 'USD') return minor
+    const units = rateUnits(rateFor(code))
+    if (!units) return null
+    try {
+      return convertCurrencyMinorToUsdCents(minor, code, units)
+    } catch {
+      return null
+    }
+  }
+
+  const buildDisplaySnapshot = (
+    state: 'idle' | 'cart' | 'paid',
+    extra?: { receiptNo?: string | null; changeMinor?: number | null },
+  ): DisplaySnapshotInput => {
+    const total = totals.totalDueMinor
+    const usd = safeMinorToUsd(total, currency)
+    const tl = currency === 'TL' ? total : usd !== null ? (safeUsdToMinor(usd, 'TL') ?? 0) : 0
+    const syp = currency === 'SYP' ? total : usd !== null ? (safeUsdToMinor(usd, 'SYP') ?? 0) : 0
+    const displayLines = lines.flatMap((line, index) => {
+      const product = productsById.get(line.productId)
+      if (!product) return []
+      const priced = totals.lines[index]
+      const unitPriceMinor = line.unitPriceMinor ?? 0
+      const lineTotalMinor =
+        priced && priced.productId === line.productId
+          ? priced.grossMinor
+          : line.qty * unitPriceMinor
+      return [
+        {
+          nameAr: product.nameAr ?? null,
+          nameEn: product.nameEn ?? null,
+          qty: line.qty,
+          unitLabel: UNIT_LABELS[line.unit]?.[lang] ?? line.unit,
+          unitPriceMinor,
+          lineTotalMinor,
+        },
+      ]
+    })
+    return {
+      shopNameAr: settings.shopNameAr,
+      shopNameEn: settings.shopNameEn,
+      currency,
+      lines: displayLines,
+      itemCount: totals.itemCount,
+      qtyTotal: totals.qtyTotal,
+      subtotalMinor: totals.convertedSubtotalMinor,
+      discountMinor: totals.discountPaymentMinor,
+      promoDiscountMinor,
+      taxMinor: totals.taxPaymentMinor,
+      totalMinor: total,
+      usdEquivalentMinor: usd,
+      equivalents: { USD: usd ?? 0, TL: tl, SYP: syp },
+      state,
+      receiptNo: extra?.receiptNo ?? null,
+      changeMinor: extra?.changeMinor ?? null,
+    }
+  }
+
+  const liveDisplaySnapshot = useMemo(
+    () => buildDisplaySnapshot(lines.length > 0 ? 'cart' : 'idle'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      lines,
+      productsById,
+      totals,
+      currency,
+      rates,
+      settings.shopNameAr,
+      settings.shopNameEn,
+      lang,
+    ],
+  )
+
+  useEffect(() => {
+    if (displayHoldRef.current) {
+      if (lines.length > 0) {
+        // A new cart started before the paid screen timed out — resume live.
+        if (paidHoldTimerRef.current !== null) {
+          window.clearTimeout(paidHoldTimerRef.current)
+          paidHoldTimerRef.current = null
+        }
+        displayHoldRef.current = false
+        setDisplayHold(false)
+      }
+      return
+    }
+    publishDisplaySnapshot(liveDisplaySnapshot)
+  }, [liveDisplaySnapshot, displayHold, lines.length])
 
   /* --------------------------- product grid ------------------------- */
 
@@ -557,12 +820,7 @@ export default function PosPage() {
       return
     }
     const qty = Math.min(Math.max(Math.trunc(addQty), 1), maxQty)
-    const defaultPrice = defaultUnitPriceMinor(
-      product,
-      unit,
-      currency,
-      currency === 'USD' ? null : rate,
-    )
+    const defaultPrice = resolveUnitPriceMinor(product, unit, currency, pricingOptions)
     setLines((previous) =>
       previous.some((line) => line.productId === product.id)
         ? previous
@@ -595,12 +853,7 @@ export default function PosPage() {
       toast.error(fill(s.pos.unavailableToast, { name: productName(product) }))
       return
     }
-    const nextPrice = defaultUnitPriceMinor(
-      product,
-      newUnit,
-      currency,
-      currency === 'USD' ? null : rate,
-    )
+    const nextPrice = resolveUnitPriceMinor(product, newUnit, currency, pricingOptions)
     setLines((previous) =>
       previous.map((line) =>
         line.productId === productId
@@ -648,16 +901,11 @@ export default function PosPage() {
     setQuery('')
   }
 
-  const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
-    if (nextCurrency === currency) return
-    setCurrency(nextCurrency)
-    // Prices are entered in the payment currency: recompute every line's
-    // default price in the new currency and drop manual overrides.
-    const nextRate = nextCurrency === 'USD' ? null : rateFor(nextCurrency)
+  const applyLineDefaults = (nextCurrency: CurrencyCode, options: PricingOptions) => {
     const nextLines = lines.map((line) => {
       const product = productsById.get(line.productId)
       const defaultPrice = product
-        ? defaultUnitPriceMinor(product, line.unit, nextCurrency, nextRate)
+        ? resolveUnitPriceMinor(product, line.unit, nextCurrency, options)
         : null
       return { ...line, unitPriceMinor: defaultPrice }
     })
@@ -668,8 +916,24 @@ export default function PosPage() {
         line.unitPriceMinor !== null ? toMajorInput(line.unitPriceMinor, nextCurrency) : ''
     }
     setPriceTexts(nextTexts)
+  }
+
+  const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
+    if (nextCurrency === currency) return
+    setCurrency(nextCurrency)
+    // Prices are entered in the payment currency: recompute every line's
+    // default price in the new currency and drop manual overrides.
+    applyLineDefaults(nextCurrency, pricingOptions)
     // Fixed-amount discounts are denominated in the payment currency.
     if (discount?.kind === 'amount') setDiscount(null)
+  }
+
+  const handlePricingModeChange = (nextMode: PricingMode) => {
+    if (nextMode === pricingMode) return
+    setPricingMode(nextMode)
+    persistPricingMode(nextMode)
+    // Switching price lists resets every line to the mode's default price.
+    applyLineDefaults(currency, { ...pricingOptions, mode: nextMode })
   }
 
   /* ---------------------------- checkout ---------------------------- */
@@ -714,6 +978,35 @@ export default function PosPage() {
   }
 
   const handleSaleSuccess = (sale: SaleDtoV2) => {
+    // Customer display: hold the "paid" snapshot for ~3s before idle/cart.
+    const paidSnapshot = buildDisplaySnapshot('paid', {
+      receiptNo: sale.receiptNo || null,
+      changeMinor: saleChangeMinorOf(sale),
+    })
+    displayHoldRef.current = true
+    setDisplayHold(true)
+    if (paidHoldTimerRef.current !== null) window.clearTimeout(paidHoldTimerRef.current)
+    paidHoldTimerRef.current = window.setTimeout(() => {
+      paidHoldTimerRef.current = null
+      displayHoldRef.current = false
+      setDisplayHold(false)
+    }, PAID_DISPLAY_HOLD_MS)
+    publishDisplaySnapshot(paidSnapshot)
+
+    // Receipt printer / cash drawer automation (non-blocking).
+    const hasCashPayment = (sale.payments ?? []).some((payment) => payment.method === 'cash')
+    if (settings.autoPrintReceipt) {
+      void printApi
+        .printReceipt(sale.id, {
+          openDrawer: hasCashPayment && settings.autoOpenDrawer,
+        })
+        .catch(() => {
+          toast.warning(s.toasts.autoPrintFailed)
+        })
+    } else if (settings.autoOpenDrawer && hasCashPayment) {
+      void printApi.openDrawer().catch(() => {})
+    }
+
     setPaymentOpen(false)
     setReceiptSale(sale)
     setReceiptOpen(true)
@@ -722,6 +1015,11 @@ export default function PosPage() {
     void heldLoad.reload()
     bumpData()
     toast.success(fill(s.toasts.saleDone, { no: sale.receiptNo }))
+  }
+
+  const handleOpenDisplay = async () => {
+    const opened = await openCustomerDisplay()
+    if (!opened) toast.error(s.pos.displayOpenFailed)
   }
 
   const closeReceipt = () => {
@@ -784,7 +1082,6 @@ export default function PosPage() {
       return
     }
     const targetCurrency = payload.currency
-    const targetRate = rateFor(targetCurrency)
     const nextLines: PosLine[] = []
     let skipped = 0
     let clamped = false
@@ -815,7 +1112,7 @@ export default function PosPage() {
       if (qty !== item.qty) clamped = true
       if (unitChanged) adjustedUnit = true
       const price = unitChanged
-        ? defaultUnitPriceMinor(product, unit, targetCurrency, targetRate)
+        ? resolveUnitPriceMinor(product, unit, targetCurrency, pricingOptions)
         : item.unitPriceMinor !== null &&
             Number.isSafeInteger(item.unitPriceMinor) &&
             item.unitPriceMinor > 0
@@ -924,13 +1221,14 @@ export default function PosPage() {
 
   const productsReady = productsLoad.data !== null
   const checkoutSymbol = CURRENCY_META[currency].symbol
-  const discountButtonLabel = hasDiscount
-    ? discount?.kind === 'percent'
-      ? fill(s.cart.discountPercentLabel, {
-          percent: formatPercentBp(Math.round(discount.percent * 100), 1, lang),
-        })
-      : s.cart.discountLabel
-    : s.cart.discountAdd
+  const discountButtonLabel =
+    discount !== null
+      ? discount.kind === 'percent'
+        ? fill(s.cart.discountPercentLabel, {
+            percent: formatPercentBp(Math.round(discount.percent * 100), 1, lang),
+          })
+        : s.cart.discountLabel
+      : s.cart.discountAdd
 
   return (
     <div className="flex h-full min-h-0 gap-4 p-4 xl:gap-5 xl:p-5">
@@ -941,6 +1239,15 @@ export default function PosPage() {
           description={s.pos.description}
           actions={
             <>
+              <Button
+                variant="secondary"
+                icon={<Monitor className="size-4" />}
+                aria-label={s.pos.displayButton}
+                title={s.pos.displayButton}
+                onClick={() => void handleOpenDisplay()}
+              >
+                {s.pos.displayButton}
+              </Button>
               <Button
                 variant="secondary"
                 icon={<History className="size-4" />}
@@ -1167,8 +1474,39 @@ export default function PosPage() {
                 s.pos.uncategorized,
               )
               const name = productName(product)
-              const salePrice = product.salePriceUsdCents ?? 0
-              const basePrice = displayBasePriceMinor(product, currency, calcRate)
+              const resolved = resolveBasePrices(product, pricingOptions)
+              const activePrice =
+                currency === 'USD'
+                  ? resolved.usdMinor
+                  : currency === 'TL'
+                    ? resolved.tlMinor
+                    : resolved.sypMinor
+              const fallbackUsdPrice =
+                activePrice === null && resolved.usdMinor !== null ? resolved.usdMinor : null
+              const hasSalePrice = activePrice !== null || fallbackUsdPrice !== null
+              const equivalents = CURRENCIES.filter((code) => code !== currency)
+                .map((code) => ({
+                  code,
+                  minor:
+                    code === 'USD'
+                      ? resolved.usdMinor
+                      : code === 'TL'
+                        ? resolved.tlMinor
+                        : resolved.sypMinor,
+                }))
+                .filter(
+                  (entry): entry is { code: CurrencyCode; minor: number } => entry.minor !== null,
+                )
+              const equivalentList =
+                fallbackUsdPrice !== null
+                  ? equivalents.filter((entry) => entry.code !== 'USD')
+                  : equivalents
+              const equivalentsText =
+                equivalentList.length > 0
+                  ? `≈ ${equivalentList
+                      .map((entry) => formatMoney(entry.minor, entry.code, lang))
+                      .join(' · ')}`
+                  : null
               const costUsd = product.costUsdCents ?? 0
               let costFormatted = formatMoney(costUsd, 'USD', lang)
               if (currency !== 'USD') {
@@ -1200,15 +1538,24 @@ export default function PosPage() {
                   className="group relative flex flex-col rounded-[18px] border border-line bg-surface p-3 text-start shadow-soft transition-all duration-150 hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-lift active:translate-y-0 active:scale-[0.985] disabled:pointer-events-none disabled:opacity-55"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div
-                      className="flex size-11 items-center justify-center rounded-2xl"
-                      style={{
-                        backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
-                        color,
-                      }}
-                    >
-                      <CategoryIcon name={iconName} className="size-[22px]" />
-                    </div>
+                    {product.hasImage ? (
+                      <img
+                        src={productImageUrl(product.id, product.imageUpdatedAt)}
+                        alt=""
+                        loading="lazy"
+                        className="size-11 shrink-0 rounded-2xl object-cover"
+                      />
+                    ) : (
+                      <div
+                        className="flex size-11 items-center justify-center rounded-2xl"
+                        style={{
+                          backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
+                          color,
+                        }}
+                      >
+                        <CategoryIcon name={iconName} className="size-[22px]" />
+                      </div>
+                    )}
                     <div className="flex flex-col items-end gap-1">
                       {product.isFavorite ? (
                         <Star className="size-3.5 fill-accent text-accent" />
@@ -1240,16 +1587,16 @@ export default function PosPage() {
                   </div>
                   <div className="mt-2 flex items-end justify-between gap-2">
                     <div className="min-w-0">
-                      {salePrice > 0 ? (
+                      {hasSalePrice ? (
                         <>
                           <p className="num truncate font-display text-[15px] font-semibold leading-6 text-ink">
-                            {basePrice !== null
-                              ? formatMoney(basePrice, currency, lang)
-                              : formatMoney(salePrice, 'USD', lang)}
+                            {activePrice !== null
+                              ? formatMoney(activePrice, currency, lang)
+                              : formatMoney(fallbackUsdPrice as number, 'USD', lang)}
                           </p>
-                          {currency !== 'USD' && basePrice !== null ? (
-                            <p className="num text-[10px] text-muted">
-                              {formatMoney(salePrice, 'USD', lang)}
+                          {equivalentsText ? (
+                            <p className="num truncate text-[10px] text-muted" title={equivalentsText}>
+                              {equivalentsText}
                             </p>
                           ) : null}
                           <p className="num truncate text-[10px] text-muted">
@@ -1323,6 +1670,27 @@ export default function PosPage() {
             </div>
           </div>
 
+          <div className="flex items-center justify-between gap-2 border-b border-line bg-surface-2/40 px-4 py-2">
+            <span className="text-[11px] font-medium text-muted">{s.pos.pricingModeLabel}</span>
+            <Segmented
+              size="sm"
+              value={pricingMode}
+              onChange={(value) => handlePricingModeChange(value as PricingMode)}
+              options={[
+                {
+                  value: 'retail',
+                  label: s.pos.pricingModeRetail,
+                  title: s.pos.pricingModeRetailTitle,
+                },
+                {
+                  value: 'wholesale',
+                  label: s.pos.pricingModeWholesale,
+                  title: s.pos.pricingModeWholesaleTitle,
+                },
+              ]}
+            />
+          </div>
+
           <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4">
             {lines.length === 0 ? (
               <EmptyState
@@ -1333,7 +1701,7 @@ export default function PosPage() {
                 className="py-10"
               />
             ) : (
-              lines.map((line) => {
+              lines.map((line, index) => {
                 const product = productsById.get(line.productId)
                 if (!product) {
                   return (
@@ -1357,6 +1725,8 @@ export default function PosPage() {
                   effectiveRate,
                 )
                 const issue = priceIssue(line.unitPriceMinor, floorMinor)
+                const priced = totals.lines[index]
+                const matchesLine = priced !== undefined && priced.productId === line.productId
                 return (
                   <CartLineRow
                     key={line.productId}
@@ -1366,6 +1736,8 @@ export default function PosPage() {
                     floorMinor={floorMinor}
                     issue={issue}
                     priceText={priceTexts[line.productId] ?? ''}
+                    promoDiscountMinor={matchesLine ? priced.promoDiscountMinor : 0}
+                    promoName={matchesLine ? priced.promotionName : null}
                     onPriceChange={(text) => handlePriceChange(line.productId, text)}
                     onUnitChange={(unit) => handleUnitChange(line.productId, unit)}
                     onQtyChange={(qty) => setLineQty(line.productId, qty)}
@@ -1413,6 +1785,14 @@ export default function PosPage() {
                   <span>{s.cart.discountRow}</span>
                   <span className="num">
                     {formatMoney(-totals.discountPaymentMinor, currency, lang)}
+                  </span>
+                </div>
+              ) : null}
+              {promoDiscountMinor > 0 ? (
+                <div className="flex items-center justify-between ps-3 text-[11px] text-accent">
+                  <span>{s.cart.promoDiscountRow}</span>
+                  <span className="num">
+                    {formatMoney(-promoDiscountMinor, currency, lang)}
                   </span>
                 </div>
               ) : null}
@@ -1509,6 +1889,7 @@ export default function PosPage() {
         grossTotalMinor={grossTotals.grossTotalMinor}
         discount={discount}
         onApply={setDiscount}
+        promotions={promotions}
       />
 
       <HeldCartsModal
@@ -1590,6 +1971,7 @@ export default function PosPage() {
         totals={totals}
         currency={currency}
         rate={calcRate}
+        rates={rates ? { TL: rates.TL, SYP: rates.SYP } : null}
         note={note}
         onNoteChange={setNote}
         onSuccess={handleSaleSuccess}

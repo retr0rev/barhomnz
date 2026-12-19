@@ -76,6 +76,13 @@ const taxRateBp = z
 
 const barcode = z.string().trim().max(64).nullable().optional();
 
+/**
+ * Optional nullable price in minor units (v3 fixed per-currency prices and
+ * wholesale price): absent = untouched/omitted, `null` = clear, otherwise a
+ * non-negative safe integer.
+ */
+const nullablePriceMinor = nonNegativeInt.nullable().optional();
+
 /* ------------------------------------------------------------------ */
 /* Products                                                            */
 /* ------------------------------------------------------------------ */
@@ -97,6 +104,9 @@ export const productCreateV2 = z
     unitFactors: unitFactors.optional(),
     active: z.boolean().optional(),
     salePriceUsdCents: nonNegativeInt.optional(),
+    wholesalePriceUsdCents: nullablePriceMinor,
+    salePriceTlMinor: nullablePriceMinor,
+    salePriceSypMinor: nullablePriceMinor,
     barcode,
     description: optionalText(1000),
     taxRateBp,
@@ -120,6 +130,9 @@ export const productPatchV2 = z.object({
   unitFactors: unitFactors.optional(),
   active: z.boolean().optional(),
   salePriceUsdCents: nonNegativeInt.optional(),
+  wholesalePriceUsdCents: nullablePriceMinor,
+  salePriceTlMinor: nullablePriceMinor,
+  salePriceSypMinor: nullablePriceMinor,
   barcode,
   description: optionalText(1000),
   taxRateBp,

@@ -16,7 +16,7 @@ import {
   type ParsedSettingsV2,
   type SettingsMap,
 } from '../lib/api'
-import { pinStatus } from '../lib/auth'
+import { pinStatus, type SessionUser } from '../lib/auth'
 
 export type Theme = 'light' | 'dark'
 
@@ -39,6 +39,8 @@ interface AppState {
   unlocked: boolean
   commandOpen: boolean
   dataVersion: number
+  /** Signed-in user (role + permissions), kept in memory only. */
+  sessionUser: SessionUser | null
 
   boot: () => Promise<void>
   refreshSettings: () => Promise<void>
@@ -51,6 +53,7 @@ interface AppState {
   unlock: () => void
   setCommandOpen: (open: boolean) => void
   bumpData: () => void
+  setSessionUser: (user: SessionUser | null) => void
 }
 
 export const THEME_STORAGE_KEY = 'barhomnz-theme'
@@ -94,6 +97,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   unlocked: true,
   commandOpen: false,
   dataVersion: 0,
+  sessionUser: null,
 
   boot: async () => {
     set({ bootLoading: true, bootError: null })
@@ -200,4 +204,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   setCommandOpen: (commandOpen) => set({ commandOpen }),
 
   bumpData: () => set((state) => ({ dataVersion: state.dataVersion + 1 })),
+
+  setSessionUser: (sessionUser) => set({ sessionUser }),
 }))

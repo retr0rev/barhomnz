@@ -3,14 +3,15 @@
  *
  * Renders from the immutable receipt snapshot (`saleToReceiptDto` /
  * `refundToReceiptDto`) or directly from a `SaleDto` / `RefundDto`. Always
- * uses paper colours (white paper, dark ink, brand indigo accent) so it
+ * uses paper colours (white paper, dark ink, FOREST MIST navy accent) so it
  * looks identical in dark mode and when printed.
  *
  * `ReceiptModal` exposes Close / Print / Download PDF and is what the POS
  * and Sales pages import.
  */
-import { useMemo, useState } from 'react'
-import { Download, Printer, ReceiptText } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Copy, Download, MessageCircle, Printer, ReceiptText } from 'lucide-react'
+import QRCode from 'qrcode'
 import { toast } from 'sonner'
 import type { CurrencyCode, ProductUnit, ReceiptDto, SaleDto } from '../../shared/types'
 import type { ParsedSettingsV2, RefundDtoV2, RefundMethod, SaleDtoV2 } from '../lib/api'
@@ -21,6 +22,12 @@ import {
   type ReceiptItemDtoV2,
   type ReceiptPaymentDto,
 } from '../lib/receiptFromSale'
+import {
+  buildReceiptShareText,
+  type ReceiptShareInput,
+  type ReceiptSharePayment,
+} from '../lib/receiptShare'
+import { openExternal } from '../lib/external'
 import { receiptElementToPdfBlob } from '../lib/receiptDomPdf'
 import { saveBlob } from '../lib/download'
 import {
@@ -114,6 +121,111 @@ function shopInfoFromSettings(settings: ParsedSettingsV2 | null | undefined) {
     phone: settings.shopPhone || null,
     address: settings.shopAddressEn || settings.shopAddressAr || null,
   }
+}
+
+/** v3 optional receipt fields (promo totals / applied promotions). */
+interface ReceiptV3Extras {
+  promoDiscountPaymentMinor?: number
+  promoDiscountUsdCents?: number
+  appliedPromotions?: Array<{
+    promotionId?: number
+    name?: string | null
+    type?: string | null
+    discountMinor?: number | null
+  }>
+  originalReceiptNo?: string | null
+}
+
+/** Payment row extended with the v3 cross-currency fields. */
+type DisplayPayment = ReceiptPaymentDto & {
+  currency?: CurrencyCode
+  appliedInvoiceMinor?: number | null
+  tenderedInvoiceMinor?: number | null
+  changeInvoiceMinor?: number | null
+}
+
+/** Compact QR payload printed on the receipt paper (and encoded in the QR). */
+function qrPayloadFor(
+  receipt: { receiptNo: string; businessDate: string; currency: CurrencyCode; totalDueMinor: number },
+  shopName: string,
+): string {
+  return `BH|${receipt.receiptNo}|${receipt.businessDate}|${receipt.currency}|${receipt.totalDueMinor}|${shopName}`
+}
+
+// Module-level caches: a receipt re-render (or reopening the same receipt)
+// reuses the already generated SVG data URL and dedupes in-flight work.
+const qrDataCache = new Map<string, string>()
+const qrPending = new Map<string, Promise<string | null>>()
+
+function generateQrDataUrl(payload: string): Promise<string | null> {
+  const cached = qrDataCache.get(payload)
+  if (cached) return Promise.resolve(cached)
+  const pending = qrPending.get(payload)
+  if (pending) return pending
+  const promise = QRCode.toString(payload, { type: 'svg', margin: 0, width: 96 })
+    .then((svg) => {
+      const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+      qrDataCache.set(payload, url)
+      return url
+    })
+    .catch(() => null)
+    .finally(() => {
+      qrPending.delete(payload)
+    })
+  qrPending.set(payload, promise)
+  return promise
+}
+
+/**
+ * Enrich a mapped receipt with the raw sale's v3 promo/cross-currency fields.
+ * `receiptFromSale` deliberately preserves the legacy receipt shape, so the
+ * promo totals, applied promotions and per-payment currency details are read
+ * from the `SaleDtoV2` when available.
+ */
+function enrichReceiptForShare(
+  receipt: ReceiptDtoV2,
+  sale: SaleDto | SaleDtoV2 | null | undefined,
+): { receipt: ReceiptShareInput; payments: ReceiptSharePayment[] } {
+  const extras = receipt as unknown as ReceiptV3Extras
+  const saleV2 = sale as SaleDtoV2 | null | undefined
+  const isRefund = receipt.isRefund === true
+  const payments: ReceiptSharePayment[] = Array.isArray(receipt.payments)
+    ? receipt.payments.map((payment, index) => {
+        const raw = payment as DisplayPayment
+        const salePayment = !isRefund ? saleV2?.payments?.[index] : undefined
+        const usable =
+          salePayment &&
+          saleV2?.payments?.length === receipt.payments?.length &&
+          salePayment.method === payment.method &&
+          salePayment.amountMinor === payment.amountMinor
+            ? salePayment
+            : undefined
+        return {
+          ...raw,
+          currency: raw.currency ?? usable?.currency ?? receipt.currency,
+          appliedInvoiceMinor: raw.appliedInvoiceMinor ?? usable?.appliedInvoiceMinor,
+          tenderedMinor: raw.tenderedMinor ?? usable?.tenderedMinor,
+          changeMinor: raw.changeMinor ?? usable?.changeMinor,
+          changeInvoiceMinor: raw.changeInvoiceMinor ?? usable?.changeInvoiceMinor,
+        }
+      })
+    : []
+  const appliedPromotions =
+    Array.isArray(extras.appliedPromotions) && extras.appliedPromotions.length > 0
+      ? extras.appliedPromotions
+      : Array.isArray(saleV2?.appliedPromotions)
+        ? saleV2?.appliedPromotions
+        : []
+  const source: ReceiptShareInput = {
+    ...(receipt as unknown as ReceiptShareInput),
+    promoDiscountPaymentMinor:
+      extras.promoDiscountPaymentMinor ?? saleV2?.promoDiscountPaymentMinor ?? 0,
+    promoDiscountUsdCents:
+      extras.promoDiscountUsdCents ?? saleV2?.promoDiscountUsdCents ?? 0,
+    appliedPromotions,
+    payments,
+  }
+  return { receipt: source, payments }
 }
 
 /** Minimal refund receipt when the original sale DTO is not on hand. */
@@ -242,8 +354,54 @@ export function ReceiptView({
     () => barcodeWidths(receipt?.receiptNo ?? 'BH'),
     [receipt?.receiptNo],
   )
+  const qrShopName = receipt
+    ? lang === 'ar'
+      ? receipt.shopNameAr || 'برهومنز'
+      : receipt.shopNameEn || 'Barhomnz'
+    : ''
+  const qrKey = receipt
+    ? qrPayloadFor(
+        {
+          receiptNo: receipt.receiptNo,
+          businessDate: receipt.businessDate,
+          currency: receipt.currency,
+          totalDueMinor: receipt.totalDueMinor,
+        },
+        qrShopName,
+      )
+    : null
+  const showQr = settings?.receiptShowQr ?? true
+  const [qrState, setQrState] = useState<{ key: string; url: string } | null>(null)
+  useEffect(() => {
+    if (!showQr || !qrKey) return
+    const cached = qrDataCache.get(qrKey)
+    if (cached) {
+      setQrState((prev) =>
+        prev && prev.key === qrKey && prev.url === cached ? prev : { key: qrKey, url: cached },
+      )
+      return
+    }
+    let cancelled = false
+    generateQrDataUrl(qrKey)
+      .then((url) => {
+        if (cancelled || !url) return
+        setQrState((prev) =>
+          prev && prev.key === qrKey && prev.url === url ? prev : { key: qrKey, url },
+        )
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [qrKey, showQr])
   if (!receipt) return null
 
+  const qrUrl =
+    showQr && qrKey
+      ? qrState && qrState.key === qrKey
+        ? qrState.url
+        : qrDataCache.get(qrKey) ?? null
+      : null
   const code: CurrencyCode = receipt.currency
   const isRefund = receipt.isRefund === true
   const saleLines = sale && Array.isArray(sale.lines) ? sale.lines : []
@@ -339,6 +497,47 @@ export function ReceiptView({
   const showLegacyTendered =
     explicitPayments === null && receipt.tenderedMinor !== null && receipt.tenderedMinor !== undefined
 
+  const receiptExtras = receipt as unknown as ReceiptV3Extras
+  const saleV2 = sale as SaleDtoV2 | null | undefined
+  const promoMinor = Math.max(
+    0,
+    receiptExtras.promoDiscountPaymentMinor ??
+      saleV2?.promoDiscountPaymentMinor ??
+      (code === 'USD'
+        ? receiptExtras.promoDiscountUsdCents ?? saleV2?.promoDiscountUsdCents ?? 0
+        : 0),
+  )
+  const appliedPromotions =
+    Array.isArray(receiptExtras.appliedPromotions) && receiptExtras.appliedPromotions.length > 0
+      ? receiptExtras.appliedPromotions
+      : Array.isArray(saleV2?.appliedPromotions)
+        ? saleV2.appliedPromotions ?? []
+        : []
+  const promoNames = appliedPromotions
+    .map((promo) => (typeof promo.name === 'string' ? promo.name.trim() : ''))
+    .filter((name) => name.length > 0)
+  const salePayments =
+    !isRefund && saleV2 && Array.isArray(saleV2.payments) ? saleV2.payments : []
+  const displayPayments: DisplayPayment[] = payments.map((payment, index) => {
+    const raw = payment as DisplayPayment
+    const matched =
+      explicitPayments !== null && salePayments.length === payments.length
+        ? salePayments[index]
+        : undefined
+    const usable =
+      matched && matched.method === payment.method && matched.amountMinor === payment.amountMinor
+        ? matched
+        : undefined
+    return {
+      ...payment,
+      currency: raw.currency ?? usable?.currency,
+      appliedInvoiceMinor: raw.appliedInvoiceMinor ?? usable?.appliedInvoiceMinor,
+      tenderedMinor: raw.tenderedMinor ?? usable?.tenderedMinor,
+      changeMinor: raw.changeMinor ?? usable?.changeMinor,
+      changeInvoiceMinor: raw.changeInvoiceMinor ?? usable?.changeInvoiceMinor,
+    }
+  })
+
   const footerText = receipt.receiptFooter || settings?.receiptFooter || s.thankYou
   const refundState = (sale as unknown as Record<string, unknown> | undefined)?.['refundState'] as
     | string
@@ -381,9 +580,9 @@ export function ReceiptView({
     <div
       id={printable ? 'receipt-print' : undefined}
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      style={{ color: '#15211e', backgroundColor: '#ffffff' }}
+      style={{ color: '#001b2e', backgroundColor: '#ffffff' }}
       className={cn(
-        'mx-auto w-full max-w-[372px] rounded-[18px] border border-[#e6e0d4] bg-white px-5 py-5 shadow-sm',
+        'mx-auto w-full max-w-[372px] rounded-[18px] border border-[#b3cde4] bg-white px-5 py-5 shadow-sm',
         className,
       )}
     >
@@ -400,28 +599,28 @@ export function ReceiptView({
           <div className="text-start">
             <div
               className="font-display text-[22px] font-bold leading-7"
-              style={{ color: '#312E81' }}
+              style={{ color: '#001b2e' }}
             >
               {shopName}
             </div>
             {otherShopName && otherShopName !== shopName ? (
-              <div className="text-[10px] leading-4" style={{ color: '#64748B' }}>
+              <div className="text-[10px] leading-4" style={{ color: '#537692' }}>
                 {otherShopName}
               </div>
             ) : null}
           </div>
         </div>
-        <div className="text-[10.5px]" style={{ color: '#64748B' }}>
+        <div className="text-[10.5px]" style={{ color: '#537692' }}>
           {s.brandTagline}
         </div>
         {address ? (
-          <div className="mt-1 text-[10.5px] leading-4" style={{ color: '#475569' }}>
+          <div className="mt-1 text-[10.5px] leading-4" style={{ color: '#1d3f58' }}>
             {address}
           </div>
         ) : null}
         <div
           className="mt-0.5 flex flex-wrap items-center justify-center gap-x-2 text-[10.5px]"
-          style={{ color: '#475569' }}
+          style={{ color: '#1d3f58' }}
         >
           {phone ? <span className="bidi-ltr">{phone}</span> : null}
           {taxNumber ? (
@@ -432,7 +631,7 @@ export function ReceiptView({
         </div>
       </div>
 
-      <div className="my-3 border-t border-dashed border-[#c9c4b9]" />
+      <div className="my-3 border-t border-dashed border-[#b3cde4]" />
 
       {isRefund ? (
         <div
@@ -450,11 +649,11 @@ export function ReceiptView({
 
       <div
         className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10.5px] leading-5"
-        style={{ color: '#334155' }}
+        style={{ color: '#1d3f58' }}
       >
         <div>
           {s.invoiceNo}:{' '}
-          <span className="bidi-ltr font-semibold" style={{ color: '#0F172A' }}>
+          <span className="bidi-ltr font-semibold" style={{ color: '#001b2e' }}>
             {receipt.receiptNo}
           </span>
         </div>
@@ -470,7 +669,7 @@ export function ReceiptView({
         {statusLabel ? (
           <div
             className="col-span-2 font-medium"
-            style={{ color: isRefund || refundState ? '#BE123C' : '#0F172A' }}
+            style={{ color: isRefund || refundState ? '#BE123C' : '#001b2e' }}
           >
             {s.status}: {statusLabel}
           </div>
@@ -480,8 +679,8 @@ export function ReceiptView({
       <table className="mt-3 w-full border-collapse text-[10.5px]">
         <thead>
           <tr
-            className="border-y border-[#c9c4b9] text-[10px]"
-            style={{ color: '#475569' }}
+            className="border-y border-[#b3cde4] text-[10px]"
+            style={{ color: '#1d3f58' }}
           >
             <th className="py-1.5 text-start font-medium">{s.item}</th>
             <th className="py-1.5 text-center font-medium">{s.qty}</th>
@@ -528,17 +727,17 @@ export function ReceiptView({
             }
             return (
               <tr key={`${item.sku}-${index}`} className="align-top">
-                <td className="border-b border-dotted border-[#e3dfd6] py-2">
-                  <div className="font-medium leading-5" style={{ color: '#0F172A' }}>
+                <td className="border-b border-dotted border-[#b3cde4] py-2">
+                  <div className="font-medium leading-5" style={{ color: '#001b2e' }}>
                     {primary}
                   </div>
                   {secondary ? (
-                    <div className="text-[9.5px] leading-4" style={{ color: '#64748B' }}>
+                    <div className="text-[9.5px] leading-4" style={{ color: '#537692' }}>
                       {secondary}
                     </div>
                   ) : null}
                   {metaParts.length > 0 ? (
-                    <div className="text-[9.5px] leading-4" style={{ color: '#64748B' }}>
+                    <div className="text-[9.5px] leading-4" style={{ color: '#537692' }}>
                       {metaParts.join(' · ')}
                     </div>
                   ) : null}
@@ -548,11 +747,11 @@ export function ReceiptView({
                     </div>
                   ) : null}
                 </td>
-                <td className="num border-b border-dotted border-[#e3dfd6] py-2 text-center">
+                <td className="num border-b border-dotted border-[#b3cde4] py-2 text-center">
                   {qty}
-                  {unit ? <div className="text-[9px] text-[#64748B]">{unit}</div> : null}
+                  {unit ? <div className="text-[9px] text-[#537692]">{unit}</div> : null}
                 </td>
-                <td className="num border-b border-dotted border-[#e3dfd6] py-2 text-end font-medium">
+                <td className="num border-b border-dotted border-[#b3cde4] py-2 text-end font-medium">
                   {formatMoney(item.lineTotalMinor, code, lang)}
                 </td>
               </tr>
@@ -566,6 +765,20 @@ export function ReceiptView({
         {discountMinor > 0 ? (
           <Row label={s.discount} value={formatMoney(-discountMinor, code, lang)} />
         ) : null}
+        {promoMinor > 0 ? (
+          <div className="space-y-0.5">
+            <Row
+              label={s.promoDiscount}
+              value={formatMoney(-promoMinor, code, lang)}
+              className="ps-2 text-[9.5px] font-normal text-[#537692]"
+            />
+            {promoNames.length > 0 ? (
+              <div className="ps-2 text-[9px] leading-4" style={{ color: '#537692' }}>
+                {promoNames.join(lang === 'ar' ? '، ' : ', ')}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {taxPaymentMinor > 0 ? (
           <Row
             label={`${s.tax}${receipt.taxInclusive ? ` (${s.taxInclusive})` : ''}`}
@@ -576,32 +789,92 @@ export function ReceiptView({
           <Row
             label={s.subtotalExTax}
             value={formatMoney(subtotalUsdMinor, code, lang)}
-            className="text-[9.5px] text-[#64748B]"
+            className="text-[9.5px] text-[#537692]"
           />
         ) : null}
         <div
           className="mt-1.5 flex items-center justify-between border-t pt-2 font-display text-[17px] font-bold"
-          style={{ borderColor: '#312E81', color: '#312E81' }}
+          style={{ borderColor: '#1d3f58', color: '#1d3f58' }}
         >
           <span>{s.total}</span>
           <span className="num">{formatMoney(receipt.totalDueMinor, code, lang)}</span>
         </div>
         {code !== 'USD' && usdEquivalent !== null ? (
-          <div className="flex items-center justify-between text-[9.5px]" style={{ color: '#64748B' }}>
+          <div className="flex items-center justify-between text-[9.5px]" style={{ color: '#537692' }}>
             <span>{s.usdEquivalent}</span>
             <span className="num">{formatMoney(usdEquivalent, 'USD', lang)}</span>
           </div>
         ) : null}
       </div>
 
-      <div className="mt-2.5 space-y-1 border-t border-dashed border-[#c9c4b9] pt-2 text-[10.5px]">
-        {payments.map((payment, index) => (
-          <Row
-            key={`${payment.method}-${index}`}
-            label={methodLabel(payment.method)}
-            value={formatMoney(payment.amountMinor, code, lang)}
-          />
-        ))}
+      <div className="mt-2.5 space-y-1 border-t border-dashed border-[#b3cde4] pt-2 text-[10.5px]">
+        {displayPayments.map((payment, index) => {
+          const payCode: CurrencyCode = payment.currency ?? code
+          const isCrossCurrency = payCode !== code
+          if (!isCrossCurrency) {
+            return (
+              <Row
+                key={`${payment.method}-${index}`}
+                label={methodLabel(payment.method)}
+                value={formatMoney(payment.amountMinor, code, lang)}
+              />
+            )
+          }
+          const applied = payment.appliedInvoiceMinor
+          const rowTendered = payment.tenderedMinor
+          const rowChange = payment.changeMinor ?? null
+          const rowChangeInvoice = payment.changeInvoiceMinor ?? null
+          const hasRowChange = (rowChange !== null && rowChange > 0) || (rowChangeInvoice !== null && rowChangeInvoice > 0)
+          return (
+            <div key={`${payment.method}-${index}-${payCode}`} className="space-y-0.5">
+              <div className="flex items-start justify-between gap-3">
+                <span>
+                  {methodLabel(payment.method)}
+                  <span className="ms-1 text-[9px] font-medium" style={{ color: '#537692' }}>
+                    ({payCode})
+                  </span>
+                </span>
+                <span className="num text-end">
+                  {formatMoney(payment.amountMinor, payCode, lang)}
+                  {typeof applied === 'number' ? (
+                    <span className="block text-[9px]" style={{ color: '#537692' }}>
+                      ≈ {formatMoney(applied, code, lang)}
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+              {rowTendered !== null &&
+              rowTendered !== undefined &&
+              rowTendered > 0 &&
+              hasRowChange ? (
+                <div
+                  className="flex items-center justify-between gap-3 text-[9.5px]"
+                  style={{ color: '#537692' }}
+                >
+                  <span>{s.tendered}</span>
+                  <span className="num">{formatMoney(rowTendered, payCode, lang)}</span>
+                </div>
+              ) : null}
+              {rowChange !== null && rowChange > 0 ? (
+                <div
+                  className="flex items-center justify-between gap-3 text-[9.5px]"
+                  style={{ color: '#537692' }}
+                >
+                  <span>{s.change}</span>
+                  <span className="num">{formatMoney(rowChange, payCode, lang)}</span>
+                </div>
+              ) : rowChangeInvoice !== null && rowChangeInvoice > 0 ? (
+                <div
+                  className="flex items-center justify-between gap-3 text-[9.5px]"
+                  style={{ color: '#537692' }}
+                >
+                  <span>{s.change}</span>
+                  <span className="num">{formatMoney(rowChangeInvoice, code, lang)}</span>
+                </div>
+              ) : null}
+            </div>
+          )
+        })}
         {showLegacyTendered ? (
           <Row
             label={s.tendered}
@@ -615,10 +888,10 @@ export function ReceiptView({
 
       {returnRows.length > 0 ? (
         <div
-          className="mt-2.5 space-y-1 border-t border-dashed border-[#c9c4b9] pt-2 text-[9.5px]"
-          style={{ color: '#64748B' }}
+          className="mt-2.5 space-y-1 border-t border-dashed border-[#b3cde4] pt-2 text-[9.5px]"
+          style={{ color: '#537692' }}
         >
-          <div className="font-medium" style={{ color: '#0F172A' }}>
+          <div className="font-medium" style={{ color: '#001b2e' }}>
             {s.returnsHistory}
           </div>
           {returnRows.map((row) => (
@@ -640,7 +913,7 @@ export function ReceiptView({
       {receipt.note ? (
         <div
           className="mt-2.5 rounded-lg px-2.5 py-1.5 text-[9.5px] leading-4"
-          style={{ backgroundColor: '#F1F5F9', color: '#475569' }}
+          style={{ backgroundColor: '#eef3f9', color: '#1d3f58' }}
         >
           {s.note}: {receipt.note}
         </div>
@@ -654,7 +927,7 @@ export function ReceiptView({
               style={{
                 width: `${w}px`,
                 height: i % 7 === 0 ? '26px' : '22px',
-                backgroundColor: '#0F172A',
+                backgroundColor: '#001b2e',
               }}
               className="inline-block"
             />
@@ -662,20 +935,68 @@ export function ReceiptView({
         </div>
         <div
           className="bidi-ltr text-[10px] tracking-[0.18em]"
-          style={{ color: '#475569' }}
+          style={{ color: '#537692' }}
         >
           {receipt.receiptNo}
         </div>
-        <p className="mt-1.5 max-w-[280px] text-[10.5px] leading-5" style={{ color: '#334155' }}>
+        <p className="mt-1.5 max-w-[280px] text-[10.5px] leading-5" style={{ color: '#1d3f58' }}>
           {footerText}
         </p>
-        <p className="text-[9px]" style={{ color: '#94A3B8' }}>
+        {qrUrl ? (
+          <div className="mt-1 flex flex-col items-center gap-1">
+            <img
+              src={qrUrl}
+              alt={s.qrLabel}
+              width={72}
+              height={72}
+              className="h-[72px] w-[72px] rounded-md border bg-white p-1"
+              style={{ borderColor: '#b3cde4' }}
+            />
+            <span className="text-[9px]" style={{ color: '#537692' }}>
+              {s.qrLabel}
+            </span>
+          </div>
+        ) : null}
+        <p className="text-[9px]" style={{ color: '#537692' }}>
           {receipt.createdAt ? `${formatDateTime(receipt.createdAt, lang)} · ` : ''}
           {s.poweredBy}
         </p>
       </div>
     </div>
   )
+}
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* fall through to the legacy textarea copy */
+  }
+  if (typeof document === 'undefined') return false
+  try {
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'fixed'
+    textarea.style.top = '0'
+    textarea.style.opacity = '0'
+    textarea.style.pointerEvents = 'none'
+    document.body.appendChild(textarea)
+    textarea.select()
+    const copied =
+      typeof document.execCommand === 'function' ? document.execCommand('copy') : false
+    textarea.remove()
+    return copied
+  } catch {
+    return false
+  }
 }
 
 export interface ReceiptModalProps {
@@ -739,6 +1060,41 @@ export function ReceiptModal({ open, onClose, sale, refund, returns }: ReceiptMo
 
   const description = s.modalDescription.replace('{no}', receipt.receiptNo)
 
+  const buildShareText = (): string => {
+    const enriched = enrichReceiptForShare(receipt, sale ?? null)
+    return buildReceiptShareText(enriched.receipt, lang, {
+      tagline: s.brandTagline,
+      footerText: receipt.receiptFooter || settings?.receiptFooter || s.thankYou,
+      payments: enriched.payments.length > 0 ? enriched.payments : undefined,
+      appliedPromotions:
+        Array.isArray(enriched.receipt.appliedPromotions) &&
+        enriched.receipt.appliedPromotions.length > 0
+          ? enriched.receipt.appliedPromotions
+          : undefined,
+      promoDiscountPaymentMinor: enriched.receipt.promoDiscountPaymentMinor ?? undefined,
+    })
+  }
+
+  const handleCopy = async () => {
+    try {
+      const copied = await copyToClipboard(buildShareText())
+      if (copied) toast.success(s.copied)
+      else toast.error(s.copyFailed)
+    } catch {
+      toast.error(s.copyFailed)
+    }
+  }
+
+  const handleShare = async () => {
+    try {
+      const text = buildShareText()
+      const opened = await openExternal(`https://wa.me/?text=${encodeURIComponent(text)}`)
+      if (!opened) toast.error(s.shareFailed)
+    } catch {
+      toast.error(s.shareFailed)
+    }
+  }
+
   return (
     <Modal
       open={open}
@@ -749,6 +1105,20 @@ export function ReceiptModal({ open, onClose, sale, refund, returns }: ReceiptMo
       size="md"
       footer={
         <>
+          <Button
+            variant="secondary"
+            icon={<Copy className="size-4" />}
+            onClick={() => void handleCopy()}
+          >
+            {s.copyText}
+          </Button>
+          <Button
+            variant="secondary"
+            icon={<MessageCircle className="size-4" />}
+            onClick={() => void handleShare()}
+          >
+            {s.shareWhatsapp}
+          </Button>
           <Button variant="secondary" onClick={onClose}>
             {s.close}
           </Button>
@@ -766,7 +1136,7 @@ export function ReceiptModal({ open, onClose, sale, refund, returns }: ReceiptMo
         </>
       }
     >
-      <div className="flex justify-center rounded-2xl bg-[#EEF2FF] p-4 dark:bg-[#0B1020]">
+      <div className="flex justify-center rounded-2xl bg-[#eef3f9] p-4 dark:bg-[#0a2a42]">
         <ReceiptView
           receipt={receipt}
           sale={sale}

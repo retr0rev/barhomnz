@@ -1,7 +1,7 @@
 import { Lock, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAppStore } from '../store/useAppStore'
-import { NAV_GROUPS } from '../lib/nav'
+import { navGroupsFor } from '../lib/nav'
 import { navigate, type Route } from '../lib/router'
 import { BrandMark } from './BrandMark'
 import { cn } from '../lib/cn'
@@ -18,8 +18,12 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
   const settings = useAppStore((state) => state.settings)
   const pinEnabled = useAppStore((state) => state.pinEnabled)
   const lock = useAppStore((state) => state.lock)
+  const sessionUser = useAppStore((state) => state.sessionUser)
 
-  const userName = settings?.cashierName?.trim() || username || s.sidebar.defaultUser
+  const userName =
+    sessionUser?.username || settings?.cashierName?.trim() || username || s.sidebar.defaultUser
+  const roleLabel = sessionUser ? s.roles[sessionUser.role] : s.sidebar.role
+  const groups = navGroupsFor(sessionUser)
 
   const handleLock = () => {
     if (pinEnabled) {
@@ -48,7 +52,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
         {!collapsed ? (
           <>
             <div className="min-w-0 flex-1">
-              <div className="truncate font-display text-[18px] font-bold leading-6 text-white">
+              <div className="truncate font-display text-[18px] font-bold leading-6 text-sidebar-ink">
                 {s.app.name}
               </div>
               <div className="truncate text-[10.5px] leading-4 text-sidebar-muted">
@@ -79,7 +83,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
       </div>
 
       <nav className="thin-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-3">
-        {NAV_GROUPS.map((group) => (
+        {groups.map((group) => (
           <div key={group.key} className="mb-4">
             {!collapsed ? (
               <p className="mb-1.5 px-3 text-[10.5px] font-medium tracking-wide text-sidebar-muted/75">
@@ -104,18 +108,18 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
                       'group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-all duration-150',
                       collapsed && 'justify-center px-0',
                       active
-                        ? 'bg-sidebar-active font-medium text-white shadow-sm'
+                        ? 'bg-sidebar-active font-medium text-sidebar-ink shadow-sm'
                         : 'text-sidebar-muted hover:bg-white/[0.06] hover:text-sidebar-ink',
                     )}
                   >
                     {active ? (
-                      <span className="absolute inset-y-2 start-0 w-[3px] rounded-full bg-accent" />
+                      <span className="absolute inset-y-2 start-0 w-[3px] rounded-full bg-sidebar-ink" />
                     ) : null}
                     <Icon
                       className={cn(
                         'size-[19px] shrink-0',
                         active
-                          ? 'text-[#FCD34D]'
+                          ? 'text-sidebar-ink'
                           : 'text-sidebar-muted group-hover:text-sidebar-ink',
                       )}
                       strokeWidth={1.75}
@@ -153,7 +157,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
           {!collapsed ? (
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12.5px] font-medium text-sidebar-ink">{userName}</p>
-              <p className="text-[10.5px] text-sidebar-muted">{s.sidebar.role}</p>
+              <p className="truncate text-[10.5px] text-sidebar-muted">{roleLabel}</p>
             </div>
           ) : null}
           <button

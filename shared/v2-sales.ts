@@ -72,8 +72,17 @@ export const salePaymentInput = z.object({
   points: positiveInt.optional(),
   reference: optionalText(120),
   shamcashReceiptNo: z.string().trim().max(100).nullable().optional(),
+  /** v3 cross-currency split row currency (defaults to `paymentCurrency`). */
+  currency: z.enum(CURRENCY_CODES).optional(),
 });
 export type SalePaymentInput = z.infer<typeof salePaymentInput>;
+
+/** Manager approval (`username` + approval PIN) for cashier overrides. */
+export const managerApprovalInput = z.object({
+  username: z.string(),
+  pin: z.string(),
+});
+export type ManagerApprovalInput = z.infer<typeof managerApprovalInput>;
 
 /**
  * `POST /api/sales` v2 payload. Backward compatible with the legacy
@@ -109,6 +118,8 @@ export const saleCreateV2 = z
     customerId: positiveInt.nullable().optional(),
     note: optionalText(1000),
     cashier: optionalText(120),
+    /** v3: manager approval when a cashier exceeds their discount limit. */
+    managerApproval: managerApprovalInput.optional(),
   })
   .superRefine((data, ctx) => {
     if (data.payments === undefined && data.paymentMethod === undefined) {
@@ -155,6 +166,8 @@ export const refundCreateV2 = z.object({
   reasonText: optionalText(200),
   restock: z.boolean().optional(),
   cashier: optionalText(120),
+  /** v3: manager approval when the actor lacks `refunds_manage`. */
+  managerApproval: managerApprovalInput.optional(),
 });
 export type RefundCreateV2Input = z.infer<typeof refundCreateV2>;
 

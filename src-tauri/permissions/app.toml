@@ -21,3 +21,13 @@ commands.allow = ["app_ping"]
 identifier = "allow-quit-app"
 description = "Quit the app after the cashier confirms the exit dialog."
 commands.allow = ["quit_app"]
+
+[[permission]]
+identifier = "allow-open-external"
+description = "Open an http/https link in the default browser (WhatsApp share, etc.)."
+commands.allow = ["open_external"]
+
+[[permission]]
+identifier = "allow-open-display-window"
+description = "Open or focus the second-screen customer display window."
+commands.allow = ["open_display_window"]

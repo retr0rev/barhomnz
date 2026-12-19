@@ -7,7 +7,8 @@
  *   (the table is a simple key/value store; see `migrations/0001_init.sql`).
  * - `PUT /api/settings` → `{ values: { key: string } }`. Only the shop
  *   profile/settings keys the Settings UI owns may be written (see
- *   {@link SETTINGS_WHITELIST}, including the v2 tax/loyalty/receipt keys).
+ *   {@link SETTINGS_WHITELIST}, including the v2 tax/loyalty/receipt keys
+ *   and the v3 printer/label/cash-denomination/report keys).
  *   Any other key is rejected with `400 VALIDATION_ERROR` listing the
  *   offenders under `details.unknownKeys`; nothing is written on rejection.
  *
@@ -65,6 +66,31 @@ const SETTINGS_WHITELIST = [
   'cashier_name',
   'default_currency',
   'tax_number',
+  // v3 additions (docs/v3/CONTRACT.md — new settings keys)
+  'printer_enabled',
+  'printer_connection',
+  'printer_host',
+  'printer_port',
+  'printer_name',
+  'printer_encoding',
+  'printer_codepage',
+  'printer_cols',
+  'auto_print_receipt',
+  'auto_open_drawer',
+  'print_copies',
+  'receipt_show_qr',
+  'label_width_mm',
+  'label_height_mm',
+  'blind_shift_close',
+  'cash_denom_usd',
+  'cash_denom_tl',
+  'cash_denom_syp',
+  'reorder_lead_days',
+  'reorder_cover_days',
+  'dead_stock_days',
+  'rounding_step_tl',
+  'rounding_step_syp',
+  'label_show_cost',
 ] as const;
 
 const WRITABLE_KEYS: ReadonlySet<string> = new Set(SETTINGS_WHITELIST);
@@ -158,12 +184,23 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     values[key] = String(value);
   }
 
-  // v2 integer keys with explicit bounds.
+  // v2 integer keys with explicit bounds, plus v3 ranges.
   const boundedIntKeys: ReadonlyArray<{ key: string; min: number; max: number }> = [
     { key: 'tax_rate_bp', min: 0, max: 10_000 },
     { key: 'low_stock_threshold', min: 0, max: Number.MAX_SAFE_INTEGER },
     { key: 'loyalty_earn_rate', min: 0, max: 1_000 },
     { key: 'loyalty_point_value_usd_cents', min: 0, max: 100_000 },
+    { key: 'printer_port', min: 1, max: 65_535 },
+    { key: 'printer_codepage', min: 0, max: 255 },
+    { key: 'printer_cols', min: 32, max: 64 },
+    { key: 'print_copies', min: 1, max: 5 },
+    { key: 'label_width_mm', min: 20, max: 120 },
+    { key: 'label_height_mm', min: 15, max: 120 },
+    { key: 'reorder_lead_days', min: 0, max: 365 },
+    { key: 'reorder_cover_days', min: 0, max: 365 },
+    { key: 'dead_stock_days', min: 1, max: 3650 },
+    { key: 'rounding_step_tl', min: 0, max: Number.MAX_SAFE_INTEGER },
+    { key: 'rounding_step_syp', min: 0, max: Number.MAX_SAFE_INTEGER },
   ];
   for (const { key, min, max } of boundedIntKeys) {
     if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
@@ -186,6 +223,73 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     }
   }
 
+  // v3 boolean switches ('0'/'1').
+  for (const key of [
+    'printer_enabled',
+    'auto_print_receipt',
+    'auto_open_drawer',
+    'receipt_show_qr',
+    'blind_shift_close',
+    'label_show_cost',
+  ] as const) {
+    if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
+    if (values[key] !== '0' && values[key] !== '1') {
+      return fail('VALIDATION_ERROR', 422, `${key} must be "0" or "1"`, {
+        key,
+        value: values[key],
+      });
+    }
+  }
+
+  // v3 enum keys.
+  const enumKeys: ReadonlyArray<{ key: string; allowed: readonly string[] }> = [
+    { key: 'printer_connection', allowed: ['network', 'usb'] },
+    { key: 'printer_encoding', allowed: ['cp1256', 'utf8'] },
+  ];
+  for (const { key, allowed } of enumKeys) {
+    if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
+    if (!allowed.includes(values[key])) {
+      return fail(
+        'VALIDATION_ERROR',
+        422,
+        `${key} must be one of: ${allowed.join(', ')}`,
+        { key, value: values[key] },
+      );
+    }
+  }
+
+  // v3 cash denomination lists: comma-separated positive integers, trimmed,
+  // at most 30 entries, stored normalized without spaces.
+  for (const key of ['cash_denom_usd', 'cash_denom_tl', 'cash_denom_syp'] as const) {
+    if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
+    const parts = values[key].split(',').map((part) => part.trim());
+    const normalized: string[] = [];
+    let valid = parts.length >= 1 && parts.length <= 30;
+    if (valid) {
+      for (const part of parts) {
+        if (!/^\d+$/.test(part)) {
+          valid = false;
+          break;
+        }
+        const amount = Number(part);
+        if (!Number.isSafeInteger(amount) || amount < 1) {
+          valid = false;
+          break;
+        }
+        normalized.push(String(amount));
+      }
+    }
+    if (!valid) {
+      return fail(
+        'VALIDATION_ERROR',
+        422,
+        `${key} must be a comma-separated list of at most 30 positive integers`,
+        { key, value: values[key] },
+      );
+    }
+    values[key] = normalized.join(',');
+  }
+
   if (Object.prototype.hasOwnProperty.call(values, 'default_currency')) {
     if (values.default_currency !== 'USD' && values.default_currency !== 'TL' && values.default_currency !== 'SYP') {
       return fail('VALIDATION_ERROR', 422, 'default_currency must be USD, TL or SYP', {
@@ -199,6 +303,8 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     { key: 'receipt_footer', max: 1000 },
     { key: 'cashier_name', max: 120 },
     { key: 'tax_number', max: 64 },
+    { key: 'printer_host', max: 120 },
+    { key: 'printer_name', max: 200 },
   ];
   for (const { key, max } of textLimits) {
     if (!Object.prototype.hasOwnProperty.call(values, key)) continue;

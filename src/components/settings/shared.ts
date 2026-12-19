@@ -38,6 +38,13 @@ export function settingsErrorMessage(
   return fallback
 }
 
+/** Localized label for a user role code; unknown roles fall back to the raw code. */
+export function roleLabel(role: string | null | undefined, s: SettingsStrings): string {
+  if (!role) return '—'
+  const roles = s.users.roles as Record<string, string>
+  return Object.prototype.hasOwnProperty.call(roles, role) ? roles[role] : role
+}
+
 /** Local calendar day as `YYYY-MM-DD` (used for CSV file names / date fallback). */
 export function localDateStamp(now: Date = new Date()): string {
   const year = now.getFullYear()

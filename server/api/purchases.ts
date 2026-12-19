@@ -33,17 +33,15 @@
  *    lines: [{ productId, sku, nameEn, nameAr, qty,
  *              unitCostUsdCents, lineTotalUsdCents }] }`
  */
+import { allocateByLargestRemainder } from '../../shared/money';
 import type { ProductUnit } from '../../shared/types';
-import { parseBody, purchaseCreate, purchaseDelete, purchaseUpdate } from '../../shared/validation';
+import { parseBody, purchaseDelete } from '../../shared/validation';
+import { purchaseCreateV3, purchaseUpdateV3 } from '../../shared/v3-purchasing';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { baseCostCeil, factorForUnit, loadProductFactors } from './_lib/units';
-import {
-  computePurchaseStockDeltas,
-  resolvePaymentStatus,
-  resolveReceivedAt,
-} from './_lib/purchases';
+import { computePurchaseStockDeltas, resolveReceivedAt } from './_lib/purchases';
 import { storeTimezone } from './_lib/shiftMath';
 
 export interface PurchasesEnv {
@@ -71,9 +69,14 @@ interface PurchaseRow {
   updated_at: string | null;
   updated_by: string | null;
   paid_usd_cents: number;
+  landed_cost_usd_cents: number;
+  landed_cost_method: string;
+  landed_cost_note: string | null;
+  returns_total_usd_cents: number;
 }
 
 interface PurchaseItemRow {
+  id: number;
   purchase_id: number;
   product_id: number;
   sku: string;
@@ -85,9 +88,12 @@ interface PurchaseItemRow {
   base_qty: number;
   unit_cost_usd_cents: number;
   line_total_usd_cents: number;
+  landed_cost_usd_cents: number;
 }
 
 export interface PurchaseLineDto {
+  /** purchase_items.id — needed by purchase returns (`lines[].purchaseItemId`). */
+  id: number;
   productId: number;
   sku: string;
   nameEn: string | null;
@@ -98,6 +104,8 @@ export interface PurchaseLineDto {
   baseQty: number;
   unitCostUsdCents: number;
   lineTotalUsdCents: number;
+  landedCostUsdCents: number;
+  effectiveLineTotalUsdCents: number;
 }
 
 export interface PurchaseDto {
@@ -116,6 +124,10 @@ export interface PurchaseDto {
   paidUsdCents: number;
   balanceUsdCents: number;
   paymentStatus: 'unpaid' | 'partial' | 'paid';
+  landedCostUsdCents: number;
+  landedCostMethod: 'value' | 'qty';
+  landedCostNote: string | null;
+  returnsTotalUsdCents: number;
   lines: PurchaseLineDto[];
 }
 
@@ -123,22 +135,30 @@ const PURCHASE_SELECT = `
   SELECT p.id, p.supplier_id, s.name AS supplier_name, p.invoice_ref,
          p.received_at, p.total_cost_usd_cents, p.note, p.actor,
          p.client_request_id, p.created_at, p.updated_at, p.updated_by,
+         p.landed_cost_usd_cents, p.landed_cost_method, p.landed_cost_note,
          COALESCE((
            SELECT SUM(sp.amount_usd_cents) FROM supplier_payments sp
             WHERE sp.purchase_id = p.id AND sp.voided_at IS NULL
-         ), 0) AS paid_usd_cents
+         ), 0) AS paid_usd_cents,
+         COALESCE((
+           SELECT SUM(pr.total_usd_cents) FROM purchase_returns pr
+            WHERE pr.purchase_id = p.id
+         ), 0) AS returns_total_usd_cents
     FROM purchases p
     JOIN suppliers s ON s.id = p.supplier_id`;
 
 const PURCHASE_ITEM_SELECT = `
-  SELECT pi.purchase_id, pi.product_id, pr.sku, pr.name_en, pr.name_ar,
+  SELECT pi.id, pi.purchase_id, pi.product_id, pr.sku, pr.name_en, pr.name_ar,
          pi.unit, pi.unit_factor, pi.qty, pi.base_qty,
-         pi.unit_cost_usd_cents, pi.line_total_usd_cents
+         pi.unit_cost_usd_cents, pi.line_total_usd_cents,
+         pi.landed_cost_usd_cents
     FROM purchase_items pi
     JOIN products pr ON pr.id = pi.product_id`;
 
 function toLineDto(row: PurchaseItemRow): PurchaseLineDto {
+  const landedCostUsdCents = row.landed_cost_usd_cents ?? 0;
   return {
+    id: row.id,
     productId: row.product_id,
     sku: row.sku,
     nameEn: row.name_en?.trim() ? row.name_en : null,
@@ -149,12 +169,20 @@ function toLineDto(row: PurchaseItemRow): PurchaseLineDto {
     baseQty: row.base_qty,
     unitCostUsdCents: row.unit_cost_usd_cents,
     lineTotalUsdCents: row.line_total_usd_cents,
+    landedCostUsdCents,
+    effectiveLineTotalUsdCents: row.line_total_usd_cents + landedCostUsdCents,
   };
 }
 
 function toDto(row: PurchaseRow, items: PurchaseItemRow[]): PurchaseDto {
   const paidUsdCents = row.paid_usd_cents ?? 0;
-  const balanceUsdCents = Math.max(row.total_cost_usd_cents - paidUsdCents, 0);
+  const returnsTotalUsdCents = row.returns_total_usd_cents ?? 0;
+  const balanceUsdCents = Math.max(
+    row.total_cost_usd_cents - returnsTotalUsdCents - paidUsdCents,
+    0,
+  );
+  const paymentStatus: 'unpaid' | 'partial' | 'paid' =
+    balanceUsdCents <= 0 ? 'paid' : paidUsdCents <= 0 ? 'unpaid' : 'partial';
   return {
     id: row.id,
     supplierId: row.supplier_id,
@@ -170,7 +198,11 @@ function toDto(row: PurchaseRow, items: PurchaseItemRow[]): PurchaseDto {
     updatedBy: row.updated_by,
     paidUsdCents,
     balanceUsdCents,
-    paymentStatus: resolvePaymentStatus(row.total_cost_usd_cents, paidUsdCents),
+    paymentStatus,
+    landedCostUsdCents: row.landed_cost_usd_cents ?? 0,
+    landedCostMethod: row.landed_cost_method === 'qty' ? 'qty' : 'value',
+    landedCostNote: row.landed_cost_note?.trim() ? row.landed_cost_note : null,
+    returnsTotalUsdCents,
     lines: items.map(toLineDto),
   };
 }
@@ -284,6 +316,9 @@ function purchaseSnapshot(
     note: purchase.note,
     receivedAt: purchase.receivedAt,
     totalCostUsdCents: purchase.totalCostUsdCents,
+    landedCostUsdCents: purchase.landedCostUsdCents,
+    landedCostMethod: purchase.landedCostMethod,
+    landedCostNote: purchase.landedCostNote,
     lines: purchase.lines.map((line) => ({
       productId: line.productId,
       sku: line.sku,
@@ -293,6 +328,7 @@ function purchaseSnapshot(
       baseQty: line.baseQty,
       unitCostUsdCents: line.unitCostUsdCents,
       lineTotalUsdCents: line.lineTotalUsdCents,
+      landedCostUsdCents: line.landedCostUsdCents,
     })),
   };
 }
@@ -305,6 +341,53 @@ interface ResolvedPurchaseLine {
   baseQty: number;
   unitCostUsdCents: number;
   lineTotalUsdCents: number;
+}
+
+interface ResolvedLandedCost {
+  amountUsdCents: number;
+  method: 'value' | 'qty';
+  note: string | null;
+}
+
+interface LandedCostFields {
+  amountUsdCents?: number;
+  method?: 'value' | 'qty';
+  note?: string | null;
+}
+
+/** Normalize the optional landed-cost payload (omitted = amount 0). */
+function resolveLandedCost(input: LandedCostFields | undefined): ResolvedLandedCost {
+  return {
+    amountUsdCents: input?.amountUsdCents ?? 0,
+    method: input?.method === 'qty' ? 'qty' : 'value',
+    note: normalizeText(input?.note),
+  };
+}
+
+/**
+ * Allocate the landed cost across lines by largest remainder, so the shares
+ * always sum exactly to `amountUsdCents`. Weights are base quantities for
+ * `method === 'qty'`, otherwise line goods totals; if the chosen weights sum
+ * to zero the base quantities are used instead, and if those are still zero
+ * the whole amount lands on the first line.
+ */
+function allocateLandedCost(
+  lines: ReadonlyArray<{ lineTotalUsdCents: number; baseQty: number }>,
+  amountUsdCents: number,
+  method: 'value' | 'qty',
+): number[] {
+  if (lines.length === 0) return [];
+  if (amountUsdCents <= 0) return lines.map(() => 0);
+  const sum = (weights: number[]): number => weights.reduce((total, weight) => total + weight, 0);
+  let weights =
+    method === 'qty'
+      ? lines.map((line) => line.baseQty)
+      : lines.map((line) => line.lineTotalUsdCents);
+  if (sum(weights) === 0) weights = lines.map((line) => line.baseQty);
+  if (sum(weights) === 0) {
+    return lines.map((_, index) => (index === 0 ? amountUsdCents : 0));
+  }
+  return allocateByLargestRemainder(weights, amountUsdCents);
 }
 
 /** Validate products/units and compute base quantities and totals (1.5). */
@@ -392,7 +475,7 @@ async function resolvePurchaseLines(
  * before/after snapshots are kept in `purchase_edits`.
  */
 export async function onRequestPatch(context: PurchasesContext): Promise<Response> {
-  const parsed = await parseBody(purchaseUpdate, context.request);
+  const parsed = await parseBody(purchaseUpdateV3, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -420,6 +503,20 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
   const existing = await fetchPurchaseById(db, id);
   if (!existing) return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found', { purchaseId: id });
 
+  const returnsCountRow = await db
+    .prepare('SELECT COUNT(*) AS n FROM purchase_returns WHERE purchase_id = ?')
+    .bind(id)
+    .first<{ n: number }>();
+  const returnsCount = returnsCountRow?.n ?? 0;
+  if (returnsCount > 0) {
+    return fail(
+      'PURCHASE_HAS_RETURNS',
+      422,
+      'This invoice has purchase returns and cannot be edited',
+      { purchaseId: id, returnCount: returnsCount },
+    );
+  }
+
   const voucherCountRow = await db
     .prepare('SELECT COUNT(*) AS n FROM supplier_payments WHERE purchase_id = ?')
     .bind(id)
@@ -446,6 +543,16 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
   if (!resolvedInput.ok) return resolvedInput.response;
   const resolvedLines = resolvedInput.lines;
   const totalCostUsdCents = resolvedInput.totalCostUsdCents;
+  const landedCost = resolveLandedCost(data.landedCost);
+  const landedShares = allocateLandedCost(
+    resolvedLines,
+    landedCost.amountUsdCents,
+    landedCost.method,
+  );
+  const landedByLine = resolvedLines.map((line, index) => ({
+    ...line,
+    landedCostUsdCents: landedShares[index] ?? 0,
+  }));
 
   if (totalCostUsdCents < existing.paidUsdCents) {
     return fail('PAID_EXCEEDS_TOTAL', 422, 'Paid amount exceeds the new invoice total', {
@@ -494,7 +601,8 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
       .prepare(
         `UPDATE purchases
             SET supplier_id = ?, invoice_ref = ?, note = ?, received_at = ?,
-                total_cost_usd_cents = ?, updated_at = ?, updated_by = ?
+                total_cost_usd_cents = ?, updated_at = ?, updated_by = ?,
+                landed_cost_usd_cents = ?, landed_cost_method = ?, landed_cost_note = ?
           WHERE id = ?`,
       )
       .bind(
@@ -505,19 +613,22 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
         totalCostUsdCents,
         updatedAt,
         actorEmail,
+        landedCost.amountUsdCents,
+        landedCost.method,
+        landedCost.note,
         id,
       ),
     db.prepare('DELETE FROM purchase_items WHERE purchase_id = ?').bind(id),
   ];
 
-  resolvedLines.forEach((line) => {
+  landedByLine.forEach((line) => {
     statements.push(
       db
         .prepare(
           `INSERT INTO purchase_items
              (purchase_id, product_id, unit, unit_factor, qty, base_qty,
-              unit_cost_usd_cents, line_total_usd_cents)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              unit_cost_usd_cents, line_total_usd_cents, landed_cost_usd_cents)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           id,
@@ -528,6 +639,7 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
           line.baseQty,
           line.unitCostUsdCents,
           line.lineTotalUsdCents,
+          line.landedCostUsdCents,
         ),
     );
   });
@@ -560,7 +672,7 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
         .prepare(
           `UPDATE products
               SET cost_usd_cents = COALESCE((
-                    SELECT CAST((pi.line_total_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER)
+                    SELECT CAST((pi.line_total_usd_cents + pi.landed_cost_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER)
                       FROM purchase_items pi
                       JOIN purchases p ON p.id = pi.purchase_id
                      WHERE pi.product_id = products.id
@@ -582,7 +694,10 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
     note,
     receivedAt,
     totalCostUsdCents,
-    lines: resolvedLines.map((line) => ({
+    landedCostUsdCents: landedCost.amountUsdCents,
+    landedCostMethod: landedCost.method,
+    landedCostNote: landedCost.note,
+    lines: landedByLine.map((line) => ({
       productId: line.productId,
       unit: line.unit,
       unitFactor: line.unitFactor,
@@ -590,6 +705,7 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
       baseQty: line.baseQty,
       unitCostUsdCents: line.unitCostUsdCents,
       lineTotalUsdCents: line.lineTotalUsdCents,
+      landedCostUsdCents: line.landedCostUsdCents,
     })),
   };
   statements.push(
@@ -665,6 +781,20 @@ export async function onRequestDelete(context: PurchasesContext): Promise<Respon
 
   const existing = await fetchPurchaseById(db, id);
   if (!existing) return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found', { purchaseId: id });
+
+  const returnsCountRow = await db
+    .prepare('SELECT COUNT(*) AS n FROM purchase_returns WHERE purchase_id = ?')
+    .bind(id)
+    .first<{ n: number }>();
+  const returnsCount = returnsCountRow?.n ?? 0;
+  if (returnsCount > 0) {
+    return fail(
+      'PURCHASE_HAS_RETURNS',
+      409,
+      'This invoice has purchase returns and cannot be deleted',
+      { purchaseId: id, returnCount: returnsCount },
+    );
+  }
 
   const voucherCountRow = await db
     .prepare('SELECT COUNT(*) AS n FROM supplier_payments WHERE purchase_id = ?')
@@ -746,7 +876,7 @@ export async function onRequestDelete(context: PurchasesContext): Promise<Respon
         .prepare(
           `UPDATE products
               SET cost_usd_cents = COALESCE((
-                    SELECT CAST((pi.line_total_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER)
+                    SELECT CAST((pi.line_total_usd_cents + pi.landed_cost_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER)
                       FROM purchase_items pi
                       JOIN purchases p ON p.id = pi.purchase_id
                      WHERE pi.product_id = products.id
@@ -832,7 +962,7 @@ export async function onRequestGet(context: PurchasesContext): Promise<Response>
 }
 
 export async function onRequestPost(context: PurchasesContext): Promise<Response> {
-  const parsed = await parseBody(purchaseCreate, context.request);
+  const parsed = await parseBody(purchaseCreateV3, context.request);
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
 
@@ -860,6 +990,16 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
   if (!resolvedInput.ok) return resolvedInput.response;
   const resolvedLines = resolvedInput.lines;
   const totalCostUsdCents = resolvedInput.totalCostUsdCents;
+  const landedCost = resolveLandedCost(data.landedCost);
+  const landedShares = allocateLandedCost(
+    resolvedLines,
+    landedCost.amountUsdCents,
+    landedCost.method,
+  );
+  const landedByLine = resolvedLines.map((line, index) => ({
+    ...line,
+    landedCostUsdCents: landedShares[index] ?? 0,
+  }));
 
   const now = new Date();
   const receivedAt = resolveReceivedAt(await storeTimezone(db), now, data.receivedDate);
@@ -874,8 +1014,9 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
       .prepare(
         `INSERT INTO purchases
            (supplier_id, invoice_ref, received_at, total_cost_usd_cents,
-            note, actor, client_request_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            note, actor, client_request_id,
+            landed_cost_usd_cents, landed_cost_method, landed_cost_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         data.supplierId,
@@ -885,18 +1026,21 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
         note,
         actorEmail,
         requestId,
+        landedCost.amountUsdCents,
+        landedCost.method,
+        landedCost.note,
       ),
   ];
 
-  resolvedLines.forEach((line) => {
+  landedByLine.forEach((line) => {
     statements.push(
       db
         .prepare(
           `INSERT INTO purchase_items
              (purchase_id, product_id, unit, unit_factor, qty, base_qty,
-              unit_cost_usd_cents, line_total_usd_cents)
+              unit_cost_usd_cents, line_total_usd_cents, landed_cost_usd_cents)
            VALUES ((SELECT id FROM purchases WHERE client_request_id = ?),
-                   ?, ?, ?, ?, ?, ?, ?)`,
+                   ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           requestId,
@@ -907,13 +1051,14 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
           line.baseQty,
           line.unitCostUsdCents,
           line.lineTotalUsdCents,
+          line.landedCostUsdCents,
         ),
     );
   });
 
   // Latest received cost per base unit wins (spec §8.3); quantities add to
-  // the cache in base units.
-  for (const line of resolvedLines) {
+  // the cache in base units. Landed cost is part of the effective line total.
+  for (const line of landedByLine) {
     statements.push(
       db
         .prepare(
@@ -924,13 +1069,13 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
         )
         .bind(
           line.baseQty,
-          baseCostCeil(line.lineTotalUsdCents, line.baseQty),
+          baseCostCeil(line.lineTotalUsdCents + line.landedCostUsdCents, line.baseQty),
           line.productId,
         ),
     );
   }
 
-  for (const line of resolvedLines) {
+  for (const line of landedByLine) {
     statements.push(
       db
         .prepare(

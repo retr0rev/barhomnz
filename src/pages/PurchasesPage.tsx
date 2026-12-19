@@ -26,6 +26,7 @@ import {
   Plus,
   ReceiptText,
   RefreshCw,
+  Scale,
   Search,
   Trash2,
   TriangleAlert,
@@ -81,11 +82,15 @@ import {
 } from '../components/kit'
 import { PurchaseDetail } from '../components/PurchaseDetail'
 import { OpeningImport } from '../components/OpeningImport'
-import { NewPurchaseOrderModal } from '../components/purchases/NewPurchaseOrderModal'
+import {
+  NewPurchaseOrderModal,
+  type NewPurchaseOrderInitialItem,
+} from '../components/purchases/NewPurchaseOrderModal'
 import { ReceivePurchaseModal } from '../components/purchases/ReceivePurchaseModal'
 import { PODetailDrawer } from '../components/purchases/PODetailDrawer'
 import { SupplierFormModal } from '../components/purchases/SupplierFormModal'
 import { PurchaseInvoiceModal } from '../components/purchases/PurchaseInvoiceModal'
+import { PriceComparisonTab } from '../components/purchases/PriceComparisonTab'
 import {
   errorMessage,
   formatMaybeDate,
@@ -98,11 +103,25 @@ import {
   type PurchasesStrings,
 } from '../components/purchases/helpers'
 
-type PurchaseTab = 'orders' | 'invoices' | 'suppliers'
+type PurchaseTab = 'orders' | 'invoices' | 'suppliers' | 'prices'
 type PoStatusFilter = 'all' | PurchaseOrderStatus
 type InvoiceStatusFilter = 'all' | PurchasePaymentStatus
 
 const INVOICE_STATUSES: readonly PurchasePaymentStatus[] = ['unpaid', 'partial', 'paid']
+const PURCHASE_TABS: readonly PurchaseTab[] = ['orders', 'invoices', 'suppliers', 'prices']
+
+function isPurchaseTab(value: string | undefined): value is PurchaseTab {
+  return value !== undefined && (PURCHASE_TABS as readonly string[]).includes(value)
+}
+
+/** Parse a positive integer route param (reorder deep links). */
+function positiveIntParam(value: string | undefined): number | null {
+  if (value === undefined) return null
+  const trimmed = value.trim()
+  if (!/^\d+$/.test(trimmed)) return null
+  const parsed = Number(trimmed)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+}
 
 function timestampMs(value: string): number {
   const ms = Date.parse(value)
@@ -269,12 +288,33 @@ export default function PurchasesPage({
   }, [tab])
 
   const consumedParamsRef = useRef(false)
+
+  /* --------------------- reorder deep-link (reports) --------------------- */
+
+  // Captured once from `#/purchases?newPoProduct=..&newPoQty=..`; consumed
+  // once data is loaded (below), then cleared from the URL so a refresh does
+  // not reopen the modal.
+  const [deepLink, setDeepLink] = useState<{
+    productId: number
+    qty: number
+  } | null>(null)
+
   useEffect(() => {
     if (consumedParamsRef.current) return
     consumedParamsRef.current = true
     const requested = params?.tab
-    if (requested === 'orders' || requested === 'invoices' || requested === 'suppliers') {
+    if (isPurchaseTab(requested)) {
       setTab(requested)
+      tabRef.current = requested
+    }
+    const productId = positiveIntParam(params?.newPoProduct)
+    if (productId !== null) {
+      const qty = positiveIntParam(params?.newPoQty) ?? 1
+      setDeepLink({ productId, qty })
+      if (!isPurchaseTab(requested)) {
+        setTab('orders')
+        tabRef.current = 'orders'
+      }
     }
     if (params && Object.keys(params).length > 0) navigate('purchases')
   }, [params])
@@ -305,6 +345,30 @@ export default function PurchasesPage({
   /* --------------------------- purchase orders -------------------------- */
 
   const [newOrderOpen, setNewOrderOpen] = useState(false)
+  const [poInitialItems, setPoInitialItems] = useState<
+    NewPurchaseOrderInitialItem[] | undefined
+  >(undefined)
+  const deepLinkHandledRef = useRef(false)
+
+  // Open the new-PO modal prefilled from a reorder report deep link, once the
+  // catalog/suppliers/orders have finished loading.
+  useEffect(() => {
+    if (!deepLink || deepLinkHandledRef.current) return
+    if (initialLoading || fatal) return
+    deepLinkHandledRef.current = true
+    const product = products.find((entry) => entry.id === deepLink.productId)
+    if (!product) {
+      toast.error(strings.orders.newModal.errProductMissing)
+      setDeepLink(null)
+      return
+    }
+    setPoInitialItems([{ productId: product.id, qty: deepLink.qty }])
+    setTab('orders')
+    tabRef.current = 'orders'
+    setNewOrderOpen(true)
+    setDeepLink(null)
+  }, [deepLink, initialLoading, fatal, products, strings])
+
   const [detailId, setDetailId] = useState<number | null>(null)
   const [detail, setDetail] = useState<PurchaseOrderDetailDto | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -467,6 +531,7 @@ export default function PurchasesPage({
 
   function handleOrderCreated(created: PurchaseOrderDetailDto) {
     setNewOrderOpen(false)
+    setPoInitialItems(undefined)
     void reloadOrders()
     bumpData()
     toast.success(
@@ -706,14 +771,21 @@ export default function PurchasesPage({
       ? strings.page.subtitleOrders
       : tab === 'invoices'
         ? strings.page.subtitleInvoices
-        : strings.page.subtitleSuppliers
+        : tab === 'suppliers'
+          ? strings.page.subtitleSuppliers
+          : strings.page.subtitlePrices
+
+  function openNewOrder() {
+    setPoInitialItems(undefined)
+    setNewOrderOpen(true)
+  }
 
   const headerActions =
     tab === 'orders' ? (
       <>
         <Button
           icon={<Plus className="size-4" />}
-          onClick={() => setNewOrderOpen(true)}
+          onClick={openNewOrder}
           disabled={initialLoading || fatal}
         >
           {strings.page.actions.newOrder}
@@ -753,7 +825,7 @@ export default function PurchasesPage({
           {strings.page.actions.exportCsv}
         </Button>
       </>
-    ) : (
+    ) : tab === 'suppliers' ? (
       <Button
         icon={<Plus className="size-4" />}
         onClick={() => setSupplierModal({ mode: 'create' })}
@@ -761,7 +833,7 @@ export default function PurchasesPage({
       >
         {strings.page.actions.newSupplier}
       </Button>
-    )
+    ) : undefined
 
   const loadingHint = <Skeleton className="h-3 w-28" />
 
@@ -839,6 +911,11 @@ export default function PurchasesPage({
                 value: 'suppliers',
                 label: strings.page.tabs.suppliers,
                 icon: <Building2 className="size-3.5" />,
+              },
+              {
+                value: 'prices',
+                label: strings.page.tabs.prices,
+                icon: <Scale className="size-3.5" />,
               },
             ]}
           />
@@ -1007,7 +1084,7 @@ export default function PurchasesPage({
                   action={
                     <Button
                       icon={<Plus className="size-4" />}
-                      onClick={() => setNewOrderOpen(true)}
+                      onClick={openNewOrder}
                     >
                       {strings.page.actions.newOrder}
                     </Button>
@@ -1395,6 +1472,7 @@ export default function PurchasesPage({
                       {filteredInvoices.map((purchase) => {
                         const supplierLabel =
                           purchase.supplierName || strings.orders.table.noSupplier
+                        const hasInvoiceReturns = (purchase.returnsTotalUsdCents ?? 0) > 0
                         return (
                           <tr
                             key={purchase.id}
@@ -1498,10 +1576,16 @@ export default function PurchasesPage({
                                   aria-label={fill(strings.invoices.table.editAria, {
                                     id: purchase.id,
                                   })}
-                                  title={strings.invoices.table.editTitle}
+                                  title={
+                                    hasInvoiceReturns
+                                      ? strings.returns.editBlockedHint
+                                      : strings.invoices.table.editTitle
+                                  }
                                   className="text-muted hover:text-ink"
+                                  disabled={hasInvoiceReturns}
                                   onClick={(e) => {
                                     e.stopPropagation()
+                                    if (hasInvoiceReturns) return
                                     openEditInvoice(purchase)
                                   }}
                                 >
@@ -1518,7 +1602,7 @@ export default function PurchasesPage({
               )}
             </Card>
           </>
-        ) : (
+        ) : tab === 'suppliers' ? (
           /* ----------------------------- Suppliers tab ---------------------------- */
           <Card className="mt-4 overflow-hidden">
             <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
@@ -1791,6 +1875,9 @@ export default function PurchasesPage({
               </div>
             )}
           </Card>
+        ) : (
+          /* ---------------------------- Price comparison --------------------------- */
+          <PriceComparisonTab active={tab === 'prices'} />
         )}
       </div>
 
@@ -1800,16 +1887,22 @@ export default function PurchasesPage({
         <NewPurchaseOrderModal
           suppliers={suppliers}
           products={products}
-          onClose={() => setNewOrderOpen(false)}
+          initialItems={poInitialItems}
+          onClose={() => {
+            setNewOrderOpen(false)
+            setPoInitialItems(undefined)
+          }}
           onCreated={handleOrderCreated}
           onGoToSuppliers={() => {
             setNewOrderOpen(false)
+            setPoInitialItems(undefined)
             setSupplierQuery('')
             setTab('suppliers')
             setSupplierModal({ mode: 'create' })
           }}
           onGoToProducts={() => {
             setNewOrderOpen(false)
+            setPoInitialItems(undefined)
             navigate('products', { action: 'new' })
           }}
         />

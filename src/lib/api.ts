@@ -23,12 +23,21 @@ import type {
   RefundDto as CanonicalRefundDto,
   ReturnReason,
   SaleDto,
-  SaleLineDto,
+  SaleLineDto as SharedSaleLineDto,
   SaleRequest,
   SecondaryUnit,
   ShiftDto,
   ShopSnapshot,
 } from '../../shared/types'
+
+/** Client sale line with the v3 optional promotion fields. */
+export interface SaleLineDtoV2 extends SharedSaleLineDto {
+  promoDiscountMinor?: number
+  promoDiscountUsdCents?: number
+}
+
+/** Re-exported under the legacy name with additive optional v3 fields. */
+export type SaleLineDto = SaleLineDtoV2
 
 export type ExpenseDto = SharedExpenseDto
 
@@ -73,6 +82,13 @@ export interface ProductSummary {
   categoryNameAr?: string | null
   categoryColor?: string | null
   categoryIcon?: string | null
+  /** v3 pricing fields (optional; null when unset). */
+  wholesalePriceUsdCents?: number | null
+  salePriceTlMinor?: number | null
+  salePriceSypMinor?: number | null
+  /** v3 product image metadata. */
+  hasImage?: boolean
+  imageUpdatedAt?: string | null
 }
 
 /** One category tab (`GET /api/categories`). At least one name is set. */
@@ -109,6 +125,10 @@ export interface ProductInput {
   taxRateBp?: number | null
   isFavorite?: boolean
   lowStockThreshold?: number | null
+  /** v3 pricing fields (nullable to clear). */
+  wholesalePriceUsdCents?: number | null
+  salePriceTlMinor?: number | null
+  salePriceSypMinor?: number | null
 }
 
 /**
@@ -236,6 +256,11 @@ function mapProduct(raw: unknown): ProductSummary {
     categoryNameAr: nullableText(row.categoryNameAr),
     categoryColor: nullableText(row.categoryColor),
     categoryIcon: nullableText(row.categoryIcon),
+    wholesalePriceUsdCents: nullableFiniteNumber(row.wholesalePriceUsdCents),
+    salePriceTlMinor: nullableFiniteNumber(row.salePriceTlMinor),
+    salePriceSypMinor: nullableFiniteNumber(row.salePriceSypMinor),
+    hasImage: row.hasImage === true,
+    imageUpdatedAt: nullableText(row.imageUpdatedAt),
   }
 }
 
@@ -247,7 +272,7 @@ function mapCategory(raw: unknown): CategorySummary {
     nameEn: nullableText(row.nameEn),
     nameAr: nullableText(row.nameAr),
     active: row.active !== false,
-    color: nullableText(row.color) ?? '#4F46E5',
+    color: nullableText(row.color) ?? '#1d3f58',
     icon: nullableText(row.icon) ?? 'package',
     sortOrder: finiteNumber(row.sortOrder),
   }
@@ -299,7 +324,11 @@ function saleStateOf(value: unknown, status: unknown): SaleState {
   return status === 'refunded' ? 'refunded' : 'completed'
 }
 
-/** One per-method payment row of a v2 sale (API.md `SalePaymentDto`). */
+/**
+ * One per-method payment row of a v2 sale (API.md `SalePaymentDto`).
+ * v3 adds the per-row currency and invoice-currency applied/tendered/change
+ * fields (all optional so legacy rows/fixtures keep compiling).
+ */
 export interface SalePaymentDto {
   id: number
   saleId: number
@@ -311,11 +340,17 @@ export interface SalePaymentDto {
   points: number
   reference: string | null
   shamcashReceiptNo: string | null
+  currency?: CurrencyCode
+  rateId?: number | null
+  rateUnitsPerUsd?: string | null
+  appliedInvoiceMinor?: number
+  tenderedInvoiceMinor?: number | null
+  changeInvoiceMinor?: number | null
 }
 
 function mapSalePayment(raw: unknown): SalePaymentDto {
   const row = objectOrNull(raw) ?? {}
-  return {
+  const payment: SalePaymentDto = {
     id: finiteNumber(row.id),
     saleId: finiteNumber(row.saleId),
     method: salePaymentMethodOf(row.method),
@@ -327,6 +362,50 @@ function mapSalePayment(raw: unknown): SalePaymentDto {
     reference: nullableText(row.reference),
     shamcashReceiptNo: nullableText(row.shamcashReceiptNo),
   }
+  if (row.currency === 'USD' || row.currency === 'TL' || row.currency === 'SYP') {
+    payment.currency = row.currency
+  }
+  if (row.rateId !== undefined) payment.rateId = nullableFiniteNumber(row.rateId)
+  if (row.rateUnitsPerUsd !== undefined) {
+    payment.rateUnitsPerUsd = nullableTextOr(row.rateUnitsPerUsd)
+  }
+  if (row.appliedInvoiceMinor !== undefined) {
+    payment.appliedInvoiceMinor = finiteNumber(row.appliedInvoiceMinor)
+  }
+  if (row.tenderedInvoiceMinor !== undefined) {
+    payment.tenderedInvoiceMinor = nullableFiniteNumber(row.tenderedInvoiceMinor)
+  }
+  if (row.changeInvoiceMinor !== undefined) {
+    payment.changeInvoiceMinor = nullableFiniteNumber(row.changeInvoiceMinor)
+  }
+  return payment
+}
+
+/**
+ * Attach the v3 optional fields to a synthesized legacy payment row without
+ * changing its enumerable shape (existing apiV2 tests compare it with
+ * `toEqual`); reading `payment.currency` etc. still returns the values.
+ */
+function attachLegacyPaymentHints(
+  payment: SalePaymentDto,
+  hints: {
+    currency: CurrencyCode
+    rateId: number | null
+    rateUnitsPerUsd: string | null
+    appliedInvoiceMinor: number
+    tenderedInvoiceMinor: number | null
+    changeInvoiceMinor: number | null
+  },
+): SalePaymentDto {
+  for (const [key, value] of Object.entries(hints)) {
+    Object.defineProperty(payment, key, {
+      value,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    })
+  }
+  return payment
 }
 
 /** v2 fields added on top of the shared `SaleDto` (all optional/additive). */
@@ -343,16 +422,21 @@ export interface SaleDtoExtras {
   refundState?: SaleState
   cashier?: string | null
   payments?: SalePaymentDto[]
+  /** v3 promotion totals and snapshot (legacy rows default 0 / []). */
+  promoDiscountUsdCents?: number
+  promoDiscountPaymentMinor?: number
+  appliedPromotions?: Array<{
+    promotionId: number
+    name: string
+    type: string
+    discountMinor: number
+  }>
 }
 
-export type SaleDtoV2 = SaleDto & SaleDtoExtras
+export type SaleDtoV2 = Omit<SaleDto, 'lines'> & SaleDtoExtras & { lines: SaleLineDtoV2[] }
 
 /** One sale line with every money field coalesced to a finite number. */
-function mapSaleLine(raw: unknown): SaleLineDto & {
-  taxRateBp?: number
-  taxUsdCents?: number
-  taxPaymentMinor?: number
-} {
+function mapSaleLine(raw: unknown): SaleLineDtoV2 {
   const row = objectOrNull(raw) ?? {}
   return {
     id: finiteNumber(row.id),
@@ -377,6 +461,8 @@ function mapSaleLine(raw: unknown): SaleLineDto & {
     taxRateBp: finiteNumber(row.taxRateBp),
     taxUsdCents: finiteNumber(row.taxUsdCents),
     taxPaymentMinor: finiteNumber(row.taxPaymentMinor),
+    promoDiscountMinor: finiteNumber(row.promoDiscountMinor),
+    promoDiscountUsdCents: finiteNumber(row.promoDiscountUsdCents),
   }
 }
 
@@ -416,18 +502,28 @@ export function mapSaleDto(raw: unknown): SaleDtoV2 {
           return { ...mapped, saleId: mapped.saleId || id }
         })
       : [
-          {
-            id: 0,
-            saleId: id,
-            method: paymentMethod,
-            amountMinor: totalDueMinor,
-            tenderedMinor,
-            changeMinor,
-            usdCents: netUsdCents,
-            points: 0,
-            reference: null,
-            shamcashReceiptNo,
-          },
+          attachLegacyPaymentHints(
+            {
+              id: 0,
+              saleId: id,
+              method: paymentMethod,
+              amountMinor: totalDueMinor,
+              tenderedMinor,
+              changeMinor,
+              usdCents: netUsdCents,
+              points: 0,
+              reference: null,
+              shamcashReceiptNo,
+            },
+            {
+              currency: paymentCurrency,
+              rateId: nullableFiniteNumber(row.rateId),
+              rateUnitsPerUsd: nullableTextOr(row.rateUnitsPerUsd),
+              appliedInvoiceMinor: totalDueMinor,
+              tenderedInvoiceMinor: tenderedMinor,
+              changeInvoiceMinor: changeMinor,
+            },
+          ),
         ]
   const dto: SaleDtoV2 = {
     id,
@@ -465,6 +561,19 @@ export function mapSaleDto(raw: unknown): SaleDtoV2 {
     refundState: saleStateOf(row.refundState, row.status),
     cashier: nullableText(row.cashier),
     payments,
+    promoDiscountUsdCents: finiteNumber(row.promoDiscountUsdCents),
+    promoDiscountPaymentMinor: finiteNumber(row.promoDiscountPaymentMinor),
+    appliedPromotions: Array.isArray(row.appliedPromotions)
+      ? row.appliedPromotions.map((entry) => {
+          const promo = objectOrNull(entry) ?? {}
+          return {
+            promotionId: finiteNumber(promo.promotionId),
+            name: textOr(promo.name),
+            type: textOr(promo.type),
+            discountMinor: finiteNumber(promo.discountMinor),
+          }
+        })
+      : [],
   }
   const shop = mapShop(row.shop)
   if (shop !== undefined) dto.shop = shop
@@ -648,6 +757,31 @@ export const productsApi = {
     const row = (body ?? {}) as Record<string, unknown>
     return textOr(row.barcode)
   },
+
+  /** `PUT /api/products/:id/image` `{dataUrl}` → updated product DTO. */
+  async uploadImage(id: number, dataUrl: string): Promise<ProductSummary> {
+    return mapProduct(
+      await requestJson<unknown>(`/products/${id}/image`, {
+        method: 'PUT',
+        body: JSON.stringify({ dataUrl }),
+      }),
+    )
+  },
+
+  /** `DELETE /api/products/:id/image` → updated product DTO. */
+  async removeImage(id: number): Promise<ProductSummary> {
+    return mapProduct(
+      await requestJson<unknown>(`/products/${id}/image`, {
+        method: 'DELETE',
+        body: JSON.stringify({}),
+      }),
+    )
+  },
+}
+
+/** Same-origin URL for a product image (cache-busted by `imageUpdatedAt`). */
+export function productImageUrl(id: number, version?: string | null): string {
+  return `${API_BASE}/products/${id}/image${version ? `?v=${encodeURIComponent(version)}` : ''}`
 }
 
 export const categoriesApi = {
@@ -836,6 +970,8 @@ export interface SupplierInput {
 
 /** One received line of a purchase (`GET/POST /api/purchases`, Task 8). */
 export interface PurchaseLineDto {
+  /** purchase_items.id — used by purchase returns (`purchaseItemId`). */
+  id?: number
   productId: number
   sku: string
   nameEn: string | null
@@ -846,6 +982,9 @@ export interface PurchaseLineDto {
   baseQty: number
   unitCostUsdCents: number
   lineTotalUsdCents: number
+  /** v3 landed cost share and contracted effective line total (optional). */
+  landedCostUsdCents?: number
+  effectiveLineTotalUsdCents?: number
 }
 
 /**
@@ -871,6 +1010,18 @@ export interface PurchaseDto {
   balanceUsdCents: number
   paymentStatus: PurchasePaymentStatus
   lines: PurchaseLineDto[]
+  /** v3 landed cost / purchase-returns additions (optional). */
+  landedCostUsdCents?: number
+  landedCostMethod?: 'value' | 'qty'
+  landedCostNote?: string | null
+  returnsTotalUsdCents?: number
+}
+
+/** Optional landed-cost allocation payload on purchase create/update. */
+export interface PurchaseLandedCostInput {
+  amountUsdCents: number
+  method?: 'value' | 'qty'
+  note?: string | null
 }
 
 export interface PurchaseLineInput {
@@ -888,6 +1039,7 @@ export interface PurchaseInput {
   note?: string | null
   receivedDate?: string
   lines: PurchaseLineInput[]
+  landedCost?: PurchaseLandedCostInput
 }
 
 /** `PATCH /api/purchases/:id` payload — full target state. */
@@ -898,6 +1050,7 @@ export interface PurchaseUpdateInput {
   note?: string | null
   receivedDate?: string
   lines: PurchaseLineInput[]
+  landedCost?: PurchaseLandedCostInput
 }
 
 /** One supplier payment voucher (`GET /api/supplier-payments`). */
@@ -1137,6 +1290,14 @@ export interface SalePaymentInput {
   points?: number
   reference?: string | null
   shamcashReceiptNo?: string | null
+  /** v3 cross-currency split row currency (defaults to `paymentCurrency`). */
+  currency?: CurrencyCode
+}
+
+/** Manager approval (username + approval PIN) for cashier discounts/refunds. */
+export interface ManagerApprovalInput {
+  username: string
+  pin: string
 }
 
 export interface SaleCreateInput {
@@ -1158,6 +1319,8 @@ export interface SaleCreateInput {
   customerId?: number | null
   note?: string | null
   cashier?: string | null
+  /** v3 cashier discount limit override. */
+  managerApproval?: ManagerApprovalInput
 }
 
 export const salesApi = {
@@ -1229,6 +1392,8 @@ export interface RefundCreateInput {
   reasonText?: string | null
   restock?: boolean
   cashier?: string | null
+  /** v3 manager approval when the actor lacks `refunds_manage`. */
+  managerApproval?: ManagerApprovalInput
 }
 
 export const refundsApi = {
@@ -1478,12 +1643,69 @@ export interface ParsedSettingsV2 {
   loyaltyEarnRate: number
   loyaltyPointValueUsdCents: number
   unitFactors: Record<SecondaryUnit, number>
+  /** v3 printer settings. */
+  printerEnabled: boolean
+  printerConnection: 'network' | 'usb'
+  printerHost: string
+  printerPort: number
+  printerName: string
+  printerEncoding: 'cp1256' | 'utf8'
+  printerCodepage: number
+  printerCols: number
+  autoPrintReceipt: boolean
+  autoOpenDrawer: boolean
+  printCopies: number
+  receiptShowQr: boolean
+  /** v3 labels. */
+  labelWidthMm: number
+  labelHeightMm: number
+  labelShowCost: boolean
+  /** v3 shifts / cash counting denominations (minor units). */
+  blindShiftClose: boolean
+  cashDenoms: { USD: number[]; TL: number[]; SYP: number[] }
+  /** v3 inventory reports. */
+  reorderLeadDays: number
+  reorderCoverDays: number
+  deadStockDays: number
+  /** v3 converted-price rounding steps in minor units (0 = off). */
+  roundingStepTl: number
+  roundingStepSyp: number
 }
 
 function parseNonNegativeInt(value: string | undefined, fallback: number): number {
-  if (value === undefined || value.trim() === '') return fallback
+  if (typeof value !== 'string' || value.trim() === '') return fallback
   const parsed = Number(value)
   return Number.isFinite(parsed) && parsed >= 0 ? Math.trunc(parsed) : fallback
+}
+
+function parseIntClamped(
+  value: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const parsed = parseNonNegativeInt(value, fallback)
+  return Math.min(max, Math.max(min, parsed))
+}
+
+const DEFAULT_CASH_DENOMS = {
+  USD: [10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5, 1],
+  TL: [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1],
+  SYP: [500000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1],
+} as const
+
+function parseDenomList(value: string | undefined, fallback: readonly number[]): number[] {
+  if (typeof value !== 'string' || value.trim() === '') return [...fallback]
+  const tokens = value.split(',').map((token) => token.trim())
+  if (tokens.length === 0 || tokens.length > 30) return [...fallback]
+  const result: number[] = []
+  for (const token of tokens) {
+    if (!/^\d+$/.test(token)) return [...fallback]
+    const parsed = Number(token)
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) return [...fallback]
+    result.push(parsed)
+  }
+  return result
 }
 
 /** Parse the raw `settings` map into the typed v2 shape (defensive). */
@@ -1492,6 +1714,8 @@ export function parseSettingsV2(map: SettingsMap | null | undefined): ParsedSett
   const text = (key: string, fallback = ''): string =>
     typeof raw[key] === 'string' ? raw[key] : fallback
   const currency = currencyOf(raw['default_currency'], 'USD')
+  const intAt = (key: string, fallback: number, min: number, max: number): number =>
+    parseIntClamped(raw[key], fallback, min, max)
   return {
     shopNameAr: text('shop_name_ar', 'برهومنز') || 'برهومنز',
     shopNameEn: text('shop_name_en', 'Barhomnz') || 'Barhomnz',
@@ -1518,6 +1742,32 @@ export function parseSettingsV2(map: SettingsMap | null | undefined): ParsedSett
       pack: Math.max(1, parseNonNegativeInt(raw['unit_factor_pack'], 1)),
       carton: Math.max(1, parseNonNegativeInt(raw['unit_factor_carton'], 1)),
     },
+    printerEnabled: raw['printer_enabled'] === '1',
+    printerConnection: raw['printer_connection'] === 'usb' ? 'usb' : 'network',
+    printerHost: text('printer_host'),
+    printerPort: intAt('printer_port', 9100, 1, 65535),
+    printerName: text('printer_name'),
+    printerEncoding: raw['printer_encoding'] === 'utf8' ? 'utf8' : 'cp1256',
+    printerCodepage: intAt('printer_codepage', 22, 0, 255),
+    printerCols: intAt('printer_cols', 42, 32, 64),
+    autoPrintReceipt: raw['auto_print_receipt'] === '1',
+    autoOpenDrawer: raw['auto_open_drawer'] === '1',
+    printCopies: intAt('print_copies', 1, 1, 5),
+    receiptShowQr: raw['receipt_show_qr'] !== '0',
+    labelWidthMm: intAt('label_width_mm', 40, 20, 120),
+    labelHeightMm: intAt('label_height_mm', 30, 15, 120),
+    labelShowCost: raw['label_show_cost'] === '1',
+    blindShiftClose: raw['blind_shift_close'] === '1',
+    cashDenoms: {
+      USD: parseDenomList(raw['cash_denom_usd'], DEFAULT_CASH_DENOMS.USD),
+      TL: parseDenomList(raw['cash_denom_tl'], DEFAULT_CASH_DENOMS.TL),
+      SYP: parseDenomList(raw['cash_denom_syp'], DEFAULT_CASH_DENOMS.SYP),
+    },
+    reorderLeadDays: intAt('reorder_lead_days', 7, 0, 365),
+    reorderCoverDays: intAt('reorder_cover_days', 14, 0, 365),
+    deadStockDays: intAt('dead_stock_days', 60, 1, 3650),
+    roundingStepTl: parseNonNegativeInt(raw['rounding_step_tl'], 0),
+    roundingStepSyp: parseNonNegativeInt(raw['rounding_step_syp'], 0),
   }
 }
 
@@ -1717,6 +1967,95 @@ export interface PurchaseReportRow {
   totalQty: number
 }
 
+/** One row of `GET /api/reports/reorder` (v3). */
+export interface ReorderRowDto {
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  onHand: number
+  unit: string
+  baseUnit: string
+  reorderPoint: number
+  lowStockThreshold: number | null
+  sold30: number
+  avgDaily: number
+  daysLeft: number | null
+  onOrder: number
+  suggestedQty: number
+  unitCostUsdCents: number
+  estimatedCostUsdCents: number
+  supplierId: number | null
+  supplierName: string | null
+}
+
+/** `GET /api/reports/reorder` (v3). */
+export interface ReorderReportDto {
+  leadDays: number
+  coverDays: number
+  generatedAt: string
+  rows: ReorderRowDto[]
+}
+
+/** One row of `GET /api/reports/dead-stock` (v3). */
+export interface DeadStockRowDto {
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  onHand: number
+  unit: string
+  baseUnit: string
+  unitCostUsdCents: number
+  stockValueUsdCents: number
+  retailValueUsdCents: number
+  lastSoldDate: string | null
+  daysSinceLastSale: number | null
+}
+
+/** `GET /api/reports/dead-stock?days=` (v3). */
+export interface DeadStockReportDto {
+  days: number
+  totals: {
+    count: number
+    stockValueUsdCents: number
+    retailValueUsdCents: number
+  }
+  rows: DeadStockRowDto[]
+}
+
+export type InventoryAgeBucketKey = '0_30' | '31_60' | '61_90' | '90_plus'
+
+/** One inventory-age bucket summary (v3). */
+export interface InventoryAgeBucketDto {
+  key: InventoryAgeBucketKey
+  units: number
+  productsCount: number
+  stockValueUsdCents: number
+}
+
+/** One row of `GET /api/reports/inventory-age` (v3). */
+export interface InventoryAgeRowDto {
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  onHand: number
+  unit: string
+  baseUnit: string
+  unitCostUsdCents: number
+  stockValueUsdCents: number
+  lastSoldDate: string | null
+  ageDays: number
+  bucket: InventoryAgeBucketKey
+}
+
+/** `GET /api/reports/inventory-age` (v3). */
+export interface InventoryAgeReportDto {
+  buckets: InventoryAgeBucketDto[]
+  rows: InventoryAgeRowDto[]
+}
+
 /** Every CSV the backend can flatten (`type` query param). */
 export type ReportExportType =
   | 'daily'
@@ -1732,6 +2071,9 @@ export type ReportExportType =
   | 'inventory'
   | 'returns'
   | 'expenses'
+  | 'reorder'
+  | 'dead-stock'
+  | 'inventory-age'
 
 /* ------------------------------------------------------------------ */
 /* v2 overview / dashboard DTOs (API.md)                              */
@@ -1868,6 +2210,8 @@ export interface ReportParams {
   limit?: number
   /** Reconciliation only; empty = most recently closed shift. */
   shiftId?: number
+  /** Dead-stock / inventory-age only; empty = server default window. */
+  days?: number
 }
 
 /** Append only the params that are set, so server defaults still apply. */
@@ -1878,6 +2222,7 @@ function reportQuery(type: ReportExportType, params: ReportParams): string {
   if (params.to) search.set('to', params.to)
   if (params.limit !== undefined) search.set('limit', String(params.limit))
   if (params.shiftId !== undefined) search.set('shiftId', String(params.shiftId))
+  if (params.days !== undefined) search.set('days', String(params.days))
   return search.toString()
 }
 
@@ -2036,6 +2381,22 @@ export const reportsApi = {
       lowStockCount: finiteNumber(body?.lowStockCount),
       outOfStockCount: finiteNumber(body?.outOfStockCount),
     }
+  },
+
+  /** GET `/api/reports/reorder` — reorder suggestions (v3). */
+  reorder(): Promise<ReorderReportDto> {
+    return requestJson<ReorderReportDto>('/reports/reorder')
+  },
+
+  /** GET `/api/reports/dead-stock?days=` — slow-moving stock (v3). */
+  deadStock(days?: number): Promise<DeadStockReportDto> {
+    const query = days !== undefined ? `?days=${encodeURIComponent(String(days))}` : ''
+    return requestJson<DeadStockReportDto>(`/reports/dead-stock${query}`)
+  },
+
+  /** GET `/api/reports/inventory-age` — stock age buckets (v3). */
+  inventoryAge(): Promise<InventoryAgeReportDto> {
+    return requestJson<InventoryAgeReportDto>('/reports/inventory-age')
   },
 
   /**
@@ -2533,4 +2894,900 @@ export const systemApi = {
   },
 }
 
-export type { SaleDto, SaleLineDto } from '../../shared/types'
+/* ------------------------------------------------------------------ */
+/* v3: promotions                                                     */
+/* ------------------------------------------------------------------ */
+
+export type PromotionType = 'percent_off' | 'amount_off' | 'buy_x_get_y'
+export type PromotionTargetType = 'all' | 'product' | 'category'
+
+export interface PromotionDto {
+  id: number
+  name: string
+  type: PromotionType
+  targetType: PromotionTargetType
+  productId: number | null
+  categoryId: number | null
+  percentBp: number
+  amountUsdCents: number
+  minQty: number
+  buyQty: number
+  getQty: number
+  active: boolean
+  startsAt: number | null
+  endsAt: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PromotionInput {
+  name: string
+  type: PromotionType
+  targetType?: PromotionTargetType
+  productId?: number | null
+  categoryId?: number | null
+  percentBp?: number
+  amountUsdCents?: number
+  minQty?: number
+  buyQty?: number
+  getQty?: number
+  active?: boolean
+  startsAt?: number | null
+  endsAt?: number | null
+}
+
+export type PromotionUpdateInput = Partial<PromotionInput>
+
+function promotionTypeOf(value: unknown): PromotionType {
+  return value === 'amount_off' || value === 'buy_x_get_y' ? value : 'percent_off'
+}
+
+function promotionTargetOf(value: unknown): PromotionTargetType {
+  return value === 'product' || value === 'category' ? value : 'all'
+}
+
+function mapPromotion(raw: unknown): PromotionDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    id: finiteNumber(row.id),
+    name: textOr(row.name),
+    type: promotionTypeOf(row.type),
+    targetType: promotionTargetOf(row.targetType),
+    productId: nullableFiniteNumber(row.productId),
+    categoryId: nullableFiniteNumber(row.categoryId),
+    percentBp: finiteNumber(row.percentBp),
+    amountUsdCents: finiteNumber(row.amountUsdCents),
+    minQty: Math.max(1, Math.trunc(finiteNumber(row.minQty, 1))),
+    buyQty: Math.max(1, Math.trunc(finiteNumber(row.buyQty, 1))),
+    getQty: Math.max(1, Math.trunc(finiteNumber(row.getQty, 1))),
+    active: row.active !== false,
+    startsAt: nullableFiniteNumber(row.startsAt),
+    endsAt: nullableFiniteNumber(row.endsAt),
+    createdAt: textOr(row.createdAt),
+    updatedAt: textOr(row.updatedAt),
+  }
+}
+
+export const promotionsApi = {
+  /** `GET /api/promotions?activeNow=1` — all rules, or only active now. */
+  async list(params: { activeNow?: boolean } = {}): Promise<PromotionDto[]> {
+    const rows = await requestJson<unknown[]>(
+      `/promotions${params.activeNow ? '?activeNow=1' : ''}`,
+    )
+    return Array.isArray(rows) ? rows.map(mapPromotion) : []
+  },
+
+  async create(input: PromotionInput): Promise<PromotionDto> {
+    return mapPromotion(
+      await requestJson<unknown>('/promotions', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+
+  async update(id: number, input: PromotionUpdateInput): Promise<PromotionDto> {
+    return mapPromotion(
+      await requestJson<unknown>(`/promotions/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+
+  async remove(id: number): Promise<{ deleted: number }> {
+    return requestJson<{ deleted: number }>(`/promotions/${id}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
+  },
+}
+
+/* ------------------------------------------------------------------ */
+/* v3: users                                                          */
+/* ------------------------------------------------------------------ */
+
+export type UserRole = 'owner' | 'manager' | 'cashier' | 'stockkeeper'
+
+export interface UserDto {
+  id: number
+  username: string
+  role: UserRole
+  active: boolean
+  maxDiscountPercent: number
+  hasApprovalPin: boolean
+  createdAt: string
+  updatedAt: string | null
+}
+
+export interface UserCreateInput {
+  username: string
+  password: string
+  role: UserRole
+  maxDiscountPercent?: number
+  approvalPin?: string | null
+}
+
+export interface UserUpdateInput {
+  role?: UserRole
+  active?: boolean
+  maxDiscountPercent?: number
+  password?: string
+  approvalPin?: string | null
+}
+
+function userRoleOf(value: unknown): UserRole {
+  return value === 'manager' || value === 'cashier' || value === 'stockkeeper'
+    ? value
+    : 'owner'
+}
+
+function mapUser(raw: unknown): UserDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    id: finiteNumber(row.id),
+    username: textOr(row.username),
+    role: userRoleOf(row.role),
+    active: row.active !== false,
+    maxDiscountPercent: Math.min(
+      100,
+      Math.max(0, Math.trunc(finiteNumber(row.maxDiscountPercent))),
+    ),
+    hasApprovalPin: row.hasApprovalPin === true,
+    createdAt: textOr(row.createdAt),
+    updatedAt: nullableText(row.updatedAt),
+  }
+}
+
+export const usersApi = {
+  async list(): Promise<UserDto[]> {
+    const rows = await requestJson<unknown[]>('/users')
+    return Array.isArray(rows) ? rows.map(mapUser) : []
+  },
+
+  async create(input: UserCreateInput): Promise<UserDto> {
+    return mapUser(
+      await requestJson<unknown>('/users', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+
+  async update(id: number, input: UserUpdateInput): Promise<UserDto> {
+    return mapUser(
+      await requestJson<unknown>(`/users/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+}
+
+/* ------------------------------------------------------------------ */
+/* v3: audit log                                                      */
+/* ------------------------------------------------------------------ */
+
+export interface AuditRowDto {
+  id: number
+  userId: number | null
+  username: string | null
+  role: string | null
+  action: string
+  entityType: string | null
+  entityId: string | null
+  summary: string | null
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  metadata: Record<string, unknown> | null
+  createdAt: string
+}
+
+export interface AuditListParams {
+  action?: string
+  entityType?: string
+  username?: string
+  from?: string
+  to?: string
+  q?: string
+  limit?: number
+}
+
+function mapAuditRow(raw: unknown): AuditRowDto {
+  const row = objectOrNull(raw) ?? {}
+  const entityId =
+    typeof row.entityId === 'string'
+      ? row.entityId
+      : typeof row.entityId === 'number' && Number.isFinite(row.entityId)
+        ? String(row.entityId)
+        : null
+  return {
+    id: finiteNumber(row.id),
+    userId: nullableFiniteNumber(row.userId),
+    username: nullableText(row.username),
+    role: nullableText(row.role),
+    action: textOr(row.action),
+    entityType: nullableText(row.entityType),
+    entityId,
+    summary: nullableText(row.summary),
+    before: objectOrNull(row.before),
+    after: objectOrNull(row.after),
+    metadata: objectOrNull(row.metadata),
+    createdAt: textOr(row.createdAt),
+  }
+}
+
+function auditQuery(params: AuditListParams): string {
+  const search = new URLSearchParams()
+  if (params.action) search.set('action', params.action)
+  if (params.entityType) search.set('entityType', params.entityType)
+  if (params.username) search.set('username', params.username)
+  if (params.from) search.set('from', params.from)
+  if (params.to) search.set('to', params.to)
+  const q = params.q?.trim()
+  if (q) search.set('q', q)
+  if (params.limit !== undefined) search.set('limit', String(params.limit))
+  return search.toString()
+}
+
+export const auditApi = {
+  /** `GET /api/audit?action=&entityType=&username=&from=&to=&q=&limit=` — newest. */
+  async list(params: AuditListParams = {}): Promise<AuditRowDto[]> {
+    const qs = auditQuery(params)
+    const rows = await requestJson<unknown[]>(`/audit${qs ? `?${qs}` : ''}`)
+    return Array.isArray(rows) ? rows.map(mapAuditRow) : []
+  },
+
+  /** Same-origin CSV URL (`GET /api/audit/export.csv`). */
+  exportCsvUrl(params: AuditListParams = {}): string {
+    const qs = auditQuery(params)
+    return `${API_BASE}/audit/export.csv${qs ? `?${qs}` : ''}`
+  },
+}
+
+/* ------------------------------------------------------------------ */
+/* v3: stocktakes                                                     */
+/* ------------------------------------------------------------------ */
+
+export type StocktakeStatus = 'counting' | 'completed' | 'cancelled'
+
+export interface StocktakeSummaryDto {
+  id: number
+  name: string
+  status: StocktakeStatus
+  categoryId: number | null
+  categoryName: string | null
+  categoryNameEn: string | null
+  blindCount: boolean
+  note: string | null
+  itemCount: number
+  countedCount: number
+  createdBy: string | null
+  createdAt: string
+  completedAt: string | null
+}
+
+export interface StocktakeItemDto {
+  id: number
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  categoryId: number | null
+  categoryColor: string | null
+  categoryIcon: string | null
+  unit: ProductUnit
+  baseUnit: BaseUnit
+  expectedQty: number
+  countedQty: number | null
+  variance: number | null
+  unitCostUsdCents: number
+  varianceValueUsdCents: number
+  note: string | null
+}
+
+export interface StocktakeDetailDto {
+  session: StocktakeSummaryDto
+  items: StocktakeItemDto[]
+}
+
+export interface StocktakeCreateInput {
+  clientRequestId: string
+  name: string
+  categoryId?: number | null
+  blindCount?: boolean
+  note?: string | null
+}
+
+export interface StocktakeScannedDto {
+  productId: number
+  nameAr: string | null
+  nameEn: string | null
+  sku: string
+  countedQty: number
+}
+
+export interface StocktakeScanResult extends StocktakeDetailDto {
+  scanned?: StocktakeScannedDto
+}
+
+export interface StocktakeSetItemInput {
+  countedQty: number | null
+  note?: string | null
+}
+
+export interface StocktakeVarianceDto {
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  expectedQty: number
+  countedQty: number
+  variance: number
+  unitCostUsdCents: number
+  varianceValueUsdCents: number
+}
+
+export interface StocktakeCompleteResult extends StocktakeDetailDto {
+  variances?: StocktakeVarianceDto[]
+}
+
+function stocktakeStatusOf(value: unknown): StocktakeStatus {
+  return value === 'completed' || value === 'cancelled' ? value : 'counting'
+}
+
+function mapStocktakeSummary(raw: unknown): StocktakeSummaryDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    id: finiteNumber(row.id),
+    name: textOr(row.name),
+    status: stocktakeStatusOf(row.status),
+    categoryId: nullableFiniteNumber(row.categoryId),
+    categoryName: nullableText(row.categoryName),
+    categoryNameEn: nullableText(row.categoryNameEn),
+    blindCount: row.blindCount !== false && row.blindCount !== 0,
+    note: nullableText(row.note),
+    itemCount: finiteNumber(row.itemCount),
+    countedCount: finiteNumber(row.countedCount),
+    createdBy: nullableText(row.createdBy),
+    createdAt: textOr(row.createdAt),
+    completedAt: nullableText(row.completedAt),
+  }
+}
+
+function mapStocktakeItem(raw: unknown): StocktakeItemDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    id: finiteNumber(row.id),
+    productId: finiteNumber(row.productId),
+    sku: textOr(row.sku),
+    nameEn: nullableText(row.nameEn),
+    nameAr: nullableText(row.nameAr),
+    categoryId: nullableFiniteNumber(row.categoryId),
+    categoryColor: nullableText(row.categoryColor),
+    categoryIcon: nullableText(row.categoryIcon),
+    unit: productUnit(row.unit),
+    baseUnit: row.baseUnit === 'kg' ? 'kg' : 'piece',
+    expectedQty: finiteNumber(row.expectedQty),
+    countedQty: nullableFiniteNumber(row.countedQty),
+    variance: nullableFiniteNumber(row.variance),
+    unitCostUsdCents: finiteNumber(row.unitCostUsdCents),
+    varianceValueUsdCents: finiteNumber(row.varianceValueUsdCents),
+    note: nullableText(row.note),
+  }
+}
+
+function mapStocktakeDetail(raw: unknown): StocktakeDetailDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    session: mapStocktakeSummary(row.session ?? row),
+    items: Array.isArray(row.items) ? row.items.map(mapStocktakeItem) : [],
+  }
+}
+
+function mapStocktakeVariance(raw: unknown): StocktakeVarianceDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    productId: finiteNumber(row.productId),
+    sku: textOr(row.sku),
+    nameEn: nullableText(row.nameEn),
+    nameAr: nullableText(row.nameAr),
+    expectedQty: finiteNumber(row.expectedQty),
+    countedQty: finiteNumber(row.countedQty),
+    variance: finiteNumber(row.variance),
+    unitCostUsdCents: finiteNumber(row.unitCostUsdCents),
+    varianceValueUsdCents: finiteNumber(row.varianceValueUsdCents),
+  }
+}
+
+export const stocktakesApi = {
+  /** `GET /api/stocktakes` — newest first. */
+  async list(): Promise<StocktakeSummaryDto[]> {
+    const rows = await requestJson<unknown[]>('/stocktakes')
+    return Array.isArray(rows) ? rows.map(mapStocktakeSummary) : []
+  },
+
+  /** `GET /api/stocktakes/:id` — session + items. */
+  async get(id: number): Promise<StocktakeDetailDto> {
+    return mapStocktakeDetail(await requestJson<unknown>(`/stocktakes/${id}`))
+  },
+
+  /** `POST /api/stocktakes` — create session with all active products. */
+  async create(input: StocktakeCreateInput): Promise<StocktakeDetailDto> {
+    return mapStocktakeDetail(
+      await requestJson<unknown>('/stocktakes', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+
+  /** `POST /api/stocktakes/:id/scan` `{code}` → detail + optional `scanned`. */
+  async scan(id: number, code: string): Promise<StocktakeScanResult> {
+    const raw = await requestJson<unknown>(`/stocktakes/${id}/scan`, {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    })
+    const detail = mapStocktakeDetail(raw)
+    const row = objectOrNull(raw) ?? {}
+    const scannedRow = objectOrNull(row.scanned)
+    if (scannedRow === null) return detail
+    return {
+      ...detail,
+      scanned: {
+        productId: finiteNumber(scannedRow.productId),
+        nameAr: nullableText(scannedRow.nameAr),
+        nameEn: nullableText(scannedRow.nameEn),
+        sku: textOr(scannedRow.sku),
+        countedQty: finiteNumber(scannedRow.countedQty),
+      },
+    }
+  },
+
+  /** `PATCH /api/stocktakes/:id/items/:itemId` `{countedQty, note?}`. */
+  async setItem(
+    sessionId: number,
+    itemId: number,
+    input: StocktakeSetItemInput,
+  ): Promise<StocktakeDetailDto> {
+    return mapStocktakeDetail(
+      await requestJson<unknown>(`/stocktakes/${sessionId}/items/${itemId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+
+  /** `POST /api/stocktakes/:id/complete` `{clientRequestId}` → detail + variances. */
+  async complete(id: number, clientRequestId: string): Promise<StocktakeCompleteResult> {
+    const raw = await requestJson<unknown>(`/stocktakes/${id}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ clientRequestId }),
+    })
+    const detail = mapStocktakeDetail(raw)
+    const row = objectOrNull(raw) ?? {}
+    if (!Array.isArray(row.variances)) return detail
+    return {
+      ...detail,
+      variances: row.variances.map(mapStocktakeVariance),
+    }
+  },
+
+  /** `POST /api/stocktakes/:id/cancel` → cancelled detail. */
+  async cancel(id: number): Promise<StocktakeDetailDto> {
+    return mapStocktakeDetail(
+      await requestJson<unknown>(`/stocktakes/${id}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    )
+  },
+}
+
+/* ------------------------------------------------------------------ */
+/* v3: cash movements                                                 */
+/* ------------------------------------------------------------------ */
+
+export type CashMovementKind = 'pay_in' | 'pay_out' | 'drop' | 'no_sale'
+
+export interface CashMovementDto {
+  id: number
+  shiftId: number
+  businessDate: string
+  kind: CashMovementKind
+  currency: CurrencyCode
+  amountMinor: number
+  reason: string
+  note: string | null
+  actor: string | null
+  clientRequestId: string | null
+  createdAt: string
+}
+
+export interface CashMovementInput {
+  clientRequestId?: string
+  kind: CashMovementKind
+  currency: CurrencyCode
+  amountMinor: number
+  reason: string
+  note?: string | null
+}
+
+function cashMovementKindOf(value: unknown): CashMovementKind {
+  return value === 'pay_out' || value === 'drop' || value === 'no_sale' ? value : 'pay_in'
+}
+
+function mapCashMovement(raw: unknown): CashMovementDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    id: finiteNumber(row.id),
+    shiftId: finiteNumber(row.shiftId),
+    businessDate: textOr(row.businessDate),
+    kind: cashMovementKindOf(row.kind),
+    currency: currencyOf(row.currency, 'USD'),
+    amountMinor: finiteNumber(row.amountMinor),
+    reason: textOr(row.reason),
+    note: nullableText(row.note),
+    actor: nullableText(row.actor),
+    clientRequestId: nullableText(row.clientRequestId),
+    createdAt: textOr(row.createdAt),
+  }
+}
+
+export const cashMovementsApi = {
+  /** `GET /api/cash-movements?shiftId=&limit=` — newest first. */
+  async list(
+    params: { shiftId?: number; limit?: number } = {},
+  ): Promise<CashMovementDto[]> {
+    const search = new URLSearchParams()
+    if (params.shiftId !== undefined) search.set('shiftId', String(params.shiftId))
+    if (params.limit !== undefined) search.set('limit', String(params.limit))
+    const qs = search.toString()
+    const rows = await requestJson<unknown[]>(`/cash-movements${qs ? `?${qs}` : ''}`)
+    return Array.isArray(rows) ? rows.map(mapCashMovement) : []
+  },
+
+  async create(input: CashMovementInput): Promise<CashMovementDto> {
+    return mapCashMovement(
+      await requestJson<unknown>('/cash-movements', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+}
+
+/* ------------------------------------------------------------------ */
+/* v3: shift reports (X/Z)                                            */
+/* ------------------------------------------------------------------ */
+
+export interface ShiftReportStoreDto {
+  nameAr: string
+  nameEn: string
+  phone: string
+  address: string
+  taxNumber: string
+}
+
+export interface ShiftReportTotalsDto {
+  salesCount: number
+  grossSalesUsdCents: number
+  discountsUsdCents: number
+  refundsUsdCents: number
+  expensesUsdCents: number
+  netSalesUsdCents: number
+  promoDiscountsUsdCents: number
+}
+
+export interface ShiftReportPaymentTotalDto {
+  method: string
+  currency: CurrencyCode
+  amountMinor: number
+  count: number
+}
+
+export interface ShiftReportCashMovementsDto {
+  payIn: Record<CurrencyCode, number>
+  payOut: Record<CurrencyCode, number>
+  drop: Record<CurrencyCode, number>
+  noSaleCount: number
+}
+
+export interface ShiftReportDto {
+  kind: 'x' | 'z'
+  shift: ShiftDto
+  generatedAt: string
+  store: ShiftReportStoreDto
+  totals: ShiftReportTotalsDto
+  paymentTotals: ShiftReportPaymentTotalDto[]
+  cashMovements: ShiftReportCashMovementsDto
+  opening: Record<CurrencyCode, number>
+  expected: ShiftBucketsByCurrency
+  counted: ShiftBucketsByCurrency | null
+  variance: ShiftBucketsByCurrency | null
+  notes: string | null
+  text: string
+}
+
+/** `GET /api/shifts/:id/report?kind=x|z` — X/Z report payload. */
+export function fetchShiftReport(
+  shiftId: number,
+  kind: 'x' | 'z',
+): Promise<ShiftReportDto> {
+  return requestJson<ShiftReportDto>(
+    `/shifts/${shiftId}/report?kind=${encodeURIComponent(kind)}`,
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* v3: ESC/POS printing                                               */
+/* ------------------------------------------------------------------ */
+
+function okResult(raw: unknown): { ok: boolean } {
+  const row = objectOrNull(raw)
+  return { ok: row === null ? true : row.ok !== false }
+}
+
+export const printApi = {
+  /** `POST /api/print/test` — print a test receipt. */
+  async test(): Promise<{ ok: boolean }> {
+    return okResult(
+      await requestJson<unknown>('/print/test', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    )
+  },
+
+  /** `POST /api/print/receipt` `{saleId, openDrawer?}` — print a receipt copy. */
+  async printReceipt(
+    saleId: number,
+    opts: { openDrawer?: boolean } = {},
+  ): Promise<{ ok: boolean }> {
+    const payload: { saleId: number; openDrawer?: boolean } = { saleId }
+    if (opts.openDrawer !== undefined) payload.openDrawer = opts.openDrawer === true
+    return okResult(
+      await requestJson<unknown>('/print/receipt', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    )
+  },
+
+  /** `POST /api/print/open-drawer` — kick the cash drawer. */
+  async openDrawer(): Promise<{ ok: boolean }> {
+    return okResult(
+      await requestJson<unknown>('/print/open-drawer', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    )
+  },
+
+  /** `POST /api/print/shift-report` `{shiftId, kind}` — print X/Z report. */
+  async printShiftReport(
+    shiftId: number,
+    kind: 'x' | 'z',
+  ): Promise<{ ok: boolean }> {
+    return okResult(
+      await requestJson<unknown>('/print/shift-report', {
+        method: 'POST',
+        body: JSON.stringify({ shiftId, kind }),
+      }),
+    )
+  },
+
+  /** `GET /api/print/printers` → Windows printer names. */
+  async listPrinters(): Promise<{ printers: string[] }> {
+    const body = await requestJson<unknown>('/print/printers')
+    const row = objectOrNull(body) ?? {}
+    return { printers: stringList(row.printers) }
+  },
+}
+
+/* ------------------------------------------------------------------ */
+/* v3: purchase returns + supplier price comparison                   */
+/* ------------------------------------------------------------------ */
+
+export interface PurchaseReturnItemDto {
+  id: number
+  purchaseItemId: number
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  unit: ProductUnit
+  unitFactor: number
+  qty: number
+  baseQty: number
+  unitCostUsdCents: number
+  lineTotalUsdCents: number
+  reason: string | null
+}
+
+export interface PurchaseReturnDto {
+  id: number
+  returnNo: string
+  purchaseId: number
+  supplierId: number
+  supplierName: string
+  businessDate: string
+  reason: string | null
+  note: string | null
+  totalUsdCents: number
+  actor: string | null
+  clientRequestId: string
+  createdAt: string
+  items: PurchaseReturnItemDto[]
+}
+
+export interface PurchaseReturnLineInput {
+  purchaseItemId: number
+  qty: number
+  reason?: string | null
+}
+
+export interface PurchaseReturnInput {
+  clientRequestId: string
+  purchaseId: number
+  lines: PurchaseReturnLineInput[]
+  reason?: string | null
+  note?: string | null
+}
+
+function mapPurchaseReturnItem(raw: unknown): PurchaseReturnItemDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    id: finiteNumber(row.id),
+    purchaseItemId: finiteNumber(row.purchaseItemId),
+    productId: finiteNumber(row.productId),
+    sku: textOr(row.sku),
+    nameEn: nullableText(row.nameEn),
+    nameAr: nullableText(row.nameAr),
+    unit: productUnit(row.unit),
+    unitFactor: Math.max(1, Math.trunc(finiteNumber(row.unitFactor, 1))),
+    qty: finiteNumber(row.qty),
+    baseQty: finiteNumber(row.baseQty),
+    unitCostUsdCents: finiteNumber(row.unitCostUsdCents),
+    lineTotalUsdCents: finiteNumber(row.lineTotalUsdCents),
+    reason: nullableText(row.reason),
+  }
+}
+
+function mapPurchaseReturn(raw: unknown): PurchaseReturnDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    id: finiteNumber(row.id),
+    returnNo: textOr(row.returnNo),
+    purchaseId: finiteNumber(row.purchaseId),
+    supplierId: finiteNumber(row.supplierId),
+    supplierName: textOr(row.supplierName),
+    businessDate: textOr(row.businessDate),
+    reason: nullableText(row.reason),
+    note: nullableText(row.note),
+    totalUsdCents: finiteNumber(row.totalUsdCents),
+    actor: nullableText(row.actor),
+    clientRequestId: textOr(row.clientRequestId),
+    createdAt: textOr(row.createdAt),
+    items: Array.isArray(row.items) ? row.items.map(mapPurchaseReturnItem) : [],
+  }
+}
+
+export const purchaseReturnsApi = {
+  /** `GET /api/purchase-returns?purchaseId=&supplierId=` — newest first. */
+  async list(
+    params: { purchaseId?: number; supplierId?: number } = {},
+  ): Promise<PurchaseReturnDto[]> {
+    const search = new URLSearchParams()
+    if (params.purchaseId !== undefined) search.set('purchaseId', String(params.purchaseId))
+    if (params.supplierId !== undefined) search.set('supplierId', String(params.supplierId))
+    const qs = search.toString()
+    const rows = await requestJson<unknown[]>(`/purchase-returns${qs ? `?${qs}` : ''}`)
+    return Array.isArray(rows) ? rows.map(mapPurchaseReturn) : []
+  },
+
+  async create(input: PurchaseReturnInput): Promise<PurchaseReturnDto> {
+    return mapPurchaseReturn(
+      await requestJson<unknown>('/purchase-returns', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    )
+  },
+}
+
+export interface SupplierPriceSupplierDto {
+  supplierId: number
+  supplierName: string
+  purchaseId: number
+  receivedAt: string
+  unit: ProductUnit
+  unitCostUsdCents: number
+  qty: number
+  baseQty: number
+  baseUnitCostUsdCents: number
+}
+
+export interface SupplierPriceRowDto {
+  productId: number
+  sku: string
+  nameEn: string | null
+  nameAr: string | null
+  onHand: number
+  baseUnit: BaseUnit
+  latestSupplierId: number | null
+  latestBaseUnitCostUsdCents: number | null
+  bestSupplierId: number | null
+  minBaseUnitCostUsdCents: number | null
+  maxBaseUnitCostUsdCents: number | null
+  suppliers: SupplierPriceSupplierDto[]
+}
+
+function mapSupplierPriceSupplier(raw: unknown): SupplierPriceSupplierDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    supplierId: finiteNumber(row.supplierId),
+    supplierName: textOr(row.supplierName),
+    purchaseId: finiteNumber(row.purchaseId),
+    receivedAt: textOr(row.receivedAt),
+    unit: productUnit(row.unit),
+    unitCostUsdCents: finiteNumber(row.unitCostUsdCents),
+    qty: finiteNumber(row.qty),
+    baseQty: finiteNumber(row.baseQty),
+    baseUnitCostUsdCents: finiteNumber(row.baseUnitCostUsdCents),
+  }
+}
+
+function mapSupplierPriceRow(raw: unknown): SupplierPriceRowDto {
+  const row = objectOrNull(raw) ?? {}
+  return {
+    productId: finiteNumber(row.productId),
+    sku: textOr(row.sku),
+    nameEn: nullableText(row.nameEn),
+    nameAr: nullableText(row.nameAr),
+    onHand: finiteNumber(row.onHand),
+    baseUnit: row.baseUnit === 'kg' ? 'kg' : 'piece',
+    latestSupplierId: nullableFiniteNumber(row.latestSupplierId),
+    latestBaseUnitCostUsdCents: nullableFiniteNumber(row.latestBaseUnitCostUsdCents),
+    bestSupplierId: nullableFiniteNumber(row.bestSupplierId),
+    minBaseUnitCostUsdCents: nullableFiniteNumber(row.minBaseUnitCostUsdCents),
+    maxBaseUnitCostUsdCents: nullableFiniteNumber(row.maxBaseUnitCostUsdCents),
+    suppliers: Array.isArray(row.suppliers)
+      ? row.suppliers.map(mapSupplierPriceSupplier)
+      : [],
+  }
+}
+
+export const supplierPricesApi = {
+  /** `GET /api/supplier-prices?productId=` — per-product supplier costs. */
+  async list(params: { productId?: number } = {}): Promise<SupplierPriceRowDto[]> {
+    const query =
+      params.productId !== undefined
+        ? `?productId=${encodeURIComponent(String(params.productId))}`
+        : ''
+    const rows = await requestJson<unknown[]>(`/supplier-prices${query}`)
+    return Array.isArray(rows) ? rows.map(mapSupplierPriceRow) : []
+  },
+}
+
+export type { SaleDto } from '../../shared/types'

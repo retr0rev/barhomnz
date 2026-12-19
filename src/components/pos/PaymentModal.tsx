@@ -37,13 +37,19 @@ import {
   ApiRequestError,
   newClientRequestId,
   salesApi,
+  type FxRateV2,
   type SaleCreateInput,
   type SaleDtoV2,
   type SalePaymentInput,
 } from '../../lib/api'
 import { isAmbiguousSaleError } from '../../lib/checkout'
 import type { CartTotals } from '../../lib/saleCalc'
-import { formatRateDisplay, type RateInput } from '../../lib/rates'
+import {
+  convertCurrencyMinorToUsdCents,
+  convertUsdCentsToCurrencyMinor,
+  formatRateDisplay,
+  type RateInput,
+} from '../../lib/rates'
 import {
   parseDuplicateEarlier,
   rateUnits,
@@ -51,6 +57,7 @@ import {
   type DuplicateEarlier,
 } from '../../lib/cartV2'
 import {
+  CURRENCIES,
   CURRENCY_META,
   PAYMENT_ICONS,
   SALE_PAYMENT_METHOD_LABELS,
@@ -60,11 +67,13 @@ import {
   formatBusinessDate,
   formatItemCount,
   formatMoney,
+  formatPercentBp,
   formatQty,
   parseMoneyInput,
   toMajorInput,
 } from '../../lib/format'
 import { cn } from '../../lib/cn'
+import { useAppStore } from '../../store/useAppStore'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import posStrings from '../../i18n/v2/pos'
@@ -74,6 +83,10 @@ import { Field } from '../kit/Field'
 import { Input } from '../kit/Input'
 import { Modal } from '../kit/Modal'
 import { Textarea } from '../kit/Textarea'
+import {
+  ManagerApprovalModal,
+  type ManagerApprovalValue,
+} from '../ManagerApprovalModal'
 
 type SingleMethod = 'cash' | 'shamcash' | 'card' | 'wallet'
 
@@ -82,14 +95,21 @@ const SINGLE_METHODS: readonly SingleMethod[] = ['cash', 'shamcash', 'card', 'wa
 interface SplitRow {
   key: string
   method: SalePaymentMethod
+  currency: CurrencyCode
   amountStr: string
   receipt: string
 }
 
-interface ComputedRow extends SplitRow {
+interface ParsedRow extends SplitRow {
   amount: number
-  valid: boolean
+  baseValid: boolean
   error?: string
+}
+
+interface ComputedRow extends ParsedRow {
+  /** Row amount converted into the invoice payment currency. */
+  invoiceMinor: number
+  valid: boolean
 }
 
 export interface PaymentModalLine {
@@ -107,6 +127,8 @@ export interface PaymentModalProps {
   currency: CurrencyCode
   /** Today's rate for the payment currency (`null` for USD). */
   rate: RateInput
+  /** Today's TL/SYP rates for cross-currency split rows. */
+  rates?: { TL?: FxRateV2 | null; SYP?: FxRateV2 | null } | null
   note: string
   onNoteChange: (note: string) => void
   onSuccess: (sale: SaleDtoV2) => void
@@ -129,6 +151,7 @@ export function PaymentModal({
   totals,
   currency,
   rate,
+  rates = null,
   note,
   onNoteChange,
   onSuccess,
@@ -136,6 +159,7 @@ export function PaymentModal({
 }: PaymentModalProps) {
   const { lang } = useI18n()
   const s = tr(posStrings, lang)
+  const sessionUser = useAppStore((state) => state.sessionUser)
 
   const [mode, setMode] = useState<'single' | 'split'>('single')
   const [singleMethod, setSingleMethod] = useState<SingleMethod>('cash')
@@ -147,9 +171,13 @@ export function PaymentModal({
   const [duplicateEarlier, setDuplicateEarlier] = useState<DuplicateEarlier | null>(null)
   const [pendingUnknown, setPendingUnknown] = useState(false)
   const [discardArmed, setDiscardArmed] = useState(false)
+  const [approvalOpen, setApprovalOpen] = useState(false)
+  const [approvalLoading, setApprovalLoading] = useState(false)
+  const [approvalError, setApprovalError] = useState<string | null>(null)
 
   const clientRequestIdRef = useRef<string | null>(null)
   const frozenRef = useRef<SaleCreateInput | null>(null)
+  const pendingApprovalRef = useRef<SaleCreateInput | null>(null)
   const signatureRef = useRef('')
 
   // Reset every input / idempotency reference each time the modal opens.
@@ -165,9 +193,67 @@ export function PaymentModal({
     setDuplicateEarlier(null)
     setPendingUnknown(false)
     setDiscardArmed(false)
+    setApprovalOpen(false)
+    setApprovalLoading(false)
+    setApprovalError(null)
     clientRequestIdRef.current = null
     frozenRef.current = null
+    pendingApprovalRef.current = null
   }, [open])
+
+  // Drop any pending approval state when the payment modal closes.
+  useEffect(() => {
+    if (open) return
+    setApprovalOpen(false)
+    setApprovalLoading(false)
+    setApprovalError(null)
+    pendingApprovalRef.current = null
+  }, [open])
+
+  /** Today's decimal rate string for any currency (`null` for USD/missing). */
+  const rateStringFor = (code: CurrencyCode): string | null => {
+    if (code === 'USD') return null
+    if (code === currency) {
+      const own = rateUnits(rate)
+      if (own) return own
+    }
+    return rateUnits((code === 'TL' ? rates?.TL : rates?.SYP) ?? null)
+  }
+
+  /** Convert a row's minor amount into the invoice payment currency. */
+  const convertToInvoiceMinor = (
+    amountMinor: number,
+    rowCurrency: CurrencyCode,
+    crossCurrency: boolean,
+  ): number | null => {
+    const invoiceRate = rateStringFor(currency)
+    if (currency !== 'USD' && !invoiceRate) return null
+    const rowRate = rateStringFor(rowCurrency)
+    if (rowCurrency !== 'USD' && !rowRate) return null
+    try {
+      if (!crossCurrency) return amountMinor
+      const usd = convertCurrencyMinorToUsdCents(amountMinor, rowCurrency, rowRate)
+      const converted = convertUsdCentsToCurrencyMinor(usd, currency, invoiceRate)
+      return Number.isSafeInteger(converted) && converted >= 0 ? converted : null
+    } catch {
+      return null
+    }
+  }
+
+  /** Convert an amount between row currencies when the cashier switches it. */
+  const convertRowCurrencyAmount = (
+    amountMinor: number,
+    fromCurrency: CurrencyCode,
+    toCurrency: CurrencyCode,
+  ): number | null => {
+    try {
+      const usd = convertCurrencyMinorToUsdCents(amountMinor, fromCurrency, rateStringFor(fromCurrency))
+      const converted = convertUsdCentsToCurrencyMinor(usd, toCurrency, rateStringFor(toCurrency))
+      return Number.isSafeInteger(converted) && converted >= 0 ? converted : null
+    } catch {
+      return null
+    }
+  }
 
   const total = totals.totalDueMinor
   const symbol = CURRENCY_META[currency].symbol
@@ -191,44 +277,80 @@ export function PaymentModal({
 
   /* ------------------------------ split ----------------------------- */
 
-  const computeRow = (row: SplitRow): ComputedRow => {
-    const amt = parseMoneyInput(row.amountStr, currency)
+  const parseRow = (row: SplitRow): ParsedRow => {
+    const amt = parseMoneyInput(row.amountStr, row.currency)
     if (!Number.isFinite(amt) || amt < 0) {
-      return { ...row, amount: 0, valid: false, error: s.payment.rowErrAmount }
+      return { ...row, amount: 0, baseValid: false, error: s.payment.rowErrAmount }
     }
     if (amt === 0) {
       // Zero rows are ignored at submit; do not flag the receipt.
-      return { ...row, amount: 0, valid: true }
+      return { ...row, amount: 0, baseValid: true }
     }
     if (row.method === 'shamcash' && row.receipt.trim() === '') {
-      return { ...row, amount: 0, valid: false, error: s.payment.rowErrReceipt }
+      return { ...row, amount: 0, baseValid: false, error: s.payment.rowErrReceipt }
     }
-    return { ...row, amount: amt, valid: true }
+    return { ...row, amount: amt, baseValid: true }
   }
 
-  const computedRows = rows.map(computeRow)
-  const paidTotal = computedRows.reduce((sum, row) => sum + (row.valid ? row.amount : 0), 0)
-  const nonCashTotal = computedRows.reduce(
-    (sum, row) => (row.method === 'cash' ? sum : sum + (row.valid ? row.amount : 0)),
+  const parsedRows = rows.map(parseRow)
+  const crossCurrency = parsedRows.some(
+    (row) => row.baseValid && row.amount > 0 && row.currency !== currency,
+  )
+  const computedRows: ComputedRow[] = parsedRows.map((row): ComputedRow => {
+    if (!row.baseValid) return { ...row, invoiceMinor: 0, valid: false }
+    if (row.amount === 0) return { ...row, invoiceMinor: 0, valid: true }
+    const invoiceMinor = convertToInvoiceMinor(row.amount, row.currency, crossCurrency)
+    if (invoiceMinor === null) {
+      return { ...row, invoiceMinor: 0, valid: false, error: s.payment.rowErrRate }
+    }
+    return { ...row, invoiceMinor, valid: true }
+  })
+  const paidInvoice = computedRows.reduce(
+    (sum, row) => sum + (row.valid ? row.invoiceMinor : 0),
     0,
   )
-  const cashTotal = computedRows.reduce(
-    (sum, row) => (row.method === 'cash' ? sum + (row.valid ? row.amount : 0) : sum),
+  const nonCashInvoice = computedRows.reduce(
+    (sum, row) => (row.method === 'cash' ? sum : sum + (row.valid ? row.invoiceMinor : 0)),
     0,
   )
-  const remaining = Math.max(0, total - paidTotal)
-  const change = Math.max(0, paidTotal - total)
+  const cashInvoice = computedRows.reduce(
+    (sum, row) => (row.method === 'cash' ? sum + (row.valid ? row.invoiceMinor : 0) : sum),
+    0,
+  )
+  const cashNeeded = Math.max(0, total - nonCashInvoice)
+  const remaining = nonCashInvoice > total ? 0 : Math.max(0, cashNeeded - cashInvoice)
+  const change = nonCashInvoice > total ? 0 : Math.max(0, cashInvoice - cashNeeded)
 
   const splitValid =
     total > 0 &&
     computedRows.length > 0 &&
     computedRows.every((row) => row.valid) &&
     computedRows.some((row) => row.valid && row.amount > 0) &&
-    nonCashTotal <= total &&
-    paidTotal >= total &&
-    change <= cashTotal
+    nonCashInvoice <= total &&
+    cashInvoice >= cashNeeded
 
-  const canSubmit = !submitting && !pendingUnknown && (mode === 'single' ? singleValid : splitValid)
+  /* --------------------------- approval gate ------------------------ */
+
+  const manualDiscountPaymentMinor = Math.max(
+    0,
+    totals.discountPaymentMinor - (totals.promoDiscountPaymentMinor ?? 0),
+  )
+  const grossTotalMinor = totals.grossTotalMinor
+  const discountLimitPercent = sessionUser?.maxDiscountPercent ?? 0
+  const approvalRequired =
+    sessionUser !== null &&
+    sessionUser.role !== 'owner' &&
+    sessionUser.role !== 'manager' &&
+    manualDiscountPaymentMinor > 0 &&
+    manualDiscountPaymentMinor * 100 > discountLimitPercent * grossTotalMinor
+  const manualDiscountPercent =
+    grossTotalMinor > 0 ? (manualDiscountPaymentMinor * 100) / grossTotalMinor : 0
+
+  const canSubmit =
+    !submitting &&
+    !pendingUnknown &&
+    !approvalOpen &&
+    (mode === 'single' ? singleValid : splitValid)
 
   /* --------------------------- status text -------------------------- */
 
@@ -246,17 +368,14 @@ export function PaymentModal({
     } else if (computedRows.every((row) => row.amount === 0)) {
       statusMessage = s.payment.splitErrNoRows
       statusTone = 'danger'
-    } else if (nonCashTotal > total) {
+    } else if (nonCashInvoice > total) {
       statusMessage = s.payment.splitErrNonCashExceeds
       statusTone = 'danger'
-    } else if (paidTotal < total) {
+    } else if (cashInvoice < cashNeeded) {
       statusMessage = fill(s.payment.splitRemaining, {
         amount: formatMoney(remaining, currency, lang),
       })
       statusTone = 'muted'
-    } else if (change > cashTotal) {
-      statusMessage = s.payment.splitErrChangeExceedsCash
-      statusTone = 'danger'
     } else if (change > 0) {
       statusMessage = fill(s.payment.changeDue, {
         amount: formatMoney(change, currency, lang),
@@ -305,7 +424,7 @@ export function PaymentModal({
     note,
     total,
     currency,
-    rows: rows.map((row) => [row.method, row.amountStr, row.receipt]),
+    rows: rows.map((row) => [row.method, row.currency, row.amountStr, row.receipt]),
   })
 
   useEffect(() => {
@@ -314,6 +433,9 @@ export function PaymentModal({
     if (submitting || pendingUnknown) return
     clientRequestIdRef.current = null
     frozenRef.current = null
+    pendingApprovalRef.current = null
+    setApprovalOpen(false)
+    setApprovalError(null)
     setDuplicateEarlier(null)
     setDiscardArmed(false)
     setError(null)
@@ -328,6 +450,7 @@ export function PaymentModal({
       {
         key: newRowKey(),
         method: 'cash',
+        currency,
         amountStr: toMajorInput(total, currency),
         receipt: '',
       },
@@ -335,13 +458,13 @@ export function PaymentModal({
   }
 
   const addRow = () => {
-    const paid = computedRows.reduce((sum, row) => sum + (row.valid ? row.amount : 0), 0)
-    const rem = Math.max(0, total - paid)
+    const rem = Math.max(0, total - paidInvoice)
     setRows((previous) => [
       ...previous,
       {
         key: newRowKey(),
         method: rem > 0 ? 'card' : 'cash',
+        currency,
         amountStr: toMajorInput(rem > 0 ? rem : 0, currency),
         receipt: '',
       },
@@ -365,6 +488,23 @@ export function PaymentModal({
     )
   }
 
+  const changeRowCurrency = (key: string, nextCurrency: CurrencyCode) => {
+    setRows((previous) =>
+      previous.map((row) => {
+        if (row.key !== key || row.currency === nextCurrency) return row
+        let amountStr = row.amountStr
+        const parsed = parseMoneyInput(row.amountStr, row.currency)
+        if (Number.isFinite(parsed) && parsed > 0) {
+          const converted = convertRowCurrencyAmount(parsed, row.currency, nextCurrency)
+          if (converted !== null) amountStr = toMajorInput(converted, nextCurrency)
+        } else if (parsed === 0 && row.amountStr.trim() !== '') {
+          amountStr = toMajorInput(0, nextCurrency)
+        }
+        return { ...row, currency: nextCurrency, amountStr }
+      }),
+    )
+  }
+
   const buildSaleInput = (
     clientRequestId: string,
     acknowledgeDuplicate: boolean,
@@ -378,7 +518,8 @@ export function PaymentModal({
         unitPriceMinor: line.unitPriceMinor,
       })),
       paymentCurrency: currency,
-      discountTotalMinor: totals.discountPaymentMinor,
+      // Server recomputes promotions; only the manual part is sent here.
+      discountTotalMinor: manualDiscountPaymentMinor,
       note: note.trim() ? note.trim() : null,
     }
     if (acknowledgeDuplicate) base.acknowledgeDuplicateShamcash = true
@@ -403,17 +544,28 @@ export function PaymentModal({
     const payments: SalePaymentInput[] = computedRows
       .filter((row) => row.valid && row.amount > 0)
       .map((row): SalePaymentInput => {
-        if (row.method === 'shamcash') {
-          return {
-            method: 'shamcash',
-            amountMinor: row.amount,
-            shamcashReceiptNo: row.receipt.trim(),
-          }
+        const payment: SalePaymentInput = {
+          method: row.method,
+          amountMinor: row.amount,
+          currency: row.currency,
         }
-        return { method: row.method, amountMinor: row.amount }
+        if (row.method === 'shamcash') payment.shamcashReceiptNo = row.receipt.trim()
+        return payment
       })
     base.payments = payments
     return base
+  }
+
+  const finishSuccess = (sale: SaleDtoV2) => {
+    clientRequestIdRef.current = null
+    frozenRef.current = null
+    pendingApprovalRef.current = null
+    setDuplicateEarlier(null)
+    setPendingUnknown(false)
+    setApprovalOpen(false)
+    setApprovalLoading(false)
+    setApprovalError(null)
+    onSuccess(sale)
   }
 
   const runRequest = async (request: SaleCreateInput): Promise<void> => {
@@ -423,13 +575,24 @@ export function PaymentModal({
     setError(null)
     try {
       const sale = await salesApi.create(request)
-      clientRequestIdRef.current = null
-      frozenRef.current = null
-      setDuplicateEarlier(null)
-      setPendingUnknown(false)
-      onSuccess(sale)
+      finishSuccess(sale)
     } catch (e) {
-      if (e instanceof ApiRequestError && e.code === 'DUPLICATE_SHAMCASH') {
+      if (
+        e instanceof ApiRequestError &&
+        (e.code === 'APPROVAL_REQUIRED' || e.code === 'APPROVAL_INVALID')
+      ) {
+        // Cashier discount limit: keep the request (and its idempotency key)
+        // frozen and ask a manager to approve before retrying.
+        frozenRef.current = request
+        pendingApprovalRef.current = request
+        const message = e.code === 'APPROVAL_REQUIRED' ? s.approval.required : s.approval.invalid
+        setPendingUnknown(false)
+        setApprovalError(message)
+        setApprovalOpen(true)
+        setError(message)
+        toast.error(message)
+        onErrorCode?.(e.code)
+      } else if (e instanceof ApiRequestError && e.code === 'DUPLICATE_SHAMCASH') {
         // Definitive 409: keep the frozen payload + key for the deliberate
         // "use anyway" retry (same clientRequestId + ack flag).
         setPendingUnknown(false)
@@ -465,7 +628,7 @@ export function PaymentModal({
   }
 
   const submit = async () => {
-    if (!canSubmit) return
+    if (!canSubmit || approvalOpen) return
     let request = frozenRef.current
     if (!request) {
       if (clientRequestIdRef.current === null) {
@@ -474,7 +637,41 @@ export function PaymentModal({
       request = buildSaleInput(clientRequestIdRef.current, false)
       frozenRef.current = request
     }
+    if (approvalRequired && !request.managerApproval) {
+      pendingApprovalRef.current = request
+      setApprovalError(null)
+      setError(null)
+      setApprovalOpen(true)
+      return
+    }
     await runRequest(request)
+  }
+
+  const cancelApproval = () => {
+    if (approvalLoading || submitting) return
+    setApprovalOpen(false)
+    setApprovalError(null)
+    setError(null)
+    pendingApprovalRef.current = null
+    if (frozenRef.current) {
+      const next = { ...frozenRef.current }
+      delete next.managerApproval
+      frozenRef.current = next
+    }
+  }
+
+  const handleApproved = async (value: ManagerApprovalValue) => {
+    const pending = pendingApprovalRef.current ?? frozenRef.current
+    if (!pending || approvalLoading || submitting) return
+    const approved: SaleCreateInput = { ...pending, managerApproval: value }
+    frozenRef.current = approved
+    setApprovalError(null)
+    setApprovalLoading(true)
+    try {
+      await runRequest(approved)
+    } finally {
+      setApprovalLoading(false)
+    }
   }
 
   const retryFrozen = () => {
@@ -521,6 +718,12 @@ export function PaymentModal({
     SALE_PAYMENT_METHOD_LABELS[method][lang]
 
   const quickCash = quickCashOptions(currency, total)
+  const approvalDescription = approvalError
+    ? approvalError
+    : fill(s.approval.discountDescription, {
+        percent: formatPercentBp(Math.round(manualDiscountPercent * 100), 1, lang),
+        limit: formatPercentBp(discountLimitPercent * 100, 1, lang),
+      })
 
   return (
     <>
@@ -531,20 +734,20 @@ export function PaymentModal({
         description={s.payment.description}
         icon={<Wallet className="size-5" />}
         size="lg"
-        dismissible={!submitting && !pendingUnknown && duplicateEarlier === null}
+        dismissible={!submitting && !pendingUnknown && duplicateEarlier === null && !approvalOpen}
         footer={
           <>
             <Button
               variant="secondary"
               onClick={onClose}
-              disabled={submitting || pendingUnknown}
+              disabled={submitting || pendingUnknown || approvalOpen}
             >
               {s.common.cancel}
             </Button>
             <Button
               size="md"
               onClick={() => void submit()}
-              disabled={!canSubmit || submitting || pendingUnknown}
+              disabled={!canSubmit || submitting || pendingUnknown || approvalOpen}
               loading={submitting}
               icon={<CircleCheck className="size-4" />}
             >
@@ -620,7 +823,7 @@ export function PaymentModal({
           </div>
 
           <fieldset
-            disabled={submitting || pendingUnknown}
+            disabled={submitting || pendingUnknown || approvalOpen}
             className="m-0 min-w-0 space-y-4 border-0 p-0"
           >
             {mode === 'single' ? (
@@ -786,16 +989,17 @@ export function PaymentModal({
                     {s.payment.backToSingle}
                   </button>
                 </div>
-                {rows.map((row) => {
-                  const comp = computeRow(row)
+                {computedRows.map((row) => {
+                  const comp = row
                   const methodLabel = singleMethodLabel(row.method)
+                  const rowSymbol = CURRENCY_META[row.currency].symbol
                   return (
                     <div
                       key={row.key}
                       className="rounded-2xl border border-line bg-surface-2 p-3"
                     >
                       <div className="flex items-start gap-2">
-                        <div className="w-[130px] shrink-0">
+                        <div className="flex w-[136px] shrink-0 flex-col gap-1.5">
                           <select
                             value={row.method}
                             onChange={(e) =>
@@ -813,16 +1017,31 @@ export function PaymentModal({
                               {SALE_PAYMENT_METHOD_LABELS.wallet[lang]}
                             </option>
                           </select>
+                          <select
+                            value={row.currency}
+                            onChange={(e) =>
+                              changeRowCurrency(row.key, e.target.value as CurrencyCode)
+                            }
+                            aria-label={s.payment.rowCurrencyAria}
+                            title={s.payment.rowCurrencyAria}
+                            className="num h-9 w-full appearance-none rounded-xl border border-line bg-surface px-2.5 text-[12px] font-medium text-ink outline-none focus:border-brand/60 focus:ring-2 focus:ring-ring/25"
+                          >
+                            {CURRENCIES.map((code) => (
+                              <option key={code} value={code} dir="ltr">
+                                {code} {CURRENCY_META[code].symbol}
+                              </option>
+                            ))}
+                          </select>
                         </div>
                         <div className="min-w-0 flex-1 space-y-1.5">
                           <Input
                             inputMode="decimal"
                             value={row.amountStr}
                             onChange={(e) => updateRow(row.key, { amountStr: e.target.value })}
-                            placeholder={s.payment.rowAmountPlaceholder}
-                            aria-label={`${methodLabel}: ${s.payment.rowAmountAria}`}
+                            placeholder={toMajorInput(0, row.currency)}
+                            aria-label={`${methodLabel} (${row.currency}): ${s.payment.rowAmountAria}`}
                             trailing={
-                              <span className="text-[11px] text-muted">{symbol}</span>
+                              <span className="text-[11px] text-muted">{rowSymbol}</span>
                             }
                             className="num"
                             invalid={!comp.valid}
@@ -853,11 +1072,26 @@ export function PaymentModal({
                       </div>
                       <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px]">
                         <span className={comp.valid ? 'text-muted' : 'text-danger'}>
-                          {comp.valid
-                            ? comp.amount > 0
-                              ? formatMoney(comp.amount, currency, lang)
-                              : s.payment.rowZeroNote
-                            : comp.error}
+                          {comp.valid ? (
+                            comp.amount > 0 ? (
+                              <span className="flex flex-wrap items-center gap-x-2">
+                                <span className="num">
+                                  {formatMoney(comp.amount, row.currency, lang)}
+                                </span>
+                                {row.currency !== currency ? (
+                                  <span className="num">
+                                    {fill(s.payment.rowInvoiceEquivalent, {
+                                      amount: formatMoney(comp.invoiceMinor, currency, lang),
+                                    })}
+                                  </span>
+                                ) : null}
+                              </span>
+                            ) : (
+                              s.payment.rowZeroNote
+                            )
+                          ) : (
+                            comp.error
+                          )}
                         </span>
                       </div>
                     </div>
@@ -950,6 +1184,15 @@ export function PaymentModal({
           </dl>
         ) : null}
       </ConfirmDialog>
+
+      <ManagerApprovalModal
+        open={approvalOpen}
+        onClose={cancelApproval}
+        title={s.approval.title}
+        description={approvalDescription}
+        loading={approvalLoading}
+        onApproved={(value) => void handleApproved(value)}
+      />
     </>
   )
 }

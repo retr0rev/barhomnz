@@ -183,6 +183,18 @@
           "markdownDescription": "IPC health check used to verify the bridge works."
         },
         {
+          "description": "Open or focus the second-screen customer display window.",
+          "type": "string",
+          "const": "allow-open-display-window",
+          "markdownDescription": "Open or focus the second-screen customer display window."
+        },
+        {
+          "description": "Open an http/https link in the default browser (WhatsApp share, etc.).",
+          "type": "string",
+          "const": "allow-open-external",
+          "markdownDescription": "Open an http/https link in the default browser (WhatsApp share, etc.)."
+        },
+        {
           "description": "Quit the app after the cashier confirms the exit dialog.",
           "type": "string",
           "const": "allow-quit-app",

@@ -58,6 +58,16 @@ export interface ShiftMathPaymentRow {
   totalDueMinor: number;
 }
 
+/** Drawer cash movement kinds (v3, `cash_movements.kind`). */
+export type ShiftCashMovementKind = 'pay_in' | 'pay_out' | 'drop' | 'no_sale';
+
+/** One cash movement as posted against a shift (v3). */
+export interface ShiftMathCashMovementRow {
+  kind: ShiftCashMovementKind;
+  currency: CurrencyCode;
+  amountMinor: number;
+}
+
 /** Pure input to {@link computeExpectedFromRows}. */
 export interface ShiftMathInput {
   floats: Record<CurrencyCode, number>;
@@ -65,6 +75,12 @@ export interface ShiftMathInput {
   refunds: readonly ShiftMathPaymentRow[];
   /** Non-voided drawer expenses paid during the shift (1.5). */
   expenses?: readonly ShiftMathPaymentRow[];
+  /**
+   * Cash movements recorded in the shift (v3): `pay_in` adds to the
+   * currency's expected cash, `pay_out`/`drop` subtract, `no_sale` never
+   * changes any bucket.
+   */
+  cashMovements?: readonly ShiftMathCashMovementRow[];
 }
 
 /** Expected drawer + ShamCash bucket per currency (never summed together). */
@@ -165,6 +181,28 @@ export function computeExpectedFromRows(input: ShiftMathInput): ExpectedBuckets 
   for (const expense of input.expenses ?? []) {
     applyPaymentRow(buckets, expense, -1);
   }
+  for (const movement of input.cashMovements ?? []) {
+    const currency = assertCurrency(movement.currency);
+    assertSafeInteger(movement.amountMinor, 'cashMovements.amountMinor');
+    if (movement.amountMinor < 0) {
+      throw new RangeError(
+        `cashMovements.amountMinor must be non-negative, got ${movement.amountMinor}`,
+      );
+    }
+    if (movement.kind === 'pay_in') {
+      buckets[currency].expectedCash += movement.amountMinor;
+      continue;
+    }
+    if (movement.kind === 'pay_out' || movement.kind === 'drop') {
+      buckets[currency].expectedCash -= movement.amountMinor;
+      continue;
+    }
+    if (movement.kind === 'no_sale') {
+      // Opening the drawer without a sale moves no money.
+      continue;
+    }
+    throw new RangeError(`Unknown cash movement kind: "${String(movement.kind)}"`);
+  }
 
   return buckets;
 }
@@ -180,6 +218,13 @@ export interface ShiftPaymentDbRow {
   payment_method: string;
   payment_currency: string;
   total_due_minor: number;
+}
+
+/** Raw `cash_movements` row shape used by {@link computeShiftTotals}. */
+export interface ShiftCashMovementDbRow {
+  kind: ShiftCashMovementKind;
+  currency: string;
+  amount_minor: number;
 }
 
 function toInputRow(row: ShiftPaymentDbRow): ShiftMathPaymentRow {
@@ -211,13 +256,15 @@ export async function computeShiftTotals(
       .prepare('SELECT currency, opening_float_minor FROM shift_currency_totals WHERE shift_id = ?')
       .bind(shiftId)
       .all(),
-    // Effective sale payments (v2): when sale_payments rows exist, each
-    // row's applied share moves its own method bucket; legacy sales with no
-    // rows fall back to the single legacy payment columns.
+    // Effective sale payments (v2/v3): when sale_payments rows exist, each
+    // row's applied share moves its own method bucket. v3 cross-currency
+    // rows carry their own `currency`; legacy rows keep NULL there and fall
+    // back to the sale's payment currency. Legacy sales with no rows fall
+    // back to the single legacy payment columns.
     db
       .prepare(
         `SELECT sp.method AS payment_method,
-                s.payment_currency AS payment_currency,
+                COALESCE(sp.currency, s.payment_currency) AS payment_currency,
                 sp.amount_payment_minor AS total_due_minor
            FROM sale_payments sp
            JOIN sales s ON s.id = sp.sale_id
@@ -255,6 +302,26 @@ export async function computeShiftTotals(
       .all(),
   ]);
 
+  // v3 cash movements (pay_in / pay_out / drop / no_sale). Loaded in its
+  // own guarded query so minimal test doubles / pre-0015 fixtures without
+  // the table degrade to "no cash movements".
+  let movementRows: ShiftCashMovementDbRow[] = [];
+  try {
+    const movementResult = await db
+      .prepare(
+        `SELECT kind, currency, amount_minor
+           FROM cash_movements
+          WHERE shift_id = ?
+          ORDER BY id ASC`,
+      )
+      .bind(shiftId)
+      .all();
+    movementRows = movementResult.results as ShiftCashMovementDbRow[];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/no such table|unexpected query/i.test(message)) throw error;
+  }
+
   const floats: Record<CurrencyCode, number> = { USD: 0, TL: 0, SYP: 0 };
   for (const row of floatResult.results as ShiftFloatRow[]) {
     floats[assertCurrency(row.currency)] = row.opening_float_minor;
@@ -265,6 +332,11 @@ export async function computeShiftTotals(
     sales: (saleResult.results as ShiftPaymentDbRow[]).map(toInputRow),
     refunds: (refundResult.results as ShiftPaymentDbRow[]).map(toInputRow),
     expenses: (expenseResult.results as ShiftPaymentDbRow[]).map(toInputRow),
+    cashMovements: movementRows.map((row) => ({
+      kind: row.kind,
+      currency: assertCurrency(row.currency),
+      amountMinor: row.amount_minor,
+    })),
   });
 }
 

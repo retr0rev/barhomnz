@@ -70,14 +70,17 @@ import type {
   SaleState,
   SaleStatus,
 } from '../../shared/types';
+import type { AppliedPromotion, PromotionRule } from '../../shared/promotions';
 import { saleCreateV2 } from '../../shared/v2-sales';
 import { parseBody } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
+import { writeAudit, type AuditEntry } from './_lib/audit';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { loadProductFactors, factorForUnit } from './_lib/units';
 import type { ProductUnit } from '../../shared/types';
 import { PricingError, priceSale, type PricedSale } from './_lib/pricing';
+import { verifyManagerApproval } from './_lib/permissions';
 import { businessDateInTz, businessTimeInTz, storeTimezone } from './_lib/shiftMath';
 
 export interface SalesEnv {
@@ -126,6 +129,9 @@ interface SaleRow {
   points_earned: number;
   points_redeemed: number;
   points_paid_usd_cents: number;
+  promo_discount_usd_cents: number | null;
+  promo_discount_payment_minor: number | null;
+  promotions_snapshot: string | null;
   sold_base_qty: number;
   refunded_base_qty: number;
 }
@@ -154,6 +160,8 @@ interface SaleItemRow {
   tax_usd_cents: number;
   tax_payment_minor: number;
   net_ex_tax_usd_cents: number | null;
+  promo_discount_payment_minor: number | null;
+  promo_discount_usd_cents: number | null;
 }
 
 interface SalePaymentRow {
@@ -167,6 +175,12 @@ interface SalePaymentRow {
   points: number;
   reference: string | null;
   shamcash_receipt_no: string | null;
+  currency: string | null;
+  rate_id: number | null;
+  rate_units_per_usd: string | null;
+  applied_invoice_minor: number | null;
+  tendered_invoice_minor: number | null;
+  change_invoice_minor: number | null;
 }
 
 interface CustomerRow {
@@ -186,6 +200,24 @@ interface ProductRow {
   unit: string;
   base_unit: string;
   tax_rate_bp: number | null;
+  category_id: number | null;
+}
+
+interface PromotionRow {
+  id: number;
+  name: string;
+  type: PromotionRule['type'];
+  target_type: PromotionRule['targetType'];
+  product_id: number | null;
+  category_id: number | null;
+  percent_bp: number;
+  amount_usd_cents: number;
+  min_qty: number;
+  buy_qty: number;
+  get_qty: number;
+  active: number;
+  starts_at: number | null;
+  ends_at: number | null;
 }
 
 interface RateRow {
@@ -240,6 +272,7 @@ const SALE_SELECT = `
          duplicate_acknowledged, receipt_snapshot, client_request_id, actor, created_at,
          customer_id, customer_name, note, tax_usd_cents, tax_payment_minor,
          tax_inclusive, points_earned, points_redeemed, points_paid_usd_cents,
+         promo_discount_usd_cents, promo_discount_payment_minor, promotions_snapshot,
          (SELECT COALESCE(SUM(si.base_qty), 0)
             FROM sale_items si WHERE si.sale_id = sales.id) AS sold_base_qty,
          (SELECT COALESCE(SUM(ri.qty), 0)
@@ -254,12 +287,15 @@ const SALE_ITEM_SELECT = `
          unit_price_usd_cents, unit_price_minor, line_total_minor,
          net_line_total_minor, unit_cost_usd_cents, gross_line_total_usd_cents,
          allocated_discount_usd_cents, net_line_total_usd_cents, profit_usd_cents,
-         tax_rate_bp, tax_usd_cents, tax_payment_minor, net_ex_tax_usd_cents
+         tax_rate_bp, tax_usd_cents, tax_payment_minor, net_ex_tax_usd_cents,
+         promo_discount_payment_minor, promo_discount_usd_cents
     FROM sale_items`;
 
 const SALE_PAYMENT_SELECT = `
   SELECT id, sale_id, method, amount_payment_minor, tendered_payment_minor,
-         change_payment_minor, usd_cents, points, reference, shamcash_receipt_no
+         change_payment_minor, usd_cents, points, reference, shamcash_receipt_no,
+         currency, rate_id, rate_units_per_usd, applied_invoice_minor,
+         tendered_invoice_minor, change_invoice_minor
     FROM sale_payments`;
 
 /** Marker inside the pending receipt snapshot, replaced by the final
@@ -330,11 +366,33 @@ function paymentAllocations(
   }));
 }
 
+type SaleLineDtoV3 = SaleLineDto & {
+  promoDiscountMinor: number;
+  promoDiscountUsdCents: number;
+};
+
+interface SalePaymentDtoV3 extends SalePaymentDto {
+  currency: CurrencyCode;
+  rateId: number | null;
+  rateUnitsPerUsd: string | null;
+  appliedInvoiceMinor: number;
+  tenderedInvoiceMinor: number | null;
+  changeInvoiceMinor: number | null;
+}
+
+interface SaleDtoV3 extends Omit<SaleDto, 'lines' | 'payments'> {
+  lines: SaleLineDtoV3[];
+  payments: SalePaymentDtoV3[];
+  promoDiscountUsdCents: number;
+  promoDiscountPaymentMinor: number;
+  appliedPromotions: AppliedPromotion[];
+}
+
 function toLineDto(
   row: SaleItemRow,
   payment: { allocatedDiscountPaymentMinor: number; netLineTotalMinor: number },
   taxInclusive: boolean,
-): SaleLineDto {
+): SaleLineDtoV3 {
   const lineTotalMinor =
     row.line_total_minor ??
     payment.netLineTotalMinor + payment.allocatedDiscountPaymentMinor;
@@ -377,6 +435,8 @@ function toLineDto(
     taxUsdCents: row.tax_usd_cents ?? 0,
     taxPaymentMinor,
     netExTaxUsdCents: row.net_ex_tax_usd_cents ?? row.net_line_total_usd_cents,
+    promoDiscountMinor: row.promo_discount_payment_minor ?? 0,
+    promoDiscountUsdCents: row.promo_discount_usd_cents ?? 0,
   };
 }
 
@@ -390,7 +450,39 @@ function saleRefundState(
   return 'completed';
 }
 
-function toPaymentDto(row: SalePaymentRow): SalePaymentDto {
+function parsePromotionsSnapshot(raw: string | null | undefined): AppliedPromotion[] {
+  if (typeof raw !== 'string' || raw.trim() === '') return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return [];
+    const list = (parsed as { appliedPromotions?: unknown }).appliedPromotions;
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((entry): entry is Record<string, unknown> =>
+        typeof entry === 'object' && entry !== null,
+      )
+      .map((entry) => ({
+        promotionId:
+          typeof entry.promotionId === 'number' && Number.isFinite(entry.promotionId)
+            ? Math.trunc(entry.promotionId)
+            : 0,
+        name: typeof entry.name === 'string' ? entry.name : '',
+        type: typeof entry.type === 'string' ? entry.type : '',
+        discountMinor:
+          typeof entry.discountMinor === 'number' && Number.isFinite(entry.discountMinor)
+            ? Math.trunc(entry.discountMinor)
+            : 0,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function toPaymentDto(row: SalePaymentRow, sale: SaleRow): SalePaymentDtoV3 {
+  // Legacy `sale_payments` rows (new columns all NULL) belong to the sale's
+  // own currency/rate and applied the full row amount on the invoice.
+  const legacyRow = row.currency === null || row.currency === undefined;
+  const currency = (legacyRow ? sale.payment_currency : row.currency) as CurrencyCode;
   return {
     id: row.id,
     saleId: row.sale_id,
@@ -402,11 +494,20 @@ function toPaymentDto(row: SalePaymentRow): SalePaymentDto {
     points: row.points,
     reference: normalizeText(row.reference),
     shamcashReceiptNo: normalizeText(row.shamcash_receipt_no),
+    currency,
+    rateId: legacyRow ? sale.rate_id : (row.rate_id ?? null),
+    rateUnitsPerUsd: legacyRow ? sale.rate_units_per_usd : (row.rate_units_per_usd ?? null),
+    appliedInvoiceMinor: row.applied_invoice_minor ?? row.amount_payment_minor,
+    tenderedInvoiceMinor:
+      row.tendered_invoice_minor ??
+      (legacyRow ? (row.tendered_payment_minor ?? null) : null),
+    changeInvoiceMinor:
+      row.change_invoice_minor ?? (legacyRow ? (row.change_payment_minor ?? null) : null),
   };
 }
 
 /** Legacy rows without `sale_payments` synthesize one payment row. */
-function legacyPaymentFallback(row: SaleRow): SalePaymentDto {
+function legacyPaymentFallback(row: SaleRow): SalePaymentDtoV3 {
   return {
     id: 0,
     saleId: row.id,
@@ -418,6 +519,12 @@ function legacyPaymentFallback(row: SaleRow): SalePaymentDto {
     points: 0,
     reference: null,
     shamcashReceiptNo: row.shamcash_receipt_no,
+    currency: row.payment_currency,
+    rateId: row.rate_id,
+    rateUnitsPerUsd: row.rate_units_per_usd,
+    appliedInvoiceMinor: row.total_due_minor,
+    tenderedInvoiceMinor: row.tendered_minor,
+    changeInvoiceMinor: row.change_minor,
   };
 }
 
@@ -425,7 +532,7 @@ function toDto(
   row: SaleRow,
   items: SaleItemRow[],
   paymentRows: SalePaymentRow[],
-): SaleDto {
+): SaleDtoV3 {
   const allocations = paymentAllocations(
     items.map((item) => item.gross_line_total_usd_cents),
     row.converted_subtotal_minor,
@@ -437,11 +544,11 @@ function toDto(
   );
   const payments =
     paymentRows.length > 0
-      ? paymentRows.map(toPaymentDto)
+      ? paymentRows.map((paymentRow) => toPaymentDto(paymentRow, row))
       : [legacyPaymentFallback(row)];
   // `SaleDto.shop` (shared/types.ts `ShopSnapshot`) carries the frozen
   // snapshot `shop` object, attached here at runtime (see ShopSnapshot).
-  const dto: SaleDto & { shop?: ShopSnapshot } = {
+  const dto: SaleDtoV3 & { shop?: ShopSnapshot } = {
     id: row.id,
     receiptNo: row.receipt_no,
     shiftId: row.shift_id,
@@ -477,6 +584,9 @@ function toDto(
     refundState: saleRefundState(row),
     cashier: snapshotCashier(row) ?? normalizeText(row.actor),
     payments,
+    promoDiscountUsdCents: row.promo_discount_usd_cents ?? 0,
+    promoDiscountPaymentMinor: row.promo_discount_payment_minor ?? 0,
+    appliedPromotions: parsePromotionsSnapshot(row.promotions_snapshot),
   };
   const shop = snapshotShop(row);
   if (shop !== null) {
@@ -538,7 +648,7 @@ async function loadItems(
   return bySale;
 }
 
-async function loadSaleDto(db: DatabaseHandle, row: SaleRow): Promise<SaleDto> {
+async function loadSaleDto(db: DatabaseHandle, row: SaleRow): Promise<SaleDtoV3> {
   const [items, payments] = await Promise.all([
     loadItems(db, [row.id]),
     loadPayments(db, [row.id]),
@@ -546,8 +656,49 @@ async function loadSaleDto(db: DatabaseHandle, row: SaleRow): Promise<SaleDto> {
   return toDto(row, items.get(row.id) ?? [], payments.get(row.id) ?? []);
 }
 
+/**
+ * Load the promotion rules for sale pricing (active rows only; the shared
+ * engine still filters by the time window via `isPromotionActiveNow`).
+ * Missing table (very old test fixtures) degrades to no promotions.
+ */
+async function loadPromotionRules(db: DatabaseHandle): Promise<PromotionRule[]> {
+  try {
+    const { results } = await db
+      .prepare(
+        `SELECT id, name, type, target_type, product_id, category_id,
+                percent_bp, amount_usd_cents, min_qty, buy_qty, get_qty,
+                active, starts_at, ends_at
+           FROM promotions
+          WHERE active = 1
+          ORDER BY id ASC`,
+      )
+      .bind()
+      .all<PromotionRow>();
+    return results.map((row) => ({
+      id: row.id,
+      name: row.name,
+      type: row.type,
+      targetType: row.target_type,
+      productId: row.product_id ?? null,
+      categoryId: row.category_id ?? null,
+      percentBp: row.percent_bp,
+      amountUsdCents: row.amount_usd_cents,
+      minQty: row.min_qty,
+      buyQty: row.buy_qty,
+      getQty: row.get_qty,
+      active: row.active === 1,
+      startsAt: row.starts_at ?? null,
+      endsAt: row.ends_at ?? null,
+    }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/no such table/i.test(message)) return [];
+    throw error;
+  }
+}
+
 /** Fetch one sale (with lines + payments) by id, or null. */
-async function fetchSaleById(db: DatabaseHandle, id: number): Promise<SaleDto | null> {
+async function fetchSaleById(db: DatabaseHandle, id: number): Promise<SaleDtoV3 | null> {
   const row = await db.prepare(`${SALE_SELECT} WHERE id = ?`).bind(id).first<SaleRow>();
   if (!row) return null;
   return loadSaleDto(db, row);
@@ -557,7 +708,7 @@ async function fetchSaleById(db: DatabaseHandle, id: number): Promise<SaleDto | 
 async function fetchByClientRequestId(
   db: DatabaseHandle,
   clientRequestId: string,
-): Promise<SaleDto | null> {
+): Promise<SaleDtoV3 | null> {
   const row = await db
     .prepare(`${SALE_SELECT} WHERE client_request_id = ?`)
     .bind(clientRequestId)
@@ -950,7 +1101,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     const { results: productRows } = await db
       .prepare(
         `SELECT id, sku, name_en, name_ar, cost_usd_cents, on_hand, unit, base_unit,
-                tax_rate_bp
+                tax_rate_bp, category_id
            FROM products
           WHERE id IN (${placeholders})`,
       )
@@ -1035,10 +1186,12 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
 
   const settings = await loadShopSettings(db);
 
-  // 6. Price the ticket authoritatively from the DB snapshots (discount
-  //    allocation + per-line tax inclusive/exclusive + USD accounting).
+  // 6. Price the ticket authoritatively from the DB snapshots (promotion
+  //    engine + discount allocation + per-line tax inclusive/exclusive +
+  //    USD accounting).
   let priced: PricedSale;
   try {
+    const promotionRules = await loadPromotionRules(db);
     priced = priceSale({
       lines: resolvedLines.map(({ line, product, unit, factor }) => ({
           productId: product.id,
@@ -1060,10 +1213,12 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           unitCostUsdCents: product.cost_usd_cents,
           onHand: product.on_hand,
           taxRateBp: product.tax_rate_bp ?? null,
+          categoryId: product.category_id ?? null,
         })),
       paymentCurrency: data.paymentCurrency,
       rate,
       discountTotalMinor: data.discountTotalMinor,
+      promotions: promotionRules,
       taxRateBp: settings.taxRateBp,
       taxInclusive: settings.taxInclusive,
     });
@@ -1072,6 +1227,47 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
       return fail(err.code, 422, err.message, err.details);
     }
     throw err;
+  }
+
+  // 6b. Cashier discount limit. Only the manual discount counts (promotion
+  //     discounts are fixed rules, never an override). Owner/manager roles
+  //     are unlimited; legacy actors without a role (unit tests, old
+  //     sessions) and actors without a numeric limit skip the check.
+  const actor = context.data?.actor;
+  const manualDiscountPaymentMinor =
+    priced.discountPaymentMinor - priced.promoDiscountPaymentMinor;
+  const grossTotalMinor = priced.lines.reduce((sum, line) => sum + line.lineTotalMinor, 0);
+  const manualDiscountPercent =
+    grossTotalMinor > 0
+      ? Math.round((manualDiscountPaymentMinor * 10000) / grossTotalMinor) / 100
+      : 0;
+  let approverUsername: string | null = null;
+  if (
+    actor &&
+    typeof actor.role === 'string' &&
+    actor.role !== 'owner' &&
+    actor.role !== 'manager' &&
+    typeof actor.maxDiscountPercent === 'number' &&
+    Number.isFinite(actor.maxDiscountPercent)
+  ) {
+    const limitPercent = actor.maxDiscountPercent;
+    if (
+      manualDiscountPaymentMinor > 0 &&
+      manualDiscountPaymentMinor * 100 > limitPercent * grossTotalMinor
+    ) {
+      const approval = await verifyManagerApproval(db, data.managerApproval);
+      if (!approval.ok) {
+        return fail(
+          approval.code,
+          403,
+          approval.code === 'APPROVAL_REQUIRED'
+            ? 'Manager approval is required for this discount'
+            : 'Invalid manager approval',
+          { limitPercent, required: true },
+        );
+      }
+      approverUsername = approval.approver.username;
+    }
   }
 
   // 7. A zero-total ticket is never ShamCash (§8.1).
@@ -1162,6 +1358,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
 
   interface ResolvedPayment {
     method: SalePaymentMethod;
+    /** Applied amount in the row currency (`sale_payments.amount_payment_minor`). */
     appliedMinor: number;
     tenderedMinor: number | null;
     changeMinor: number | null;
@@ -1169,7 +1366,26 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     points: number;
     reference: string | null;
     shamcashReceiptNo: string | null;
+    /** v3 per-row currency + pinned rate + invoice-currency amounts. */
+    currency: CurrencyCode;
+    rateId: number | null;
+    rateUnitsPerUsd: string | null;
+    appliedInvoiceMinor: number;
+    tenderedInvoiceMinor: number | null;
+    changeInvoiceMinor: number | null;
   }
+
+  const paymentCurrency = data.paymentCurrency;
+  const saleRate: FxRate | null = paymentCurrency === 'USD' ? null : rate;
+  const paymentRowsInput = (data.payments ?? []).map((payment) => ({
+    payment,
+    currency: (payment.currency ?? paymentCurrency) as CurrencyCode,
+  }));
+  // Cross-currency split: any row in a currency other than the invoice's
+  // payment currency takes the dedicated conversion branch below. When
+  // every row matches the invoice currency the v2 logic runs unchanged.
+  const crossCurrency =
+    hasPayments && paymentRowsInput.some((entry) => entry.currency !== paymentCurrency);
 
   let resolvedPayments: ResolvedPayment[] = [];
   let legacyTenderedMinor: number | null = null;
@@ -1201,6 +1417,12 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           points: 0,
           reference: null,
           shamcashReceiptNo: null,
+          currency: paymentCurrency,
+          rateId: saleRate?.id ?? null,
+          rateUnitsPerUsd: saleRate?.unitsPerUsd ?? null,
+          appliedInvoiceMinor: priced.totalDueMinor,
+          tenderedInvoiceMinor: tendered,
+          changeInvoiceMinor: legacyChangeMinor,
         },
       ];
     } else {
@@ -1218,10 +1440,16 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           points: 0,
           reference: null,
           shamcashReceiptNo: shamcashReceiptNo,
+          currency: paymentCurrency,
+          rateId: saleRate?.id ?? null,
+          rateUnitsPerUsd: saleRate?.unitsPerUsd ?? null,
+          appliedInvoiceMinor: priced.totalDueMinor,
+          tenderedInvoiceMinor: null,
+          changeInvoiceMinor: null,
         },
       ];
     }
-  } else {
+  } else if (!crossCurrency) {
     const pointValue = settings.loyaltyPointValueUsdCents;
     interface DraftPayment {
       method: SalePaymentMethod;
@@ -1369,15 +1597,22 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
         const tendered = draft.amountMinor;
         const applied = Math.min(remainingCashApplied, tendered);
         remainingCashApplied -= applied;
+        const change = tendered - applied;
         return {
           method: 'cash',
           appliedMinor: applied,
           tenderedMinor: tendered,
-          changeMinor: tendered - applied,
+          changeMinor: change,
           usdCents: netUsdCentsFromPaymentMinor(applied, rate, data.paymentCurrency),
           points: 0,
           reference: draft.reference,
           shamcashReceiptNo: null,
+          currency: paymentCurrency,
+          rateId: saleRate?.id ?? null,
+          rateUnitsPerUsd: saleRate?.unitsPerUsd ?? null,
+          appliedInvoiceMinor: applied,
+          tenderedInvoiceMinor: tendered,
+          changeInvoiceMinor: change,
         };
       }
       return {
@@ -1389,6 +1624,195 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
         points: draft.points,
         reference: draft.reference,
         shamcashReceiptNo: draft.shamcashReceiptNo,
+        currency: paymentCurrency,
+        rateId: saleRate?.id ?? null,
+        rateUnitsPerUsd: saleRate?.unitsPerUsd ?? null,
+        appliedInvoiceMinor: draft.appliedMinor,
+        tenderedInvoiceMinor: null,
+        changeInvoiceMinor: null,
+      };
+    });
+  } else {
+    // Cross-currency split payments (feature 9): each row is tendered in its
+    // own currency, converted through USD into the invoice payment currency
+    // at the pinned rates, and the applied/change shares are stored in both
+    // the row currency and the invoice currency.
+    const rateCache = new Map<CurrencyCode, FxRate | null>();
+    rateCache.set('USD', null);
+    if (paymentCurrency !== 'USD') rateCache.set(paymentCurrency, saleRate);
+
+    interface CrossCurrencyRow {
+      index: number;
+      method: 'cash' | 'shamcash' | 'card' | 'wallet';
+      currency: CurrencyCode;
+      rate: FxRate | null;
+      amount: number;
+      usdCents: number;
+      invoiceMinor: number;
+      reference: string | null;
+      shamcashReceiptNo: string | null;
+    }
+    const rows: CrossCurrencyRow[] = [];
+    for (const [index, entry] of paymentRowsInput.entries()) {
+      const payment = entry.payment;
+      if (
+        payment.method !== 'cash' &&
+        payment.method !== 'shamcash' &&
+        payment.method !== 'card' &&
+        payment.method !== 'wallet'
+      ) {
+        return fail(
+          'INVALID_PAYMENT',
+          422,
+          'This payment method is not allowed in a cross-currency sale',
+          { index, method: payment.method },
+        );
+      }
+      const amount = payment.amountMinor;
+      if (amount === undefined || !Number.isSafeInteger(amount) || amount <= 0) {
+        return fail('INVALID_PAYMENT', 422, 'amountMinor must be a positive integer', {
+          index,
+          method: payment.method,
+        });
+      }
+      const rowCur = entry.currency;
+      let rowRate: FxRate | null = null;
+      if (rowCur !== 'USD') {
+        if (rateCache.has(rowCur)) {
+          rowRate = rateCache.get(rowCur) ?? null;
+        } else {
+          rowRate = await latestRate(db, rowCur as FxRate['currency'], businessDate);
+          if (!rowRate) {
+            return fail('RATE_NOT_SET', 422, 'No exchange rate is set for this currency', {
+              currency: rowCur,
+              businessDate,
+              staleEffectiveDate: await staleEffectiveDate(
+                db,
+                rowCur as FxRate['currency'],
+                businessDate,
+              ),
+            });
+          }
+          rateCache.set(rowCur, rowRate);
+        }
+        if (!rowRate) {
+          return fail('RATE_NOT_SET', 422, 'No exchange rate is set for this currency', {
+            currency: rowCur,
+            businessDate,
+            staleEffectiveDate: await staleEffectiveDate(
+              db,
+              rowCur as FxRate['currency'],
+              businessDate,
+            ),
+          });
+        }
+      }
+      const shamcashReceiptNoForRow =
+        payment.method === 'shamcash' ? (payment.shamcashReceiptNo?.trim() ?? '') : null;
+      if (payment.method === 'shamcash' && !shamcashReceiptNoForRow) {
+        return fail('SHAMCASH_NO_REQUIRED', 400, 'ShamCash receipt number is required');
+      }
+      const usdCents = netUsdCentsFromPaymentMinor(amount, rowRate, rowCur);
+      const invoiceMinor = convertUsdCentsToPaymentMinor(
+        usdCents,
+        saleRate,
+        paymentCurrency,
+      );
+      rows.push({
+        index,
+        method: payment.method,
+        currency: rowCur,
+        rate: rowRate,
+        amount,
+        usdCents,
+        invoiceMinor,
+        reference: normalizeText(payment.reference),
+        shamcashReceiptNo: shamcashReceiptNoForRow,
+      });
+    }
+
+    const nonCashInvoice = rows.reduce(
+      (sum, row) => (row.method === 'cash' ? sum : sum + row.invoiceMinor),
+      0,
+    );
+    if (nonCashInvoice > priced.totalDueMinor) {
+      return fail(
+        'NON_CASH_EXCEEDS_TOTAL',
+        422,
+        'غير النقدي يتجاوز إجمالي الفاتورة',
+        {
+          reason: 'INVALID_PAYMENT',
+          nonChangeApplied: nonCashInvoice,
+          totalDueMinor: priced.totalDueMinor,
+        },
+      );
+    }
+    const cashNeededInvoice = priced.totalDueMinor - nonCashInvoice;
+    const cashTenderedInvoice = rows.reduce(
+      (sum, row) => (row.method === 'cash' ? sum + row.invoiceMinor : sum),
+      0,
+    );
+    if (cashTenderedInvoice < cashNeededInvoice) {
+      return fail('INSUFFICIENT_PAYMENT', 422, 'Paid amount is less than the total due', {
+        remainingMinor: cashNeededInvoice - cashTenderedInvoice,
+      });
+    }
+
+    let remainingCashNeeded = cashNeededInvoice;
+    resolvedPayments = rows.map((row) => {
+      const rateId = row.rate?.id ?? null;
+      const rateUnitsPerUsd = row.rate?.unitsPerUsd ?? null;
+      if (row.method === 'cash') {
+        const share = Math.min(row.invoiceMinor, remainingCashNeeded);
+        remainingCashNeeded -= share;
+        let rowAppliedMinor: number;
+        if (share === row.invoiceMinor) {
+          // Whole row consumed: keep the exact tendered row-currency amount.
+          rowAppliedMinor = row.amount;
+        } else {
+          const usdShare = netUsdCentsFromPaymentMinor(
+            share,
+            saleRate,
+            paymentCurrency,
+          );
+          rowAppliedMinor = Math.min(
+            row.amount,
+            convertUsdCentsToPaymentMinor(usdShare, row.rate, row.currency),
+          );
+        }
+        const changeMinor = row.amount - rowAppliedMinor;
+        return {
+          method: 'cash',
+          appliedMinor: rowAppliedMinor,
+          tenderedMinor: row.amount,
+          changeMinor,
+          usdCents: netUsdCentsFromPaymentMinor(rowAppliedMinor, row.rate, row.currency),
+          points: 0,
+          reference: row.reference,
+          shamcashReceiptNo: null,
+          currency: row.currency,
+          rateId,
+          rateUnitsPerUsd,
+          appliedInvoiceMinor: share,
+          tenderedInvoiceMinor: row.invoiceMinor,
+          changeInvoiceMinor: row.invoiceMinor - share,
+        };
+      }
+      return {
+        method: row.method,
+        appliedMinor: row.amount,
+        tenderedMinor: null,
+        changeMinor: null,
+        usdCents: row.usdCents,
+        points: 0,
+        reference: row.reference,
+        shamcashReceiptNo: row.shamcashReceiptNo,
+        currency: row.currency,
+        rateId,
+        rateUnitsPerUsd,
+        appliedInvoiceMinor: row.invoiceMinor,
+        tenderedInvoiceMinor: null,
+        changeInvoiceMinor: null,
       };
     });
   }
@@ -1407,6 +1831,17 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     } else {
       storedShamcashReceiptNo = shamcashReceiptNo;
     }
+  } else if (crossCurrency) {
+    // Rows may be tendered in several currencies, so the single-currency
+    // legacy columns cannot mirror one row: represent the sale as cash in
+    // the invoice payment currency with exact tender.
+    storedPaymentMethod = 'cash';
+    storedTenderedMinor = priced.totalDueMinor;
+    storedChangeMinor = 0;
+    storedShamcashReceiptNo =
+      resolvedPayments.find(
+        (payment) => payment.method === 'shamcash' && payment.shamcashReceiptNo,
+      )?.shamcashReceiptNo ?? null;
   } else if (
     resolvedPayments.length === 1 &&
     (resolvedPayments[0].method === 'cash' || resolvedPayments[0].method === 'shamcash')
@@ -1468,7 +1903,15 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   // column and this JSON (see the module doc).
   const createdAt = utcTimestamp(now);
   const shop = settings;
-  const receiptPayments: ReceiptPaymentDto[] = resolvedPayments.map((payment) => ({
+  type ReceiptPaymentDtoV3 = ReceiptPaymentDto & {
+    currency: CurrencyCode;
+    rateId: number | null;
+    rateUnitsPerUsd: string | null;
+    appliedInvoiceMinor: number;
+    tenderedInvoiceMinor: number | null;
+    changeInvoiceMinor: number | null;
+  };
+  const receiptPayments: ReceiptPaymentDtoV3[] = resolvedPayments.map((payment) => ({
     method: payment.method,
     amountMinor: payment.appliedMinor,
     tenderedMinor: payment.tenderedMinor,
@@ -1477,6 +1920,12 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     points: payment.points,
     reference: payment.reference,
     shamcashReceiptNo: payment.shamcashReceiptNo,
+    currency: payment.currency,
+    rateId: payment.rateId,
+    rateUnitsPerUsd: payment.rateUnitsPerUsd,
+    appliedInvoiceMinor: payment.appliedInvoiceMinor,
+    tenderedInvoiceMinor: payment.tenderedInvoiceMinor,
+    changeInvoiceMinor: payment.changeInvoiceMinor,
   }));
   // Flat fields keep the typed ReceiptDto shape; `shop` additionally
   // freezes the raw settings keys (see ShopSnapshot) for renderers
@@ -1487,6 +1936,10 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     shop: ShopSnapshot;
     businessTime: string;
     timeZone: string;
+    promoDiscountPaymentMinor: number;
+    promoDiscountUsdCents: number;
+    appliedPromotions: Array<{ name: string; discountMinor: number }>;
+    approvedBy?: string | null;
   } = {
     shopNameEn: shop.shopNameEn,
     shopNameAr: shop.shopNameAr,
@@ -1520,6 +1973,12 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     netUsdCents: priced.netUsdCents,
     convertedSubtotalMinor: priced.convertedSubtotalMinor,
     discountPaymentMinor: priced.discountPaymentMinor,
+    promoDiscountPaymentMinor: priced.promoDiscountPaymentMinor,
+    promoDiscountUsdCents: priced.promoDiscountUsdCents,
+    appliedPromotions: priced.appliedPromotions.map((promotion) => ({
+      name: promotion.name,
+      discountMinor: promotion.discountMinor,
+    })),
     totalDueMinor: priced.totalDueMinor,
     rateUnitsPerUsd: rate?.unitsPerUsd ?? null,
     tenderedMinor: storedTenderedMinor,
@@ -1537,6 +1996,21 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     receiptFooter: settings.receiptFooter,
     cashier,
   };
+  if (approverUsername !== null) {
+    receiptSnapshot.approvedBy = approverUsername;
+  }
+
+  const promotionsSnapshot = JSON.stringify({
+    appliedPromotions: priced.appliedPromotions,
+    lines: priced.lines
+      .map((line, index) => ({
+        index,
+        promotionId: line.promotionId,
+        name: line.promotionName,
+        discountMinor: line.promoDiscountMinor,
+      }))
+      .filter((line) => line.promotionId !== null),
+  });
 
   const pendingReceiptNo = `BH-PENDING-${requestId}`;
 
@@ -1553,9 +2027,10 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
             duplicate_acknowledged, receipt_snapshot, client_request_id, actor,
             created_at,
             customer_id, customer_name, note, tax_usd_cents, tax_payment_minor,
-            tax_inclusive, points_earned, points_redeemed, points_paid_usd_cents)
+            tax_inclusive, points_earned, points_redeemed, points_paid_usd_cents,
+            promo_discount_usd_cents, promo_discount_payment_minor, promotions_snapshot)
          VALUES (?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         pendingReceiptNo,
@@ -1589,6 +2064,9 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
         pointsEarned,
         pointsRedeemed,
         pointsPaidUsdCents,
+        priced.promoDiscountUsdCents,
+        priced.promoDiscountPaymentMinor,
+        promotionsSnapshot,
       ),
   ];
 
@@ -1602,10 +2080,11 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
               line_total_minor, net_line_total_minor, unit_cost_usd_cents,
               gross_line_total_usd_cents, allocated_discount_usd_cents,
               net_line_total_usd_cents, profit_usd_cents,
-              tax_rate_bp, tax_usd_cents, tax_payment_minor, net_ex_tax_usd_cents)
+              tax_rate_bp, tax_usd_cents, tax_payment_minor, net_ex_tax_usd_cents,
+              promo_discount_payment_minor, promo_discount_usd_cents)
            VALUES ((SELECT id FROM sales WHERE client_request_id = ?),
                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                   ?, ?, ?, ?)`,
+                   ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           requestId,
@@ -1630,6 +2109,8 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           line.taxUsdCents,
           line.taxPaymentMinor,
           line.netExTaxUsdCents,
+          line.promoDiscountMinor,
+          line.promoDiscountUsdCents,
         ),
     );
   });
@@ -1641,9 +2122,12 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           `INSERT INTO sale_payments
              (sale_id, method, amount_payment_minor, tendered_payment_minor,
               change_payment_minor, usd_cents, points, reference,
-              shamcash_receipt_no, created_at)
+              shamcash_receipt_no, created_at,
+              currency, rate_id, rate_units_per_usd, applied_invoice_minor,
+              tendered_invoice_minor, change_invoice_minor)
            VALUES ((SELECT id FROM sales WHERE client_request_id = ?),
-                   ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                   ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                   ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           requestId,
@@ -1656,6 +2140,12 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           payment.reference,
           payment.shamcashReceiptNo,
           createdAt,
+          payment.currency,
+          payment.rateId,
+          payment.rateUnitsPerUsd,
+          payment.appliedInvoiceMinor,
+          payment.tenderedInvoiceMinor,
+          payment.changeInvoiceMinor,
         ),
     );
   }
@@ -1764,6 +2254,39 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   const created = await fetchByClientRequestId(db, requestId);
   if (!created) {
     return fail('INTERNAL_ERROR', 500, 'Failed to post sale');
+  }
+
+  const auditEntry: AuditEntry = {
+    action: 'sale.create',
+    entityType: 'sale',
+    entityId: created.id,
+    summary: `فاتورة ${created.receiptNo} بقيمة ${created.totalDueMinor} ${created.paymentCurrency}`,
+    metadata: {
+      receiptNo: created.receiptNo,
+      totalDueMinor: created.totalDueMinor,
+      paymentCurrency: created.paymentCurrency,
+      discountPaymentMinor: created.discountPaymentMinor,
+      discountPercent: manualDiscountPercent,
+      promoDiscountPaymentMinor: priced.promoDiscountPaymentMinor,
+      promoDiscountUsdCents: priced.promoDiscountUsdCents,
+      appliedPromotions: priced.appliedPromotions,
+      approvedBy: approverUsername,
+      cashier: created.cashier ?? null,
+      payments: created.payments.map((payment) => ({
+        method: payment.method,
+        currency: payment.currency,
+        amountMinor: payment.amountMinor,
+        appliedInvoiceMinor: payment.appliedInvoiceMinor,
+        tenderedMinor: payment.tenderedMinor,
+        changeMinor: payment.changeMinor,
+        usdCents: payment.usdCents,
+      })),
+    },
+  };
+  try {
+    await writeAudit(db, context.data?.actor ?? null, auditEntry);
+  } catch (err) {
+    console.error('sale audit failed', err);
   }
   return json(created, 201);
 }

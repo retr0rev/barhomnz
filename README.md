@@ -1,4 +1,4 @@
-# Barhomnz برهومنز — v2.0
+# Barhomnz برهومنز — v3.0
 
 نظام نقطة بيع وإدارة مخزون متكامل لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
@@ -6,6 +6,38 @@
 A complete offline point-of-sale and inventory desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 3.0
+
+- **Direct ESC/POS printing**: print receipts and X/Z shift reports straight to a network (TCP 9100)
+  or Windows USB thermal printer with Arabic shaping (CP1256/UTF-8), auto-open the cash drawer,
+  print copies, and print a test receipt — configured in Settings → Printers.
+- **Labels studio**: print product labels, shelf labels, and price tags from Products with
+  product/shelf templates, EAN-13/CODE128 barcodes, three-currency prices, copies, and custom sizes.
+- **Stocktake sessions**: barcode scanning, blind counts, manual counting, progress tracking,
+  variance review/approval, and persistent count results.
+- **X/Z shift reports & cash movements**: full report builder and printable/ESC-POS reports,
+  pay-in/pay-out/drop/no-sale movements with drawer validation, blind shift close, and cash
+  denomination settings.
+- **Users, roles & permissions**: owner/manager/cashier/stockkeeper roles, per-user discount limits,
+  manager approval PINs for over-limit discounts and refunds, UI + API permission enforcement, and a
+  full audit log with filters and CSV export.
+- **Promotions engine**: percent-off, fixed amount-off, and buy-X-get-Y offers targeting all products,
+  a product, or a category with optional schedules; best offer per line is applied automatically in POS;
+  retail/wholesale pricing mode.
+- **Inventory intelligence**: reorder suggestions (with one-click new purchase order deep link),
+  dead stock, and inventory-age reports with CSV exports.
+- **Purchasing upgrades**: landed-cost allocation (by value or quantity), purchase returns with
+  printable debit notes and stock/balance adjustments, and a supplier price comparison tab.
+- **Multi-currency selling**: split payments across USD/TL/SYP on one invoice, optional fixed TL/SYP
+  product prices, configurable rounding steps, and dual-currency price display on POS cards.
+- **Customer display, product images, receipt sharing**: a live second-screen customer display,
+  product images stored in SQLite with upload/resize/remove, QR codes on receipts, and copy-text /
+  WhatsApp receipt sharing.
+- **FOREST MIST identity**: new monochromatic navy palette (`#001b2e`, `#1d3f58`, `#537692`,
+  `#b3cde4`, `#eef3f9`), new logo, regenerated app icons, and re-themed light/dark UI, PDFs, and printouts.
+
+See `docs/release-3.0.0-ar.md` for the full Arabic release notes.
 
 ## What's new in 2.1
 
@@ -20,7 +52,7 @@ No cloud account, no deploy, no network calls.
 
 ## What's new in 2.0
 
-- Redesigned interface in Barhomnz's indigo/slate/amber identity with logo, light + dark themes,
+- Redesigned interface in an indigo/slate/amber identity (later replaced by FOREST MIST in 3.0) with logo, light + dark themes,
   smooth animations, full Arabic (RTL) / English (LTR) support, command palette (`Ctrl+K`) and PIN lock.
 - **Dashboard**: today's sales/profit/orders, 14-day performance chart, payment breakdown, top sellers,
   low-stock alerts, recent invoices and inventory values.
@@ -44,10 +76,11 @@ No cloud account, no deploy, no network calls.
 
 ### Your existing data is safe
 
-All 2.0 database changes are **additive migrations** (`0011`–`0013`). Before applying any pending
-migration to an existing database the server automatically writes a full snapshot to
-`backups/pre-migration-<timestamp>.db`. Existing sales, refunds, purchases, shifts, expenses, users and
-settings keep working unchanged; new columns default to neutral values (tax 0, no points, etc.).
+All 3.0 database changes are **additive migrations** (`0014`–`0017`) on top of 2.0's `0011`–`0013`.
+Before applying any pending migration to an existing database the server automatically writes a full
+snapshot to `backups/pre-migration-<timestamp>.db`. Existing sales, refunds, purchases, shifts,
+expenses, users and settings keep working unchanged; new columns default to neutral values (owner role,
+zero promo discounts, no landed cost, etc.).
 
 ## Run it
 
@@ -67,7 +100,8 @@ Integration checks:
 
 ```powershell
 npm run server:build
-node tests/integration/v2-api.mjs   # full REST flow on a temporary database
+node tests/integration/v2-api.mjs   # legacy REST flow on a temporary database
+node tests/integration/v3-api.mjs   # all v3 features end-to-end (fake TCP ESC/POS printer included)
 ```
 
 ## Where the data lives
@@ -82,13 +116,13 @@ node tests/integration/v2-api.mjs   # full REST flow on a temporary database
 src/        React 19 + Tailwind v4 UI (pages, kit components, i18n v2 strings, libs, store)
 server/     Node sidecar: main.mjs, routes.mjs, sqlite.mjs, api/**
 shared/     money, validation, types, CSV
-migrations/ SQLite schema (0001..0013, additive)
+migrations/ SQLite schema (0001..0017, additive)
 src-tauri/  Tauri shell (Rust)
 tests/      unit (vitest), integration (REST), legacy API scripts
-docs/       runbooks, client guide, release notes (see docs/release-2.0.0-ar.md)
+docs/       runbooks, client guide, release notes (see docs/release-3.0.0-ar.md)
 ```
 
 ## Releases
 
-Push a tag (`v2.0.0`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
+Push a tag (`v3.0.0`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
 Actions and publishes `latest.json`, which the app polls for updates.

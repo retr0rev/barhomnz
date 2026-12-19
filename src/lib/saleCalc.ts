@@ -6,8 +6,9 @@
  * with BigInt half-up division for discounts/tax; USD accounting values are
  * derived from the payment-currency amounts at the pinned/current rate.
  */
-import { MINOR_DIGITS, type CurrencyCode } from '../../shared/types'
+import { MINOR_DIGITS, type CurrencyCode, type FxRate } from '../../shared/types'
 import { allocateByLargestRemainder } from '../../shared/money'
+import { applyPromotions, type PromotionRule } from '../../shared/promotions'
 import {
   convertCurrencyMinorToUsdCents,
   convertUsdBaseToCurrencyMinor,
@@ -19,6 +20,8 @@ export type { CurrencyCode }
 
 export interface SaleCalcLineInput {
   productId?: number
+  /** Product category id (used by category-targeted promotions). */
+  categoryId?: number | null
   sku?: string
   nameEn?: string | null
   nameAr?: string | null
@@ -39,8 +42,10 @@ export interface CartCalcOptions {
   currency?: CurrencyCode
   /** Decimal unitsPerUsd string or `{ unitsPerUsd }`; ignored for USD. */
   rate?: RateInput
-  /** Invoice-level discount in payment-currency minor units. */
+  /** Manual invoice-level discount in payment-currency minor units. */
   discountTotalMinor?: number
+  /** Active promotion rules; the best single promo applies per line. */
+  promotions?: PromotionRule[]
   /** Default tax rate in basis points (settings.tax_rate_bp). */
   taxRateBp?: number
   /** Whether displayed prices include tax (settings.tax_inclusive === '1'). */
@@ -62,9 +67,15 @@ export interface PricedCalcLine {
   grossMinor: number
   /** `line_total_minor` equivalent. */
   lineTotalMinor: number
+  /** Promotion discount share in payment-currency minor units. */
+  promoDiscountMinor: number
+  /** Manual discount share in payment-currency minor units. */
   allocatedDiscountMinor: number
-  /** `grossMinor - allocatedDiscountMinor`. */
+  /** `grossMinor - allocatedDiscountMinor` (manual + promo discounts). */
   lineNetMinor: number
+  promotionId: number | null
+  promotionName: string | null
+  promotionType: string | null
   taxRateBp: number
   taxMinor: number
   /** Net line total charged (incl. tax when exclusive) = `net_line_total_minor`. */
@@ -72,6 +83,9 @@ export interface PricedCalcLine {
   netLineTotalMinor: number
   unitPriceUsdCents: number
   grossLineTotalUsdCents: number
+  /** USD-cent value of `promoDiscountMinor`. */
+  promoDiscountUsdCents: number
+  /** Allocated manual + promo discount in USD cents (clamped to gross). */
   allocatedDiscountUsdCents: number
   netLineTotalUsdCents: number
   taxUsdCents: number
@@ -87,12 +101,22 @@ export interface CartTotals {
   grossTotalMinor: number
   /** Sum of gross + exclusive tax (before discount). */
   convertedSubtotalMinor: number
-  /** Applied invoice discount (clamped to gross). */
+  /** Applied total discount = promo + manual (clamped to gross). */
   discountPaymentMinor: number
+  /** Promo-only share of `discountPaymentMinor` (always returned at runtime). */
+  promoDiscountPaymentMinor?: number
   /** Amount due in payment currency. */
   totalDueMinor: number
   subtotalUsdCents: number
   discountUsdCents: number
+  /** USD-cent value of `promoDiscountPaymentMinor` (always returned at runtime). */
+  promoDiscountUsdCents?: number
+  appliedPromotions?: Array<{
+    promotionId: number
+    name: string
+    type: string
+    discountMinor: number
+  }>
   netUsdCents: number
   taxUsdCents: number
   taxPaymentMinor: number
@@ -142,10 +166,19 @@ export function allocateDiscountByLine(gross: number[], discount: number): numbe
   return allocations
 }
 
+function toFxRate(currency: CurrencyCode, rate: RateInput): FxRate | null {
+  if (currency === 'USD') return null
+  if (rate === null || rate === undefined) return null
+  const unitsPerUsd = typeof rate === 'string' ? rate : rate.unitsPerUsd
+  return { id: 0, currency: currency as 'TL' | 'SYP', effectiveDate: '', unitsPerUsd }
+}
+
 /**
  * Compute full cart totals using the server pricing contract:
- * gross lines, proportional discount allocation, inclusive/exclusive tax per
- * line, and USD accounting values.
+ * gross lines, best single promotion per line, proportional manual discount
+ * allocation on the post-promo bases, inclusive/exclusive tax per line, and
+ * USD accounting values. With no promotions the output equals the v2
+ * calculator for every input.
  */
 export function calcCartTotals(
   lines: SaleCalcLineInput[],
@@ -180,11 +213,34 @@ export function calcCartTotals(
 
   const grossArr = base.map(b => b.gross)
   const grossTotalMinor = grossArr.reduce((sum, g) => sum + g, 0)
-  const appliedDiscount = clampInt(toInt(options.discountTotalMinor), 0, grossTotalMinor)
-  const discountAllocs = allocateDiscountByLine(grossArr, appliedDiscount)
+
+  // Promotions are evaluated on the pre-discount gross lines; the best
+  // single active promotion per line wins (shared engine).
+  const promoResult = applyPromotions(
+    base.map(b => ({
+      productId: b.line.productId ?? 0,
+      categoryId: b.line.categoryId ?? null,
+      qty: b.qty,
+      unitPriceMinor: b.unitPriceMinor,
+      grossMinor: b.gross,
+    })),
+    options.promotions ?? [],
+    { currency, rate: toFxRate(currency, rate) },
+  )
+  const promoDiscounts = base.map((b, i) =>
+    clampInt(toInt(promoResult.lines[i]?.promoDiscountMinor), 0, b.gross),
+  )
+
+  // Manual discount is clamped to the post-promo bases and allocated across
+  // them proportionally (identical to v2 when there are no promotions).
+  const baseForManual = base.map((b, i) => b.gross - promoDiscounts[i])
+  const manualBaseTotal = baseForManual.reduce((sum, g) => sum + g, 0)
+  const manualDiscount = clampInt(toInt(options.discountTotalMinor), 0, manualBaseTotal)
+  const manualAllocs = allocateDiscountByLine(baseForManual, manualDiscount)
 
   // USD values per line: unitPriceUsdCents = netUsd(unitPriceMinor);
-  // grossUsd = qty × unitPriceUsdCents. Allocate the USD discount by largest remainder.
+  // grossUsd = qty × unitPriceUsdCents. Promo USD = netUsd(promo minor); the
+  // manual USD discount is allocated by largest remainder over lineGrossUsd.
   const unitPricesUsd = base.map(b =>
     convertCurrencyMinorToUsdCents(b.unitPriceMinor, currency, rate),
   )
@@ -193,17 +249,22 @@ export function calcCartTotals(
     assertSafe(grossUsd, 'line USD gross')
     return grossUsd
   })
-  const discountUsdTotal = convertCurrencyMinorToUsdCents(appliedDiscount, currency, rate)
+  const promoUsd = promoDiscounts.map(d =>
+    convertCurrencyMinorToUsdCents(d, currency, rate),
+  )
+  const manualUsdTotal = convertCurrencyMinorToUsdCents(manualDiscount, currency, rate)
   const weightSum = lineGrossUsd.reduce((sum, g) => sum + g, 0)
-  const discountUsdAllocs =
-    appliedDiscount === 0
+  const manualUsdAllocs =
+    manualDiscount === 0
       ? base.map(() => 0)
       : weightSum > 0
-        ? allocateByLargestRemainder(lineGrossUsd, discountUsdTotal)
+        ? allocateByLargestRemainder(lineGrossUsd, manualUsdTotal)
         : base.map(() => 0)
 
   const pricedLines: PricedCalcLine[] = base.map((b, i) => {
-    const allocDiscount = discountAllocs[i]
+    const promoDiscountMinor = promoDiscounts[i]
+    const manualDiscountMinor = manualAllocs[i]
+    const allocDiscount = promoDiscountMinor + manualDiscountMinor
     const lineNetMinor = b.gross - allocDiscount
     const taxMinor = Number(
       taxInclusive
@@ -216,7 +277,11 @@ export function calcCartTotals(
     const chargedMinor = taxInclusive ? lineNetMinor : lineNetMinor + taxMinor
     const unitPriceUsdCents = unitPricesUsd[i]
     const grossLineTotalUsdCents = lineGrossUsd[i]
-    const allocatedDiscountUsdCents = discountUsdAllocs[i]
+    const promoDiscountUsdCents = promoUsd[i]
+    const allocatedDiscountUsdCents = Math.min(
+      grossLineTotalUsdCents,
+      promoDiscountUsdCents + manualUsdAllocs[i],
+    )
     const netLineTotalUsdCents = grossLineTotalUsdCents - allocatedDiscountUsdCents
     const taxUsdCents = convertCurrencyMinorToUsdCents(taxMinor, currency, rate)
     const netExTaxUsdCents = taxInclusive
@@ -226,6 +291,7 @@ export function calcCartTotals(
     assertSafe(lineCostUsd, 'line cost')
     const profitUsdCents = netLineTotalUsdCents - lineCostUsd
     assertSafe(profitUsdCents, 'line profit')
+    const promoLine = promoResult.lines[i]
     return {
       index: b.index,
       productId: b.line.productId ?? null,
@@ -239,14 +305,19 @@ export function calcCartTotals(
       unitPriceMinor: b.unitPriceMinor,
       grossMinor: b.gross,
       lineTotalMinor: b.gross,
+      promoDiscountMinor,
       allocatedDiscountMinor: allocDiscount,
       lineNetMinor,
+      promotionId: promoLine?.promotionId ?? null,
+      promotionName: promoLine?.promotionName ?? null,
+      promotionType: promoLine?.promotionType ?? null,
       taxRateBp: b.bp,
       taxMinor,
       chargedMinor,
       netLineTotalMinor: chargedMinor,
       unitPriceUsdCents,
       grossLineTotalUsdCents,
+      promoDiscountUsdCents,
       allocatedDiscountUsdCents,
       netLineTotalUsdCents,
       taxUsdCents,
@@ -258,13 +329,30 @@ export function calcCartTotals(
   const taxPaymentMinor = pricedLines.reduce((sum, l) => sum + l.taxMinor, 0)
   const taxIncludedTotal = taxInclusive ? 0 : taxPaymentMinor
   const convertedSubtotalMinor = grossTotalMinor + taxIncludedTotal
+  const discountPaymentMinor = pricedLines.reduce(
+    (sum, l) => sum + l.allocatedDiscountMinor,
+    0,
+  )
+  const promoDiscountPaymentMinor = pricedLines.reduce(
+    (sum, l) => sum + l.promoDiscountMinor,
+    0,
+  )
   const totalDueMinor = pricedLines.reduce((sum, l) => sum + l.chargedMinor, 0)
   const subtotalUsdCents = convertCurrencyMinorToUsdCents(
     convertedSubtotalMinor,
     currency,
     rate,
   )
-  const discountUsdCents = convertCurrencyMinorToUsdCents(appliedDiscount, currency, rate)
+  const discountUsdCents = convertCurrencyMinorToUsdCents(
+    discountPaymentMinor,
+    currency,
+    rate,
+  )
+  const promoDiscountUsdCents = convertCurrencyMinorToUsdCents(
+    promoDiscountPaymentMinor,
+    currency,
+    rate,
+  )
   const netUsdCents = subtotalUsdCents - discountUsdCents
   const taxUsdCents = pricedLines.reduce((sum, l) => sum + l.taxUsdCents, 0)
   const costTotalUsdCents = pricedLines.reduce(
@@ -279,10 +367,13 @@ export function calcCartTotals(
     taxInclusive,
     grossTotalMinor,
     convertedSubtotalMinor,
-    discountPaymentMinor: appliedDiscount,
+    discountPaymentMinor,
+    promoDiscountPaymentMinor,
     totalDueMinor,
     subtotalUsdCents,
     discountUsdCents,
+    promoDiscountUsdCents,
+    appliedPromotions: promoResult.appliedPromotions,
     netUsdCents,
     taxUsdCents,
     taxPaymentMinor,

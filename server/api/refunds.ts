@@ -86,8 +86,10 @@ import type {
 import { refundCreateV2 } from '../../shared/v2-sales';
 import { parseBody } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
+import { writeAudit } from './_lib/audit';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { hasPermission, verifyManagerApproval } from './_lib/permissions';
 import {
   computeReturnLines,
   ReturnError,
@@ -273,6 +275,8 @@ export interface RefundReceiptSnapshot {
   taxUsdCents?: number;
   taxPaymentMinor?: number;
   cashier?: string | null;
+  /** v3: manager/owner username that approved a cashier refund. */
+  approvedBy?: string | null;
 }
 
 /**
@@ -633,6 +637,30 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     return json(await loadRefundDto(db, replay), 200);
   }
 
+  // 1b. Refund authorization: actors whose role lacks `refunds_manage`
+  //     (cashiers) must present a valid manager/owner approval PIN. Legacy
+  //     actors without a role and owner/manager roles pass without approval.
+  const actor = context.data?.actor;
+  let approverUsername: string | null = null;
+  if (
+    actor &&
+    typeof actor.role === 'string' &&
+    !hasPermission(actor, 'refunds_manage')
+  ) {
+    const approval = await verifyManagerApproval(db, data.managerApproval);
+    if (!approval.ok) {
+      return fail(
+        approval.code,
+        403,
+        approval.code === 'APPROVAL_REQUIRED'
+          ? 'Manager approval is required for refunds'
+          : 'Invalid manager approval',
+        { required: true },
+      );
+    }
+    approverUsername = approval.approver.username;
+  }
+
   // 2. The sale being returned must exist and not be fully refunded.
   const sale = await db
     .prepare(`${SALE_SELECT} WHERE id = ?`)
@@ -860,6 +888,9 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     taxPaymentMinor: computed.taxPaymentMinor,
     cashier,
   };
+  if (approverUsername !== null) {
+    receiptSnapshot.approvedBy = approverUsername;
+  }
 
   // 8. One transaction: refund header + line details + optional restock
   //    ledger + customer points/credit + sale status (only when every
@@ -1027,7 +1058,31 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
   if (!created) {
     return fail('INTERNAL_ERROR', 500, 'Failed to post refund');
   }
-  return json(await loadRefundDto(db, created), 201);
+  const refundDto = await loadRefundDto(db, created);
+  try {
+    await writeAudit(db, context.data?.actor ?? null, {
+      action: 'sale.refund',
+      entityType: 'refund',
+      entityId: created.id,
+      summary: `مرتجع ${sale.receipt_no} بقيمة ${computed.refundPaymentMinor} ${sale.payment_currency}`,
+      metadata: {
+        saleId: sale.id,
+        saleReceiptNo: sale.receipt_no,
+        refundId: created.id,
+        refundMethod: effectiveMethod,
+        paymentMethod: storedPaymentMethod,
+        paymentCurrency: sale.payment_currency,
+        refundUsdCents: computed.refundUsdCents,
+        refundPaymentMinor: computed.refundPaymentMinor,
+        taxUsdCents: computed.taxUsdCents,
+        taxPaymentMinor: computed.taxPaymentMinor,
+        approvedBy: approverUsername,
+      },
+    });
+  } catch (err) {
+    console.error('refund audit failed', err);
+  }
+  return json(refundDto, 201);
 }
 
 /** `GET /api/returns?from=&to=&saleId=` — return documents with items. */

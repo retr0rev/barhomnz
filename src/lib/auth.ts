@@ -7,8 +7,52 @@
  * is explicit so cookies travel with every request.
  */
 
+import { permissionsForRole, type Role } from './permissions'
+
 export interface SessionUser {
   username: string;
+  role: Role;
+  permissions: string[];
+  maxDiscountPercent: number;
+}
+
+const ROLES: readonly Role[] = ['owner', 'manager', 'cashier', 'stockkeeper']
+
+function roleOf(value: unknown): Role {
+  return typeof value === 'string' && (ROLES as readonly string[]).includes(value)
+    ? (value as Role)
+    : 'owner'
+}
+
+function permissionsOf(value: unknown, role: Role): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((entry): entry is string => typeof entry === 'string')
+  }
+  // Old servers omit permissions entirely; role defaults to owner → ['*'].
+  return permissionsForRole(role)
+}
+
+function maxDiscountOf(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 100
+  return Math.min(100, Math.max(0, Math.trunc(value)))
+}
+
+function sessionUserOf(body: unknown, fallbackUsername?: string): SessionUser {
+  const row = (body ?? {}) as {
+    username?: unknown
+    role?: unknown
+    permissions?: unknown
+    maxDiscountPercent?: unknown
+  }
+  const role = roleOf(row.role)
+  const name =
+    typeof row.username === 'string' && row.username ? row.username : (fallbackUsername ?? '')
+  return {
+    username: name,
+    role,
+    permissions: permissionsOf(row.permissions, role),
+    maxDiscountPercent: maxDiscountOf(row.maxDiscountPercent),
+  }
 }
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -49,7 +93,7 @@ export async function fetchSession(): Promise<SessionUser | null> {
     });
     if (!response.ok) return null;
     const body = await readJson<{ username?: string }>(response);
-    return body.username ? { username: body.username } : null;
+    return body.username ? sessionUserOf(body) : null;
   } catch {
     return null;
   }
@@ -65,7 +109,7 @@ export async function login(username: string, password: string): Promise<Session
   });
   const body = await readJson<{ username?: string }>(response);
   if (!response.ok) throw authErrorFrom(response.status, body);
-  return { username: body.username ?? username };
+  return sessionUserOf(body, username);
 }
 
 /** `POST /api/auth/logout` — always resolves; the cookie is cleared. */

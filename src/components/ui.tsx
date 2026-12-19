@@ -188,7 +188,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dang
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-primary text-white shadow-sm hover:bg-indigo-600 active:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none',
+    'bg-primary text-white shadow-sm hover:bg-brand-strong active:bg-brand-strong disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none',
   secondary:
     'border border-border bg-card text-ink shadow-[0_1px_1px_rgba(15,23,42,0.03)] hover:border-slate-300 hover:bg-slate-50 active:bg-slate-100 disabled:bg-slate-50 disabled:text-slate-400',
   ghost:

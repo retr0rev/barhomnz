@@ -57,7 +57,11 @@
  * - `GET /api/reports/dashboard` → `DashboardDto` (v2)
  * - `GET /api/reports/export.csv?type=…&<same params>` → `text/csv`
  *   (v2 adds `products`, `customers`, `sales`, `inventory` alias of
- *   `stock`, `returns`, `expenses`)
+ *   `stock`, `returns`, `expenses`; v3 adds `reorder`, `dead-stock`,
+ *   `inventory-age`)
+ * - `GET /api/reports/reorder` → {@link ReorderReport} (v3)
+ * - `GET /api/reports/dead-stock?days=` → {@link DeadStockReport} (v3)
+ * - `GET /api/reports/inventory-age` → {@link InventoryAgeReport} (v3)
  */
 import { allocateByLargestRemainder } from '../../shared/money';
 import type {
@@ -2486,6 +2490,479 @@ export async function fetchDashboardReport(
 }
 
 /* ------------------------------------------------------------------ */
+/* 9. Reorder suggestions / dead stock / inventory age (v3)           */
+/* ------------------------------------------------------------------ */
+
+/** Read an integer setting, falling back when missing or out of range. */
+async function readIntSetting(
+  db: DatabaseHandle,
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+): Promise<number> {
+  const row = await db
+    .prepare('SELECT value FROM settings WHERE key = ?')
+    .bind(key)
+    .first<{ value: string }>();
+  const trimmed = (row?.value ?? '').trim();
+  if (!/^-?\d+$/.test(trimmed)) return fallback;
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < min || value > max) return fallback;
+  return value;
+}
+
+/** Round to one decimal place (half-up for non-negative values). */
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/** Whole-day difference `toDate - fromDate` on `YYYY-MM-DD` calendar dates. */
+function daysBetween(fromDate: string, toDate: string): number {
+  const fromMs = Date.parse(`${fromDate}T00:00:00Z`);
+  const toMs = Date.parse(`${toDate}T00:00:00Z`);
+  if (Number.isNaN(fromMs) || Number.isNaN(toMs)) return 0;
+  return Math.round((toMs - fromMs) / 86_400_000);
+}
+
+interface ReorderProductRow {
+  id: number;
+  sku: string;
+  name_en: string | null;
+  name_ar: string | null;
+  on_hand: number;
+  unit: string;
+  base_unit: string;
+  cost_usd_cents: number;
+  low_stock_threshold: number | null;
+}
+
+export interface ReorderReportRow {
+  productId: number;
+  sku: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  onHand: number;
+  unit: string;
+  baseUnit: string;
+  reorderPoint: number;
+  lowStockThreshold: number;
+  sold30: number;
+  avgDaily: number;
+  daysLeft: number | null;
+  onOrder: number;
+  suggestedQty: number;
+  unitCostUsdCents: number;
+  estimatedCostUsdCents: number;
+  supplierId: number | null;
+  supplierName: string | null;
+}
+
+export interface ReorderReport {
+  leadDays: number;
+  coverDays: number;
+  generatedAt: string;
+  rows: ReorderReportRow[];
+}
+
+/**
+ * Reorder suggestions over the trailing 30 days.
+ *
+ * - `sold30` = Σ `sale_items.base_qty` for sales with `business_date` in
+ *   `[today−29, today]` minus Σ `refund_items.qty` for refunds with
+ *   `business_date` in the same window.
+ * - `avgDaily = sold30 / 30`; `daysLeft = avgDaily > 0 ? round1(onHand /
+ *   avgDaily) : null`; `onOrder` = Σ `(qty − qty_received) * unit_factor`
+ *   of open purchase-order lines (`status IN ('ordered','partial')`).
+ * - `target = ceil(avgDaily * (leadDays + coverDays))`;
+ *   `suggestedQty = avgDaily > 0 ? max(0, target − onHand − onOrder) : 0`.
+ * - `reorderPoint = max(lowStockThreshold, ceil(avgDaily * leadDays))`,
+ *   where `lowStockThreshold` is the product's `low_stock_threshold ?? 0`.
+ * - Included rows (active products only): `suggestedQty > 0`, OR
+ *   `onHand > 0 && onHand <= lowStockThreshold`, OR
+ *   `onHand <= 0 && sold30 > 0`.
+ * - Supplier = supplier of the product's latest purchase line
+ *   (`purchases.received_at DESC, purchases.id DESC, purchase_items.id DESC`).
+ */
+export async function fetchReorder(db: DatabaseHandle, today: string): Promise<ReorderReport> {
+  const [leadDays, coverDays] = await Promise.all([
+    readIntSetting(db, 'reorder_lead_days', 7, 0, 365),
+    readIntSetting(db, 'reorder_cover_days', 14, 0, 365),
+  ]);
+  const from30 = addDays(today, -29);
+
+  const [
+    productResult,
+    salesResult,
+    refundResult,
+    onOrderResult,
+    supplierResult,
+  ] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, sku, name_en, name_ar, on_hand, unit, base_unit,
+                cost_usd_cents, low_stock_threshold
+           FROM products
+          WHERE active = 1
+          ORDER BY id ASC`,
+      )
+      .bind()
+      .all<ReorderProductRow>(),
+    db
+      .prepare(
+        `SELECT si.product_id AS product_id, COALESCE(SUM(si.base_qty), 0) AS qty
+           FROM sale_items si
+           JOIN sales s ON s.id = si.sale_id
+          WHERE s.business_date >= ? AND s.business_date <= ?
+          GROUP BY si.product_id`,
+      )
+      .bind(from30, today)
+      .all<{ product_id: number; qty: number }>(),
+    db
+      .prepare(
+        `SELECT ri.product_id AS product_id, COALESCE(SUM(ri.qty), 0) AS qty
+           FROM refund_items ri
+           JOIN refunds r ON r.id = ri.refund_id
+          WHERE r.business_date >= ? AND r.business_date <= ?
+          GROUP BY ri.product_id`,
+      )
+      .bind(from30, today)
+      .all<{ product_id: number; qty: number }>(),
+    db
+      .prepare(
+        `SELECT poi.product_id AS product_id,
+                COALESCE(SUM((poi.qty - poi.qty_received) * poi.unit_factor), 0) AS qty
+           FROM purchase_order_items poi
+           JOIN purchase_orders po ON po.id = poi.purchase_order_id
+          WHERE po.status IN ('ordered', 'partial')
+          GROUP BY poi.product_id`,
+      )
+      .bind()
+      .all<{ product_id: number; qty: number }>(),
+    db
+      .prepare(
+        `SELECT pi.product_id AS product_id, p.supplier_id AS supplier_id,
+                s.name AS supplier_name
+           FROM purchase_items pi
+           JOIN purchases p ON p.id = pi.purchase_id
+           JOIN suppliers s ON s.id = p.supplier_id
+          ORDER BY p.received_at DESC, p.id DESC, pi.id DESC`,
+      )
+      .bind()
+      .all<{ product_id: number; supplier_id: number; supplier_name: string }>(),
+  ]);
+
+  const soldByProduct = new Map<number, number>();
+  for (const row of salesResult.results) soldByProduct.set(row.product_id, row.qty);
+  const refundedByProduct = new Map<number, number>();
+  for (const row of refundResult.results) refundedByProduct.set(row.product_id, row.qty);
+  const onOrderByProduct = new Map<number, number>();
+  for (const row of onOrderResult.results) onOrderByProduct.set(row.product_id, row.qty);
+  const latestSupplier = new Map<number, { id: number; name: string }>();
+  for (const row of supplierResult.results) {
+    if (!latestSupplier.has(row.product_id)) {
+      latestSupplier.set(row.product_id, {
+        id: row.supplier_id,
+        name: row.supplier_name,
+      });
+    }
+  }
+
+  const rows: ReorderReportRow[] = [];
+  for (const product of productResult.results) {
+    const lowStockThreshold = product.low_stock_threshold ?? 0;
+    const sold30 =
+      (soldByProduct.get(product.id) ?? 0) - (refundedByProduct.get(product.id) ?? 0);
+    const avgDaily = sold30 / 30;
+    const daysLeft = avgDaily > 0 ? round1(product.on_hand / avgDaily) : null;
+    const onOrder = onOrderByProduct.get(product.id) ?? 0;
+    const target = Math.ceil(avgDaily * (leadDays + coverDays));
+    const suggestedQty = avgDaily > 0 ? Math.max(0, target - product.on_hand - onOrder) : 0;
+    const reorderPoint = Math.max(lowStockThreshold, Math.ceil(avgDaily * leadDays));
+    const include =
+      suggestedQty > 0 ||
+      (product.on_hand > 0 &&
+        lowStockThreshold > 0 &&
+        product.on_hand <= lowStockThreshold) ||
+      (product.on_hand <= 0 && sold30 > 0);
+    if (!include) continue;
+    const supplier = latestSupplier.get(product.id) ?? null;
+    rows.push({
+      productId: product.id,
+      sku: product.sku,
+      nameEn: normalizeText(product.name_en),
+      nameAr: normalizeText(product.name_ar),
+      onHand: product.on_hand,
+      unit: product.unit,
+      baseUnit: product.base_unit,
+      reorderPoint,
+      lowStockThreshold,
+      sold30,
+      avgDaily,
+      daysLeft,
+      onOrder,
+      suggestedQty,
+      unitCostUsdCents: product.cost_usd_cents,
+      estimatedCostUsdCents: suggestedQty * product.cost_usd_cents,
+      supplierId: supplier?.id ?? null,
+      supplierName: supplier?.name ?? null,
+    });
+  }
+
+  rows.sort(
+    (a, b) =>
+      b.suggestedQty - a.suggestedQty ||
+      a.onHand - b.onHand ||
+      a.productId - b.productId,
+  );
+
+  return { leadDays, coverDays, generatedAt: new Date().toISOString(), rows };
+}
+
+interface ValuationProductRow {
+  id: number;
+  sku: string;
+  name_en: string | null;
+  name_ar: string | null;
+  on_hand: number;
+  unit: string;
+  base_unit: string;
+  cost_usd_cents: number;
+  sale_price_usd_cents: number;
+  created_at: string;
+}
+
+export interface DeadStockReportRow {
+  productId: number;
+  sku: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  onHand: number;
+  unit: string;
+  baseUnit: string;
+  unitCostUsdCents: number;
+  stockValueUsdCents: number;
+  retailValueUsdCents: number;
+  lastSoldDate: string | null;
+  daysSinceLastSale: number | null;
+}
+
+export interface DeadStockReport {
+  days: number;
+  totals: {
+    count: number;
+    stockValueUsdCents: number;
+    retailValueUsdCents: number;
+  };
+  rows: DeadStockReportRow[];
+}
+
+/** Latest `sales.business_date` per product (products with no sale absent). */
+async function lastSoldDates(db: DatabaseHandle): Promise<Map<number, string>> {
+  const { results } = await db
+    .prepare(
+      `SELECT si.product_id AS product_id, MAX(s.business_date) AS last_sold_date
+         FROM sale_items si
+         JOIN sales s ON s.id = si.sale_id
+        GROUP BY si.product_id`,
+    )
+    .bind()
+    .all<{ product_id: number; last_sold_date: string }>();
+  const map = new Map<number, string>();
+  for (const row of results) {
+    if (row.last_sold_date) map.set(row.product_id, row.last_sold_date);
+  }
+  return map;
+}
+
+/**
+ * Dead stock: active products with `on_hand > 0` whose last sale business
+ * date is missing or strictly before `today − days`. Retail value uses
+ * `products.sale_price_usd_cents` (same basis as the dashboard).
+ */
+export async function fetchDeadStock(
+  db: DatabaseHandle,
+  days: number,
+  today: string,
+): Promise<DeadStockReport> {
+  const [productResult, lastSold] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, sku, name_en, name_ar, on_hand, unit, base_unit,
+                cost_usd_cents, sale_price_usd_cents, created_at
+           FROM products
+          WHERE active = 1 AND on_hand > 0
+          ORDER BY id ASC`,
+      )
+      .bind()
+      .all<ValuationProductRow>(),
+    lastSoldDates(db),
+  ]);
+
+  const cutoff = addDays(today, -days);
+  const rows: DeadStockReportRow[] = [];
+  for (const product of productResult.results) {
+    const lastSoldDate = lastSold.get(product.id) ?? null;
+    if (lastSoldDate !== null && lastSoldDate >= cutoff) continue;
+    rows.push({
+      productId: product.id,
+      sku: product.sku,
+      nameEn: normalizeText(product.name_en),
+      nameAr: normalizeText(product.name_ar),
+      onHand: product.on_hand,
+      unit: product.unit,
+      baseUnit: product.base_unit,
+      unitCostUsdCents: product.cost_usd_cents,
+      stockValueUsdCents: product.on_hand * product.cost_usd_cents,
+      retailValueUsdCents: product.on_hand * (product.sale_price_usd_cents ?? 0),
+      lastSoldDate,
+      daysSinceLastSale: lastSoldDate ? daysBetween(lastSoldDate, today) : null,
+    });
+  }
+  rows.sort(
+    (a, b) => b.stockValueUsdCents - a.stockValueUsdCents || a.productId - b.productId,
+  );
+
+  const totals = rows.reduce(
+    (accumulator, row) => ({
+      count: accumulator.count + 1,
+      stockValueUsdCents: accumulator.stockValueUsdCents + row.stockValueUsdCents,
+      retailValueUsdCents: accumulator.retailValueUsdCents + row.retailValueUsdCents,
+    }),
+    { count: 0, stockValueUsdCents: 0, retailValueUsdCents: 0 },
+  );
+
+  return { days, totals, rows };
+}
+
+export type InventoryAgeBucketKey = '0_30' | '31_60' | '61_90' | '90_plus';
+
+export interface InventoryAgeBucket {
+  key: InventoryAgeBucketKey;
+  units: number;
+  productsCount: number;
+  stockValueUsdCents: number;
+}
+
+export interface InventoryAgeReportRow {
+  productId: number;
+  sku: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  onHand: number;
+  unit: string;
+  baseUnit: string;
+  unitCostUsdCents: number;
+  stockValueUsdCents: number;
+  lastSoldDate: string | null;
+  ageDays: number;
+  bucket: InventoryAgeBucketKey;
+}
+
+export interface InventoryAgeReport {
+  buckets: InventoryAgeBucket[];
+  rows: InventoryAgeReportRow[];
+}
+
+const INVENTORY_AGE_BUCKET_KEYS: readonly InventoryAgeBucketKey[] = [
+  '0_30',
+  '31_60',
+  '61_90',
+  '90_plus',
+];
+
+function ageBucketFor(ageDays: number): InventoryAgeBucketKey {
+  if (ageDays <= 30) return '0_30';
+  if (ageDays <= 60) return '31_60';
+  if (ageDays <= 90) return '61_90';
+  return '90_plus';
+}
+
+/**
+ * Inventory age for active products with `on_hand > 0`:
+ * `ageDays = today − referenceDate`, where referenceDate is the last sale
+ * business date, else the latest purchase business date (store timezone),
+ * else `substr(products.created_at, 1, 10)`.
+ */
+export async function fetchInventoryAge(
+  db: DatabaseHandle,
+  today: string,
+  timeZone: string,
+): Promise<InventoryAgeReport> {
+  const [productResult, lastSold, purchaseResult] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, sku, name_en, name_ar, on_hand, unit, base_unit,
+                cost_usd_cents, sale_price_usd_cents, created_at
+           FROM products
+          WHERE active = 1 AND on_hand > 0
+          ORDER BY id ASC`,
+      )
+      .bind()
+      .all<ValuationProductRow>(),
+    lastSoldDates(db),
+    db
+      .prepare(
+        `SELECT pi.product_id AS product_id, MAX(p.received_at) AS last_received_at
+           FROM purchase_items pi
+           JOIN purchases p ON p.id = pi.purchase_id
+          GROUP BY pi.product_id`,
+      )
+      .bind()
+      .all<{ product_id: number; last_received_at: string | null }>(),
+  ]);
+
+  const lastPurchaseDate = new Map<number, string>();
+  for (const row of purchaseResult.results) {
+    if (!row.last_received_at) continue;
+    const instant = new Date(row.last_received_at);
+    if (Number.isNaN(instant.getTime())) continue;
+    lastPurchaseDate.set(row.product_id, businessDateInTz(instant, timeZone));
+  }
+
+  const buckets = new Map<InventoryAgeBucketKey, InventoryAgeBucket>(
+    INVENTORY_AGE_BUCKET_KEYS.map((key) => [
+      key,
+      { key, units: 0, productsCount: 0, stockValueUsdCents: 0 },
+    ]),
+  );
+
+  const rows: InventoryAgeReportRow[] = [];
+  for (const product of productResult.results) {
+    const lastSoldDate = lastSold.get(product.id) ?? null;
+    const referenceDate =
+      lastSoldDate ??
+      lastPurchaseDate.get(product.id) ??
+      product.created_at.slice(0, 10);
+    const ageDays = daysBetween(referenceDate, today);
+    const bucket = ageBucketFor(ageDays);
+    const stockValueUsdCents = product.on_hand * product.cost_usd_cents;
+    rows.push({
+      productId: product.id,
+      sku: product.sku,
+      nameEn: normalizeText(product.name_en),
+      nameAr: normalizeText(product.name_ar),
+      onHand: product.on_hand,
+      unit: product.unit,
+      baseUnit: product.base_unit,
+      unitCostUsdCents: product.cost_usd_cents,
+      stockValueUsdCents,
+      lastSoldDate,
+      ageDays,
+      bucket,
+    });
+    const summary = buckets.get(bucket)!;
+    summary.units += product.on_hand;
+    summary.productsCount += 1;
+    summary.stockValueUsdCents += stockValueUsdCents;
+  }
+
+  rows.sort((a, b) => b.ageDays - a.ageDays || a.productId - b.productId);
+
+  return { buckets: INVENTORY_AGE_BUCKET_KEYS.map((key) => buckets.get(key)!), rows };
+}
+
+/* ------------------------------------------------------------------ */
 /* Helpers                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -2626,6 +3103,48 @@ async function handleDashboard(db: DatabaseHandle): Promise<Response> {
   return json(await fetchDashboardReport(db, today));
 }
 
+async function resolveDeadStockDays(
+  db: DatabaseHandle,
+  url: URL,
+): Promise<{ ok: true; days: number } | { ok: false; response: Response }> {
+  const raw = url.searchParams.get('days');
+  if (raw === null || raw.trim() === '') {
+    return { ok: true, days: await readIntSetting(db, 'dead_stock_days', 60, 1, 3650) };
+  }
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return {
+      ok: false,
+      response: fail('VALIDATION_ERROR', 400, 'days must be an integer between 1 and 3650'),
+    };
+  }
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < 1 || value > 3650) {
+    return {
+      ok: false,
+      response: fail('VALIDATION_ERROR', 400, 'days must be an integer between 1 and 3650'),
+    };
+  }
+  return { ok: true, days: value };
+}
+
+async function handleReorder(db: DatabaseHandle): Promise<Response> {
+  const today = await storeToday(db);
+  return json(await fetchReorder(db, today));
+}
+
+async function handleDeadStock(db: DatabaseHandle, url: URL): Promise<Response> {
+  const resolved = await resolveDeadStockDays(db, url);
+  if (!resolved.ok) return resolved.response;
+  const today = await storeToday(db);
+  return json(await fetchDeadStock(db, resolved.days, today));
+}
+
+async function handleInventoryAge(db: DatabaseHandle): Promise<Response> {
+  const [today, timeZone] = await Promise.all([storeToday(db), storeTimezone(db)]);
+  return json(await fetchInventoryAge(db, today, timeZone));
+}
+
 const EXPORT_TYPES = [
   'daily',
   'profit',
@@ -2640,6 +3159,9 @@ const EXPORT_TYPES = [
   'inventory',
   'returns',
   'expenses',
+  'reorder',
+  'dead-stock',
+  'inventory-age',
 ] as const;
 
 type ExportType = (typeof EXPORT_TYPES)[number];
@@ -3157,6 +3679,98 @@ async function exportCsv(db: DatabaseHandle, url: URL, type: ExportType): Promis
       ]),
       filenamePart: await storeToday(db),
     };
+  } else if (type === 'reorder') {
+    const today = await storeToday(db);
+    const report = await fetchReorder(db, today);
+    payload = {
+      headers: [
+        'product',
+        'sku',
+        'name',
+        'onHand',
+        'sold30',
+        'avgDaily',
+        'daysLeft',
+        'onOrder',
+        'suggestedQty',
+        'unitCost',
+        'estimatedCost',
+        'supplier',
+      ],
+      rows: report.rows.map((row) => [
+        row.productId,
+        row.sku,
+        row.nameEn ?? row.nameAr,
+        row.onHand,
+        row.sold30,
+        row.avgDaily,
+        row.daysLeft,
+        row.onOrder,
+        row.suggestedQty,
+        centsToDecimal(row.unitCostUsdCents),
+        centsToDecimal(row.estimatedCostUsdCents),
+        row.supplierName,
+      ]),
+      filenamePart: today,
+    };
+  } else if (type === 'dead-stock') {
+    const resolved = await resolveDeadStockDays(db, url);
+    if (!resolved.ok) return resolved.response;
+    const today = await storeToday(db);
+    const report = await fetchDeadStock(db, resolved.days, today);
+    payload = {
+      headers: [
+        'product',
+        'sku',
+        'name',
+        'onHand',
+        'unitCost',
+        'stockValue',
+        'retailValue',
+        'lastSoldDate',
+        'daysSinceLastSale',
+      ],
+      rows: report.rows.map((row) => [
+        row.productId,
+        row.sku,
+        row.nameEn ?? row.nameAr,
+        row.onHand,
+        centsToDecimal(row.unitCostUsdCents),
+        centsToDecimal(row.stockValueUsdCents),
+        centsToDecimal(row.retailValueUsdCents),
+        row.lastSoldDate,
+        row.daysSinceLastSale,
+      ]),
+      filenamePart: today,
+    };
+  } else if (type === 'inventory-age') {
+    const [today, timeZone] = await Promise.all([storeToday(db), storeTimezone(db)]);
+    const report = await fetchInventoryAge(db, today, timeZone);
+    payload = {
+      headers: [
+        'product',
+        'sku',
+        'name',
+        'onHand',
+        'unitCost',
+        'stockValue',
+        'lastSoldDate',
+        'ageDays',
+        'bucket',
+      ],
+      rows: report.rows.map((row) => [
+        row.productId,
+        row.sku,
+        row.nameEn ?? row.nameAr,
+        row.onHand,
+        centsToDecimal(row.unitCostUsdCents),
+        centsToDecimal(row.stockValueUsdCents),
+        row.lastSoldDate,
+        row.ageDays,
+        row.bucket,
+      ]),
+      filenamePart: today,
+    };
   } else if (type === 'expenses') {
     const range = parseListRange(url);
     if (!range.ok) return range.response;
@@ -3283,6 +3897,12 @@ export async function onRequest(context: ReportsContext): Promise<Response> {
       return handleOverview(db, url);
     case '/api/reports/dashboard':
       return handleDashboard(db);
+    case '/api/reports/reorder':
+      return handleReorder(db);
+    case '/api/reports/dead-stock':
+      return handleDeadStock(db, url);
+    case '/api/reports/inventory-age':
+      return handleInventoryAge(db);
     case '/api/reports/export.csv': {
       const rawType = url.searchParams.get('type')?.trim() ?? '';
       if (!isExportType(rawType)) {

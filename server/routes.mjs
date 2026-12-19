@@ -9,11 +9,18 @@
  */
 import * as health from './api/health.ts';
 import * as products from './api/products.ts';
+import * as productImages from './api/productImages.ts';
+import * as promotions from './api/promotions.ts';
 import * as categories from './api/categories.ts';
 import * as inventory from './api/inventory.ts';
 import * as kpis from './api/inventory/kpis.ts';
 import * as purchases from './api/purchases.ts';
+import * as purchaseReturns from './api/purchaseReturns.ts';
+import * as supplierPrices from './api/supplierPrices.ts';
 import * as supplierPayments from './api/supplierPayments.ts';
+import * as stocktakes from './api/stocktakes.ts';
+import * as cashMovements from './api/cashMovements.ts';
+import * as print from './api/print.ts';
 import * as sales from './api/sales.ts';
 import * as refunds from './api/refunds.ts';
 import * as rates from './api/rates.ts';
@@ -24,6 +31,8 @@ import * as suppliers from './api/suppliers.ts';
 import * as openingImport from './api/import/opening.ts';
 import * as expenses from './api/expenses.ts';
 import * as auth from './api/auth.ts';
+import * as users from './api/users.ts';
+import * as audit from './api/audit.ts';
 import * as pin from './api/pin.ts';
 import * as backup from './api/backup.ts';
 import * as customers from './api/customers.ts';
@@ -44,6 +53,13 @@ export const ROUTES = [
   { method: 'POST', pattern: '/api/auth/logout', handler: auth.onRequestPostLogout, public: true },
   { method: 'POST', pattern: '/api/auth/change-password', handler: auth.onRequestPostChangePassword },
 
+  // Users + audit log
+  { method: 'GET', pattern: '/api/users', handler: users.onRequestGet },
+  { method: 'POST', pattern: '/api/users', handler: users.onRequestPost },
+  { method: 'PATCH', pattern: '/api/users/:id', handler: users.onRequestPatch },
+  { method: 'GET', pattern: '/api/audit/export.csv', handler: audit.onRequestExportCsv },
+  { method: 'GET', pattern: '/api/audit', handler: audit.onRequestGet },
+
   // PIN lock (authenticated)
   { method: 'GET', pattern: '/api/auth/pin', handler: pin.onRequestGet },
   { method: 'POST', pattern: '/api/auth/pin/verify', handler: pin.onRequestPostVerify },
@@ -54,9 +70,18 @@ export const ROUTES = [
   { method: 'POST', pattern: '/api/products/generate-barcode', handler: products.onRequestGenerateBarcode },
   { method: 'GET', pattern: '/api/products', handler: products.onRequestGet },
   { method: 'POST', pattern: '/api/products', handler: products.onRequestPost },
+  { method: 'GET', pattern: '/api/products/:id/image', handler: productImages.onRequestGetImage },
+  { method: 'PUT', pattern: '/api/products/:id/image', handler: productImages.onRequestPutImage },
+  { method: 'DELETE', pattern: '/api/products/:id/image', handler: productImages.onRequestDeleteImage },
   { method: 'PATCH', pattern: '/api/products/:id', handler: products.onRequestPatch },
   { method: 'DELETE', pattern: '/api/products/:id', handler: products.onRequestDelete },
   { method: 'POST', pattern: '/api/products/:id/adjust', handler: products.onRequestAdjust },
+
+  // Promotions
+  { method: 'GET', pattern: '/api/promotions', handler: promotions.onRequestGet },
+  { method: 'POST', pattern: '/api/promotions', handler: promotions.onRequestPost },
+  { method: 'PATCH', pattern: '/api/promotions/:id', handler: promotions.onRequestPatch },
+  { method: 'DELETE', pattern: '/api/promotions/:id', handler: promotions.onRequestDelete },
 
   // Categories
   { method: 'GET', pattern: '/api/categories', handler: categories.onRequestGet },
@@ -102,6 +127,29 @@ export const ROUTES = [
   { method: 'GET', pattern: '/api/supplier-payments', handler: supplierPayments.onRequestGet },
   { method: 'POST', pattern: '/api/supplier-payments', handler: supplierPayments.onRequestPost },
   { method: 'DELETE', pattern: '/api/supplier-payments/:id', handler: supplierPayments.onRequestDelete },
+
+  // Purchase returns + supplier price comparison
+  { method: 'GET', pattern: '/api/purchase-returns', handler: purchaseReturns.onRequestGet },
+  { method: 'POST', pattern: '/api/purchase-returns', handler: purchaseReturns.onRequestPost },
+  { method: 'GET', pattern: '/api/supplier-prices', handler: supplierPrices.onRequestGet },
+
+  // Stocktake sessions
+  { method: 'GET', pattern: '/api/stocktakes', handler: stocktakes.onRequestGet },
+  { method: 'POST', pattern: '/api/stocktakes', handler: stocktakes.onRequestPost },
+  { method: 'GET', pattern: '/api/stocktakes/:id', handler: stocktakes.onRequestGet },
+  { method: 'POST', pattern: '/api/stocktakes/:id/scan', handler: stocktakes.onRequestScan },
+  { method: 'PATCH', pattern: '/api/stocktakes/:id/items/:itemId', handler: stocktakes.onRequestPatch },
+  { method: 'POST', pattern: '/api/stocktakes/:id/complete', handler: stocktakes.onRequestComplete },
+  { method: 'POST', pattern: '/api/stocktakes/:id/cancel', handler: stocktakes.onRequestCancel },
+
+  // Printer / cash movements
+  { method: 'POST', pattern: '/api/print/test', handler: print.onRequestTest },
+  { method: 'POST', pattern: '/api/print/receipt', handler: print.onRequestReceipt },
+  { method: 'POST', pattern: '/api/print/open-drawer', handler: print.onRequestOpenDrawer },
+  { method: 'POST', pattern: '/api/print/shift-report', handler: print.onRequestShiftReport },
+  { method: 'GET', pattern: '/api/print/printers', handler: print.onRequestPrinters },
+  { method: 'GET', pattern: '/api/cash-movements', handler: cashMovements.onRequestGet },
+  { method: 'POST', pattern: '/api/cash-movements', handler: cashMovements.onRequestPost },
 
   // Bulk opening stock (paste from a spreadsheet)
   { method: 'POST', pattern: '/api/import/opening', handler: openingImport.onRequestPost },

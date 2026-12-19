@@ -1,8 +1,8 @@
 import { cn } from '../lib/cn'
 
 /**
- * Official Barhomnz app mark (`public/brand/logo.svg`): indigo gradient
- * shelves with an amber bar. Rounded to 28% like the Raseed mark.
+ * Official Barhomnz app mark (`public/brand/logo.svg`): FOREST MIST navy
+ * gradient shelves with a mist-blue bar. Rounded to 28% like the Raseed mark.
  */
 export function BrandMark({
   size = 40,

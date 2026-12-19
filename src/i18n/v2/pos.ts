@@ -47,6 +47,13 @@ const ar = {
     maxStockToast: 'الحد الأقصى المتوفر من «{name}» هو {qty}',
     unavailableToast: '«{name}» غير متوفر للبيع حاليًا',
     searchNotFound: 'لم يتم العثور على منتج مطابق',
+    displayButton: 'شاشة العميل',
+    displayOpenFailed: 'تعذّر فتح شاشة العميل',
+    pricingModeLabel: 'فئة السعر',
+    pricingModeRetail: 'مفرق',
+    pricingModeRetailTitle: 'أسعار المفرق',
+    pricingModeWholesale: 'جملة',
+    pricingModeWholesaleTitle: 'أسعار الجملة',
   },
   cart: {
     title: 'الطلب الحالي',
@@ -85,6 +92,8 @@ const ar = {
     rateMissingWarning: 'سعر الصرف لهذه العملة غير محدد — حدّثه من الإعدادات أو اختر عملة أخرى.',
     checkoutPriceIssueToast: 'راجع أسعار الأصناف قبل إتمام البيع',
     zeroTotalToast: 'لا يمكن إتمام البيع بإجمالي صفر — عدّل الخصم',
+    promoDiscountRow: 'منها عروض ترويجية',
+    promoLine: 'عرض ترويجي {amount}',
   },
   clearConfirm: {
     title: 'تفريغ السلة؟',
@@ -192,6 +201,9 @@ const ar = {
     rowDeleteAria: 'حذف الدفعة',
     rowDeleteTitle: 'حذف الدفعة',
     rowAmountPlaceholder: '0.00',
+    rowCurrencyAria: 'عملة الدفعة',
+    rowErrRate: 'سعر صرف غير متوفر',
+    rowInvoiceEquivalent: '≈ {amount} بعملة الفاتورة',
     rowZeroNote: 'دفعة صفرية — لن تُحتسب',
     rowErrAmount: 'مبلغ غير صالح',
     rowErrReceipt: 'أدخل رقم إشعار شام كاش',
@@ -230,8 +242,16 @@ const ar = {
     discardArmed: 'تأكيد التخلي — اضغط مرة أخرى',
     discardHint: 'لا تتخلَّ إلا إذا تحققت أن الفاتورة لم تُسجّل.',
   },
+  approval: {
+    title: 'موافقة المدير على الخصم',
+    discountDescription:
+      'الخصم اليدوي {percent} يتجاوز الحد المسموح {limit}. أدخل اسم المدير ورمز الموافقة.',
+    required: 'يتطلب هذا الخصم موافقة مدير.',
+    invalid: 'بيانات الموافقة غير صحيحة — حاول مرة أخرى.',
+  },
   toasts: {
     saleDone: 'تم إتمام البيع — {no}',
+    autoPrintFailed: 'تعذّرت الطباعة التلقائية للإيصال',
   },
 }
 
@@ -275,6 +295,13 @@ const en: typeof ar = {
     maxStockToast: 'Only {qty} of “{name}” are available',
     unavailableToast: '“{name}” is not available for sale right now',
     searchNotFound: 'No matching product found',
+    displayButton: 'Customer display',
+    displayOpenFailed: 'Could not open the customer display',
+    pricingModeLabel: 'Price list',
+    pricingModeRetail: 'Retail',
+    pricingModeRetailTitle: 'Retail prices',
+    pricingModeWholesale: 'Wholesale',
+    pricingModeWholesaleTitle: 'Wholesale prices',
   },
   cart: {
     title: 'Current order',
@@ -314,6 +341,8 @@ const en: typeof ar = {
       'No exchange rate is set for this currency — update it in Settings or pick another currency.',
     checkoutPriceIssueToast: 'Review item prices before checkout',
     zeroTotalToast: 'Cannot complete a zero-total sale — adjust the discount',
+    promoDiscountRow: 'Incl. promotions',
+    promoLine: 'Promotion {amount}',
   },
   clearConfirm: {
     title: 'Clear the cart?',
@@ -422,6 +451,9 @@ const en: typeof ar = {
     rowDeleteAria: 'Remove payment',
     rowDeleteTitle: 'Remove payment',
     rowAmountPlaceholder: '0.00',
+    rowCurrencyAria: 'Payment currency',
+    rowErrRate: 'Exchange rate unavailable',
+    rowInvoiceEquivalent: '≈ {amount} in invoice currency',
     rowZeroNote: 'Zero payment — will not be counted',
     rowErrAmount: 'Invalid amount',
     rowErrReceipt: 'Enter the ShamCash receipt number',
@@ -460,8 +492,16 @@ const en: typeof ar = {
     discardArmed: 'Confirm discard — click again',
     discardHint: 'Only discard if you have verified the sale was not recorded.',
   },
+  approval: {
+    title: 'Manager approval for discount',
+    discountDescription:
+      'The manual discount {percent} exceeds the allowed limit {limit}. Enter the manager username and approval PIN.',
+    required: 'This discount requires manager approval.',
+    invalid: 'Invalid manager approval — try again.',
+  },
   toasts: {
     saleDone: 'Sale completed — {no}',
+    autoPrintFailed: 'Auto-print failed',
   },
 }
 

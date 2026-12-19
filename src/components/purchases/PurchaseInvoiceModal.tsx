@@ -35,7 +35,13 @@ import { isAmbiguousSaleError } from '../../lib/checkout'
 import { centsToUsdInput } from '../../lib/inventory'
 import { cn } from '../../lib/cn'
 import { UNIT_LABELS } from '../../lib/constants'
-import { formatMoney, formatNumber, formatQty } from '../../lib/format'
+import {
+  formatMoney,
+  formatNumber,
+  formatQty,
+  parseMoneyInput,
+  toMajorInput,
+} from '../../lib/format'
 import {
   defaultProductUnit,
   productBaseUnit,
@@ -45,7 +51,7 @@ import {
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import purchasesStrings from '../../i18n/v2/purchases'
-import { Button, Field, Input, Modal, Select, Textarea } from '../kit'
+import { Button, Field, Input, Modal, Segmented, Select, Textarea } from '../kit'
 import { NewProductDialog } from '../NewProductDialog'
 import { SectionTitle, displayName, isoLocalDate, type PurchasesStrings } from './helpers'
 
@@ -95,6 +101,7 @@ function invoiceSubmitError(err: unknown, strings: PurchasesStrings): string {
     if (err.code === 'INSUFFICIENT_STOCK') return f.errInsufficientStock
     if (err.code === 'PAID_EXCEEDS_TOTAL') return f.errPaidExceeds
     if (err.code === 'PURCHASE_HAS_PAYMENTS') return f.errHasPayments
+    if (err.code === 'PURCHASE_HAS_RETURNS') return f.errHasReturns
     if (err.code === 'SUPPLIER_CHANGE_BLOCKED') return f.errSupplierChangePaid
   }
   return f.errSubmit
@@ -129,6 +136,14 @@ export function PurchaseInvoiceModal({
   const [receivedDate, setReceivedDate] = useState(() =>
     purchase ? isoLocalDate(purchase.receivedAt) : isoLocalDate(),
   )
+  const [landedAmount, setLandedAmount] = useState(() => {
+    const cents = purchase?.landedCostUsdCents ?? 0
+    return cents > 0 ? toMajorInput(cents, 'USD') : ''
+  })
+  const [landedMethod, setLandedMethod] = useState<'value' | 'qty'>(
+    purchase?.landedCostMethod === 'qty' ? 'qty' : 'value',
+  )
+  const [landedNote, setLandedNote] = useState(purchase?.landedCostNote ?? '')
   const [lines, setLines] = useState<LineDraft[]>(() =>
     purchase
       ? purchase.lines.map((line) => {
@@ -193,6 +208,18 @@ export function PurchaseInvoiceModal({
 
   const totalUsdCents = parsedLines.reduce((sum, entry) => sum + (entry.lineTotal ?? 0), 0)
 
+  const landedParsed = useMemo(() => {
+    const raw = landedAmount.trim()
+    if (raw === '') return { cents: 0 as number, error: null as string | null }
+    const cents = parseMoneyInput(raw, 'USD')
+    if (!Number.isFinite(cents) || cents < 0 || !Number.isSafeInteger(cents)) {
+      return { cents: null as number | null, error: s.landedErr }
+    }
+    return { cents, error: null as string | null }
+  }, [landedAmount, s.landedErr])
+  const landedCents = landedParsed.cents ?? 0
+  const grandTotalUsdCents = totalUsdCents + landedCents
+
   // A payload edit after a definitive rejection is a new intent: drop the old
   // idempotency key so the corrected retry cannot replay the rejected receipt.
   const formSignature = [
@@ -201,6 +228,9 @@ export function PurchaseInvoiceModal({
     invoiceRef,
     note,
     receivedDate,
+    landedAmount,
+    landedMethod,
+    landedNote,
     ...lines.map(
       (line) => `${line.key}:${line.productId}:${line.qty}:${line.unit}:${line.unitCost}`,
     ),
@@ -297,6 +327,7 @@ export function PurchaseInvoiceModal({
       if (entry.qty === null) return s.errQty
       if (entry.cost === null) return s.errCost
     }
+    if (landedParsed.error) return landedParsed.error
     return null
   }
 
@@ -321,6 +352,12 @@ export function PurchaseInvoiceModal({
         unit: entry.line.unit,
         unitCostUsdCents: entry.cost as number,
       })),
+      // Always sent (even when 0) so a patch can clear a previous landed cost.
+      landedCost: {
+        amountUsdCents: landedParsed.cents ?? 0,
+        method: landedMethod,
+        note: landedNote.trim() || null,
+      },
     }
     const request: PendingPurchaseRequest = purchase
       ? { kind: 'edit', id: purchase.id, payload: sharedFields }
@@ -704,6 +741,62 @@ export function PurchaseInvoiceModal({
           )}
         </section>
 
+        <section>
+          <SectionTitle>{s.sectionLanded}</SectionTitle>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <Field
+              label={s.landedAmount}
+              htmlFor="purchase-landed-amount"
+              error={landedParsed.error}
+              hint={s.landedHint}
+            >
+              <Input
+                id="purchase-landed-amount"
+                inputMode="decimal"
+                className="num"
+                leading={
+                  <span className="text-[12px] font-medium text-muted" aria-hidden="true">
+                    $
+                  </span>
+                }
+                value={landedAmount}
+                disabled={locked}
+                onChange={(event) => setLandedAmount(event.target.value)}
+                placeholder={s.landedAmountPlaceholder}
+                invalid={!!landedParsed.error}
+                autoComplete="off"
+              />
+            </Field>
+
+            <div className="space-y-4">
+              <Field label={s.landedMethod}>
+                <Segmented<'value' | 'qty'>
+                  value={landedMethod}
+                  onChange={(value) => {
+                    if (!locked) setLandedMethod(value)
+                  }}
+                  fullWidth
+                  options={[
+                    { value: 'value', label: s.landedMethodValue },
+                    { value: 'qty', label: s.landedMethodQty },
+                  ]}
+                />
+              </Field>
+              <Field label={s.landedNote} htmlFor="purchase-landed-note">
+                <Input
+                  id="purchase-landed-note"
+                  maxLength={300}
+                  value={landedNote}
+                  disabled={locked}
+                  onChange={(event) => setLandedNote(event.target.value)}
+                  placeholder={s.landedNotePlaceholder}
+                  autoComplete="off"
+                />
+              </Field>
+            </div>
+          </div>
+        </section>
+
         <div className="flex justify-end">
           <div className="w-full rounded-2xl border border-line bg-surface-2/60 p-4 sm:w-[310px]">
             <div className="flex items-center justify-between text-[12px] leading-5 text-muted">
@@ -711,13 +804,19 @@ export function PurchaseInvoiceModal({
               <span className="num text-ink">{formatMoney(totalUsdCents, 'USD', lang)}</span>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[12px] leading-5 text-muted">
+              <span>{s.landedRow}</span>
+              <span className="num text-ink">{formatMoney(landedCents, 'USD', lang)}</span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[12px] leading-5 text-muted">
               <span>{s.itemsCount}</span>
               <span className="num text-ink">{formatNumber(lines.length, 0, 0, lang)}</span>
             </div>
             <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2.5">
-              <span className="text-[12.5px] font-semibold text-ink">{s.total}</span>
+              <span className="text-[12.5px] font-semibold text-ink">
+                {landedCents > 0 ? s.grandTotal : s.total}
+              </span>
               <span className="num font-display text-[18px] font-semibold leading-7 text-ink">
-                {formatMoney(totalUsdCents, 'USD', lang)}
+                {formatMoney(grandTotalUsdCents, 'USD', lang)}
               </span>
             </div>
           </div>

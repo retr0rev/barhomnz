@@ -393,10 +393,13 @@ export function DataTab({
   boot,
   bumpData,
   refreshCategories,
+  canReset,
 }: {
   boot: () => Promise<void>
   bumpData: () => void
   refreshCategories: () => Promise<void>
+  /** Only the owner (`data_reset`) may reset data; managers keep backups/exports. */
+  canReset: boolean
 }) {
   const { lang } = useI18n()
   const s: SettingsStrings = tr(settingsStrings, lang)
@@ -406,12 +409,14 @@ export function DataTab({
       <DbInfoCard s={s} lang={lang} />
       <BackupSection s={s} />
       <CsvExportCard s={s} />
-      <ResetDataCard
-        s={s}
-        boot={boot}
-        bumpData={bumpData}
-        refreshCategories={refreshCategories}
-      />
+      {canReset ? (
+        <ResetDataCard
+          s={s}
+          boot={boot}
+          bumpData={bumpData}
+          refreshCategories={refreshCategories}
+        />
+      ) : null}
       <AboutCard s={s} />
     </div>
   )

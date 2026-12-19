@@ -11,6 +11,9 @@ export const ROUTES = [
   'shifts',
   'expenses',
   'settings',
+  'stocktakes',
+  'promotions',
+  'display',
 ] as const
 
 export type Route = (typeof ROUTES)[number]

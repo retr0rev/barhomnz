@@ -35,21 +35,21 @@ export const CURRENCY_META: Record<
     nameAr: 'دولار أمريكي',
     nameEn: 'US Dollar',
     name: { ar: 'دولار أمريكي', en: 'US Dollar' },
-    color: '#4F46E5',
+    color: '#001b2e',
   },
   TL: {
     symbol: '₺',
     nameAr: 'ليرة تركية',
     nameEn: 'Turkish Lira',
     name: { ar: 'ليرة تركية', en: 'Turkish Lira' },
-    color: '#F59E0B',
+    color: '#1d3f58',
   },
   SYP: {
     symbol: 'ل.س',
     nameAr: 'ليرة سورية',
     nameEn: 'Syrian Pound',
     name: { ar: 'ليرة سورية', en: 'Syrian Pound' },
-    color: '#2563EB',
+    color: '#537692',
   },
 }
 
@@ -111,10 +111,10 @@ export const PAYMENT_ICONS: Record<SalePaymentMethod, LucideIcon> = {
 
 export const PAYMENT_COLORS: Record<SalePaymentMethod, string> = {
   cash: '#059669',
-  shamcash: '#4F46E5',
-  card: '#2563EB',
-  wallet: '#8B5CF6',
-  credit: '#F59E0B',
+  shamcash: '#1d3f58',
+  card: '#537692',
+  wallet: '#b3cde4',
+  credit: '#D97706',
   points: '#E11D48',
 }
 
@@ -305,20 +305,20 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, Bi> = EXPENSE_CATE
 /* Catalog: colors, icons, units                                       */
 /* ------------------------------------------------------------------ */
 
-/** 12 category swatches compatible with the Barhomnz indigo/slate/amber palette. */
+/** 12 category swatches led by the FOREST MIST navy palette. */
 export const CATEGORY_COLORS: readonly string[] = [
-  '#4F46E5',
-  '#F59E0B',
+  '#1d3f58',
+  '#537692',
+  '#b3cde4',
+  '#001b2e',
   '#059669',
-  '#2563EB',
-  '#E11D48',
-  '#8B5CF6',
-  '#14B8A6',
-  '#EC4899',
   '#D97706',
-  '#0EA5E9',
+  '#E11D48',
+  '#14B8A6',
+  '#2563EB',
+  '#EC4899',
   '#64748B',
-  '#7C3AED',
+  '#0EA5E9',
 ]
 
 /** The 30 lucide category icon names (see `src/lib/icons.tsx`). */
@@ -383,12 +383,12 @@ export const UNIT_FACTOR_SETTING_KEYS: Partial<Record<ProductUnit, string>> = {
 }
 
 export const PIE_COLORS: readonly string[] = [
-  '#4F46E5',
-  '#F59E0B',
+  '#001b2e',
+  '#1d3f58',
+  '#537692',
+  '#b3cde4',
   '#059669',
-  '#2563EB',
+  '#D97706',
   '#E11D48',
-  '#8B5CF6',
-  '#14B8A6',
   '#64748B',
 ]

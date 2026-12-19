@@ -28,14 +28,24 @@
  */
 import { ApiError } from './errors';
 import { hashSessionToken, newSessionId, newSessionToken } from './password';
+import { rolePermissions } from '../../../shared/v3-users';
 
 export { hashPassword, verifyPassword, DUMMY_PASSWORD_HASH } from './password';
 
-/** Authenticated actor attached to `context.data.actor` by the middleware. */
+/**
+ * Authenticated actor attached to `context.data.actor` by the middleware.
+ * `email` still carries the username so existing handlers are unchanged;
+ * the v3 multi-user fields are additive.
+ */
 export interface Actor {
-  /** The owner's username; named `email` so existing handlers are unchanged. */
+  /** The signed-in user's username; named `email` so existing handlers are unchanged. */
   email: string;
   source: 'password';
+  userId?: number;
+  role?: string;
+  active?: boolean;
+  permissions?: string[];
+  maxDiscountPercent?: number;
 }
 
 /** Environment bindings read by auth. `DB` is required in every mode. */
@@ -89,6 +99,10 @@ export interface UserRow {
   username: string;
   password_hash: string;
   password_version: number;
+  role?: string;
+  active?: number;
+  max_discount_percent?: number;
+  approval_pin_hash?: string | null;
 }
 
 export interface SessionRow {
@@ -105,11 +119,37 @@ export async function findUserByUsername(
 ): Promise<UserRow | null> {
   return db
     .prepare(
-      `SELECT id, username, password_hash, password_version
+      `SELECT id, username, password_hash, password_version,
+              role, active, max_discount_percent, approval_pin_hash
          FROM users WHERE username = ? COLLATE NOCASE`,
     )
     .bind(username)
     .first<UserRow>();
+}
+
+const USER_EXTENDED_COLUMNS =
+  'id, username, password_hash, password_version, role, active, max_discount_percent, approval_pin_hash';
+const USER_LEGACY_COLUMNS = 'id, username, password_hash, password_version';
+
+/**
+ * Fetch a user by id with the v3 columns, falling back to the legacy
+ * pre-0014 shape for old test schemas (treated as active owner).
+ */
+async function findUserByIdForSession(
+  db: DatabaseHandle,
+  id: number,
+): Promise<UserRow | null> {
+  try {
+    return await db
+      .prepare(`SELECT ${USER_EXTENDED_COLUMNS} FROM users WHERE id = ?`)
+      .bind(id)
+      .first<UserRow>();
+  } catch {
+    return db
+      .prepare(`SELECT ${USER_LEGACY_COLUMNS} FROM users WHERE id = ?`)
+      .bind(id)
+      .first<UserRow>();
+  }
 }
 
 /**
@@ -132,15 +172,11 @@ export async function resolveSession(
   if (!session) return null;
   if (Date.parse(session.expires_at) <= Date.now()) return null;
 
-  const user = await db
-    .prepare(
-      `SELECT id, username, password_hash, password_version
-         FROM users WHERE id = ?`,
-    )
-    .bind(session.user_id)
-    .first<UserRow>();
+  const user = await findUserByIdForSession(db, session.user_id);
   if (!user) return null;
   if (user.password_version !== session.password_version) return null;
+  // Deactivated users are treated exactly like a revoked session.
+  if (user.active === 0) return null;
   return { user, session };
 }
 
@@ -168,7 +204,23 @@ export async function getActor(context: AuthContext): Promise<Actor> {
   if (!resolved) {
     throw unauthorized();
   }
-  return { email: resolved.user.username, source: 'password' };
+  const { user } = resolved;
+  // Legacy schemas (before migration 0014) have no role/active columns:
+  // treat them as an active owner, matching the migration default.
+  const role = user.role ?? 'owner';
+  const active = user.active !== 0;
+  if (!active) {
+    throw unauthorized();
+  }
+  return {
+    email: user.username,
+    source: 'password',
+    userId: user.id,
+    role,
+    active,
+    permissions: rolePermissions(role),
+    maxDiscountPercent: user.max_discount_percent ?? 0,
+  };
 }
 
 /** Mint a fresh session; returns the raw token for the cookie. */

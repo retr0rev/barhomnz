@@ -1,5 +1,7 @@
 import {
+  BadgePercent,
   ChartNoAxesColumn,
+  ClipboardCheck,
   LayoutDashboard,
   Package,
   Receipt,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react'
 import type { Route } from './router'
 import type { Bi } from './constants'
+import { canAccessRoute, type PermissionUser } from './permissions'
 
 export interface NavItem {
   route: Route
@@ -104,6 +107,16 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: 'مخزون جرد حركات تسوية تالف stock movements adjustments',
       },
       {
+        route: 'stocktakes',
+        labelKey: 'stocktakes',
+        label: 'الجرد',
+        labelEn: 'Stocktakes',
+        icon: ClipboardCheck,
+        description: 'جلسات الجرد بالباركود ومراجعة الفروقات',
+        descriptionEn: 'Barcode count sessions and variance review',
+        keywords: 'جرد جلسات جرد باركود فروقات مخزون stocktake count audit inventory',
+      },
+      {
         route: 'purchases',
         labelKey: 'purchases',
         label: 'المشتريات',
@@ -151,6 +164,16 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: 'مصروفات مصروف نفقات إيجار رواتب كهرباء expenses spending costs',
       },
       {
+        route: 'promotions',
+        labelKey: 'promotions',
+        label: 'العروض الترويجية',
+        labelEn: 'Promotions',
+        icon: BadgePercent,
+        description: 'العروض الترويجية والخصومات التلقائية',
+        descriptionEn: 'Promotions and automatic discounts',
+        keywords: 'عروض ترويجية خصومات خصم عرض promotion promotions discount offer',
+      },
+      {
         route: 'settings',
         labelKey: 'settings',
         label: 'الإعدادات',
@@ -168,6 +191,30 @@ export const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap(group => group.items)
 
 export function navItemFor(route: Route): NavItem | undefined {
   return NAV_ITEMS.find(item => item.route === route)
+}
+
+/** Whether `user` may see/open a nav item (route permission gating). */
+export function canSeeNavItem(
+  user: PermissionUser | null | undefined,
+  item: Pick<NavItem, 'route'>,
+): boolean {
+  return canAccessRoute(user, item.route)
+}
+
+/** Nav items the user is allowed to open, in sidebar order. */
+export function navItemsFor(user: PermissionUser | null | undefined): NavItem[] {
+  return NAV_ITEMS.filter(item => canSeeNavItem(user, item))
+}
+
+/**
+ * Sidebar groups filtered to the routes the user may open. Groups whose
+ * items are all hidden are dropped so no empty heading is rendered.
+ */
+export function navGroupsFor(user: PermissionUser | null | undefined): NavGroup[] {
+  return NAV_GROUPS.map(group => ({
+    ...group,
+    items: group.items.filter(item => canSeeNavItem(user, item)),
+  })).filter(group => group.items.length > 0)
 }
 
 /** Localized nav labels resolved from the shell dictionary (or fallbacks). */

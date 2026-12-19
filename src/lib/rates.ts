@@ -71,6 +71,25 @@ export function roundDivHalfUp(
 /** Alias so pricing-style code can call `roundDiv(...)`. */
 export const roundDiv = roundDivHalfUp
 
+/**
+ * Round a minor-unit amount to the nearest multiple of `step`, half-up on
+ * magnitude (negatives round symmetrically). A non-positive or non-finite
+ * step disables rounding and returns the truncated amount unchanged.
+ */
+export function roundToStep(minor: number, step: number): number {
+  const base = typeof minor === 'number' && Number.isFinite(minor) ? Math.trunc(minor) : 0
+  if (!Number.isSafeInteger(base)) {
+    throw new RangeError(`minor amount exceeds the safe integer range: ${minor}`)
+  }
+  if (typeof step !== 'number' || !Number.isFinite(step) || step <= 0) return base
+  const stepInt = Math.trunc(step)
+  if (stepInt <= 0) return base
+  const negative = base < 0
+  const magnitude = negative ? BigInt(-base) : BigInt(base)
+  const rounded = roundDivHalfUp(magnitude, BigInt(stepInt)) * BigInt(stepInt)
+  return toSafeNumber(negative ? -rounded : rounded, 'rounded amount')
+}
+
 /** Parse a canonical decimal rate string into `numerator / 10^scale`. */
 export function parseRateToRational(unitsPerUsd: string): ScaledDecimal {
   const text = normalizeDigits(unitsPerUsd ?? '').trim()

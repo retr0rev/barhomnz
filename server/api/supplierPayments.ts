@@ -158,7 +158,16 @@ export async function onRequestPost(context: SupplierPaymentsContext): Promise<R
     .bind(purchase.id)
     .first<{ paid: number }>();
   const paid = paidRow?.paid ?? 0;
-  const remaining = Math.max(purchase.total_cost_usd_cents - paid, 0);
+  const returnsRow = await db
+    .prepare(
+      `SELECT COALESCE(SUM(total_usd_cents), 0) AS returned
+         FROM purchase_returns
+        WHERE purchase_id = ?`,
+    )
+    .bind(purchase.id)
+    .first<{ returned: number }>();
+  const returned = returnsRow?.returned ?? 0;
+  const remaining = Math.max(purchase.total_cost_usd_cents - returned - paid, 0);
   if (data.amountUsdCents > remaining) {
     return fail('PAYMENT_EXCEEDS_BALANCE', 422, 'Payment exceeds the remaining balance', {
       remainingUsdCents: remaining,

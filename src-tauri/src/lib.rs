@@ -236,6 +236,71 @@ fn reveal_path(path: String) -> bool {
     }
 }
 
+/// Open an http/https link in the user's default browser.
+///
+/// Only `http://` and `https://` URLs are accepted, so the webview cannot
+/// use this to launch arbitrary schemes or local executables. Returns `true`
+/// once the opener process has spawned.
+#[tauri::command]
+fn open_external(url: String) -> Result<bool, String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err("Only http:// and https:// links can be opened".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        // `start` treats the first quoted argument as the window title, so an
+        // empty title ("") is passed before the URL.
+        Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .spawn()
+            .map(|_| true)
+            .map_err(|err| err.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map(|_| true)
+            .map_err(|err| err.to_string())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map(|_| true)
+            .map_err(|err| err.to_string())
+    }
+}
+
+/// Open (or bring to front) the second-screen customer display window.
+///
+/// The window loads the same local server at `#/display`. If it already
+/// exists it is shown and focused instead of rebuilt.
+#[tauri::command]
+fn open_display_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("customer-display") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+
+    let url = "http://127.0.0.1:8787/#/display"
+        .parse::<tauri::Url>()
+        .map_err(|err| err.to_string())?;
+    WebviewWindowBuilder::new(&app, "customer-display", WebviewUrl::External(url))
+        .title("Barhomnz — شاشة العميل")
+        .inner_size(900.0, 640.0)
+        .min_inner_size(640.0, 480.0)
+        .build()
+        .map_err(|err| err.to_string())?;
+    Ok(())
+}
+
 /// Save bytes to a path chosen by the user in a native dialog.
 ///
 /// The webview cannot perform `anchor.download` blob downloads, so the UI
@@ -255,7 +320,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![save_file, app_ping, quit_app, reveal_path])
+        .invoke_handler(tauri::generate_handler![
+            save_file,
+            app_ping,
+            quit_app,
+            reveal_path,
+            open_external,
+            open_display_window
+        ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 save_window_state(window);

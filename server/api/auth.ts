@@ -32,6 +32,7 @@ import {
   type UserRow,
 } from './_lib/auth';
 import { ApiError, fail, json } from './_lib/errors';
+import { permissionsForRole } from './_lib/permissions';
 
 interface AuthEnv {
   DB: DatabaseHandle;
@@ -82,7 +83,13 @@ function invalidCredentials(): Response {
 export async function onRequestGetMe(context: AuthEndpointContext): Promise<Response> {
   try {
     const actor = await getActor(context);
-    return json({ username: actor.email });
+    const role = actor.role ?? 'owner';
+    return json({
+      username: actor.email,
+      role,
+      permissions: actor.permissions ?? permissionsForRole(role),
+      maxDiscountPercent: actor.maxDiscountPercent ?? 0,
+    });
   } catch {
     return fail('UNAUTHORIZED', 401, 'Not signed in');
   }
@@ -115,9 +122,19 @@ export async function onRequestPostLogin(
   if (!passwordOk) {
     return invalidCredentials();
   }
+  // Deactivated accounts fail with the same uniform 401 shape.
+  if (user.active === 0) {
+    return invalidCredentials();
+  }
 
+  const role = user.role ?? 'owner';
   const session = await createSession(db, user);
-  const response = json({ username: user.username });
+  const response = json({
+    username: user.username,
+    role,
+    permissions: permissionsForRole(role),
+    maxDiscountPercent: user.max_discount_percent ?? 0,
+  });
   return withHeader(
     response,
     'Set-Cookie',

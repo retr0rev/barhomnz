@@ -91,13 +91,18 @@ interface ProductRow {
   tax_rate_bp: number | null;
   is_favorite: number;
   low_stock_threshold: number | null;
+  wholesale_price_usd_cents: number | null;
+  sale_price_tl_minor: number | null;
+  sale_price_syp_minor: number | null;
+  image_product_id: number | null;
+  image_updated_at: string | null;
   category_name_en: string | null;
   category_name_ar: string | null;
   category_color: string | null;
   category_icon: string | null;
 }
 
-interface ProductDto {
+export interface ProductDto {
   id: number;
   sku: string;
   nameEn: string | null;
@@ -113,6 +118,11 @@ interface ProductDto {
   weightGrams: number | null;
   active: boolean;
   salePriceUsdCents: number;
+  wholesalePriceUsdCents: number | null;
+  salePriceTlMinor: number | null;
+  salePriceSypMinor: number | null;
+  hasImage: boolean;
+  imageUpdatedAt: string | null;
   barcode: string | null;
   description: string | null;
   taxRateBp: number | null;
@@ -129,10 +139,13 @@ const PRODUCT_SELECT = `
          p.on_hand, p.bin_label, p.reorder_point, p.unit, p.base_unit,
          p.weight_grams, p.active, p.sale_price_usd_cents, p.barcode,
          p.description, p.tax_rate_bp, p.is_favorite, p.low_stock_threshold,
+         p.wholesale_price_usd_cents, p.sale_price_tl_minor, p.sale_price_syp_minor,
+         pi.product_id AS image_product_id, pi.updated_at AS image_updated_at,
          c.name_en AS category_name_en, c.name_ar AS category_name_ar,
          c.color AS category_color, c.icon AS category_icon
     FROM products p
-    LEFT JOIN categories c ON c.id = p.category_id`;
+    LEFT JOIN categories c ON c.id = p.category_id
+    LEFT JOIN product_images pi ON pi.product_id = p.id`;
 
 /**
  * Weight invariant: only kilogram products may carry a reference weight.
@@ -182,6 +195,11 @@ function toDto(
     weightGrams: row.weight_grams,
     active: row.active === 1,
     salePriceUsdCents: row.sale_price_usd_cents,
+    wholesalePriceUsdCents: row.wholesale_price_usd_cents ?? null,
+    salePriceTlMinor: row.sale_price_tl_minor ?? null,
+    salePriceSypMinor: row.sale_price_syp_minor ?? null,
+    hasImage: row.image_product_id !== null && row.image_product_id !== undefined,
+    imageUpdatedAt: row.image_updated_at ?? null,
     barcode: row.barcode?.trim() ? row.barcode : null,
     description: row.description?.trim() ? row.description : null,
     taxRateBp: row.tax_rate_bp,
@@ -240,6 +258,16 @@ async function loadGlobalFactors(
 async function productDto(db: DatabaseHandle, row: ProductRow): Promise<ProductDto> {
   const factors = await loadFactorsFor(db, [row.id]);
   return toDto(row, factors.get(row.id) ?? {});
+}
+
+/** Load a single product DTO by id (`null` when the product does not exist). */
+export async function getProductDto(
+  db: DatabaseHandle,
+  id: number,
+): Promise<ProductDto | null> {
+  const row = await fetchProduct(db, id);
+  if (!row) return null;
+  return productDto(db, row);
 }
 
 /** Trim free text; empty/missing becomes `null` (DTO + DB form). */
@@ -350,6 +378,8 @@ export async function onRequestDelete(context: ProductsContext): Promise<Respons
     // or purchases they are safe to drop alongside it.
     await db.batch([
       db.prepare('DELETE FROM inventory_movements WHERE product_id = ?').bind(id),
+      db.prepare('DELETE FROM product_units WHERE product_id = ?').bind(id),
+      db.prepare('DELETE FROM stocktake_items WHERE product_id = ?').bind(id),
       db.prepare('DELETE FROM products WHERE id = ?').bind(id),
     ]);
   } catch (err) {
@@ -466,8 +496,9 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
              (sku, name_en, name_ar, category_id, cost_usd_cents,
               on_hand, bin_label, reorder_point, unit, base_unit, weight_grams, active,
               sale_price_usd_cents, barcode, description, tax_rate_bp, is_favorite,
-              low_stock_threshold)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              low_stock_threshold, wholesale_price_usd_cents, sale_price_tl_minor,
+              sale_price_syp_minor)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           sku,
@@ -488,6 +519,9 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
           data.taxRateBp ?? null,
           data.isFavorite === true ? 1 : 0,
           data.lowStockThreshold ?? null,
+          data.wholesalePriceUsdCents ?? null,
+          data.salePriceTlMinor ?? null,
+          data.salePriceSypMinor ?? null,
         ),
     ];
 
@@ -630,6 +664,8 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
                   reorder_point = ?, unit = ?, active = ?,
                   sale_price_usd_cents = ?, barcode = ?, description = ?,
                   tax_rate_bp = ?, is_favorite = ?, low_stock_threshold = ?,
+                  wholesale_price_usd_cents = ?, sale_price_tl_minor = ?,
+                  sale_price_syp_minor = ?,
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ?`,
         )
@@ -654,6 +690,15 @@ export async function onRequestPatch(context: ProductsContext): Promise<Response
           data.lowStockThreshold === undefined
             ? existing.low_stock_threshold
             : data.lowStockThreshold,
+          data.wholesalePriceUsdCents === undefined
+            ? existing.wholesale_price_usd_cents
+            : data.wholesalePriceUsdCents,
+          data.salePriceTlMinor === undefined
+            ? existing.sale_price_tl_minor
+            : data.salePriceTlMinor,
+          data.salePriceSypMinor === undefined
+            ? existing.sale_price_syp_minor
+            : data.salePriceSypMinor,
           id,
         ),
     ];

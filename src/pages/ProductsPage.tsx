@@ -3,6 +3,7 @@
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
   type ReactNode,
 } from 'react'
@@ -13,12 +14,14 @@ import {
   Check,
   CircleAlert,
   Download,
+  ImagePlus,
   Info,
   PackagePlus,
   PackageSearch,
   PackageX,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Search,
@@ -36,6 +39,7 @@ import {
   categoriesApi,
   exportCsvUrl,
   newClientRequestId,
+  productImageUrl,
   productsApi,
   type CategoryInput,
   type CategorySummary,
@@ -66,6 +70,7 @@ import { useAppStore, type AppRates } from '../store/useAppStore'
 import { useI18n } from '../i18n'
 import { fill, tr } from '../i18n/v2/tr'
 import productsStrings from '../i18n/v2/products'
+import { LabelPrintModal } from '../components/labels/LabelPrintModal'
 import { Badge } from '../components/kit/Badge'
 import { Button } from '../components/kit/Button'
 import { Card } from '../components/kit/Card'
@@ -162,6 +167,76 @@ function parseSignedInt(raw: string): number | null {
   if (!/^-?\d+$/.test(text)) return null
   const value = Number(text)
   return Number.isSafeInteger(value) ? value : null
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Product image helpers (client-side resize before upload)                   */
+/* -------------------------------------------------------------------------- */
+
+const PRODUCT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const PRODUCT_IMAGE_MAX_SOURCE_BYTES = 8 * 1024 * 1024
+const PRODUCT_IMAGE_MAX_OUTPUT_BYTES = 700 * 1024
+const PRODUCT_IMAGE_ATTEMPTS: Array<{ maxSide: number; quality: number }> = [
+  { maxSide: 640, quality: 0.82 },
+  { maxSide: 640, quality: 0.65 },
+  { maxSide: 480, quality: 0.65 },
+  { maxSide: 480, quality: 0.5 },
+  { maxSide: 360, quality: 0.5 },
+]
+
+function dataUrlByteLength(dataUrl: string): number {
+  const comma = dataUrl.indexOf(',')
+  const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0
+  return Math.max(0, Math.floor((base64.length * 3) / 4) - padding)
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result !== '') resolve(reader.result)
+      else reject(new Error('empty'))
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('read failed'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('image load failed'))
+    img.src = src
+  })
+}
+
+async function resizeProductImage(file: File): Promise<string> {
+  const raw = await readFileAsDataUrl(file)
+  const img = await loadImageElement(raw)
+  const naturalWidth = img.naturalWidth || img.width || 0
+  const naturalHeight = img.naturalHeight || img.height || 0
+  if (naturalWidth < 1 || naturalHeight < 1) throw new Error('invalid dimensions')
+  for (const attempt of PRODUCT_IMAGE_ATTEMPTS) {
+    const scale = Math.min(1, attempt.maxSide / Math.max(naturalWidth, naturalHeight))
+    const width = Math.max(1, Math.round(naturalWidth * scale))
+    const height = Math.max(1, Math.round(naturalHeight * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('canvas unavailable')
+    // JPEG has no alpha channel: paint a white backdrop so transparent PNG/WebP
+    // areas do not turn black.
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+    ctx.drawImage(img, 0, 0, width, height)
+    const dataUrl = canvas.toDataURL('image/jpeg', attempt.quality)
+    if (!dataUrl.startsWith('data:image/jpeg;base64,')) throw new Error('encode failed')
+    if (dataUrlByteLength(dataUrl) <= PRODUCT_IMAGE_MAX_OUTPUT_BYTES) return dataUrl
+  }
+  throw new Error('too large')
 }
 
 function apiErrorText(err: unknown, s: ProductsText): string {
@@ -279,6 +354,7 @@ export default function ProductsPage({
     [],
   )
   const products = useMemo(() => data ?? [], [data])
+  const activeProducts = useMemo(() => products.filter((p) => p.active !== false), [products])
   const showSkeleton = loading && data === null
   const fatalError = error !== null && data === null
   const globalThreshold = settings?.lowStockThreshold ?? 0
@@ -290,6 +366,7 @@ export default function ProductsPage({
 
   const [productModal, setProductModal] = useState<ProductModalState | null>(null)
   const [categoryOpen, setCategoryOpen] = useState(false)
+  const [labelsOpen, setLabelsOpen] = useState(false)
   const [archiveTarget, setArchiveTarget] = useState<ProductSummary | null>(null)
   const [archiving, setArchiving] = useState(false)
   const [restoringId, setRestoringId] = useState<number | null>(null)
@@ -507,6 +584,14 @@ export default function ProductsPage({
                 onClick={() => setCategoryOpen(true)}
               >
                 {s.manageCategories}
+              </Button>
+              <Button
+                variant="secondary"
+                icon={<Printer className="size-4" />}
+                title={s.printLabelsTitle}
+                onClick={() => setLabelsOpen(true)}
+              >
+                {s.printLabels}
               </Button>
               <Button
                 variant="secondary"
@@ -783,16 +868,25 @@ export default function ProductsPage({
                             >
                               <td className="px-3 py-3 align-middle">
                                 <div className="flex items-center gap-3">
-                                  <span
-                                    className="flex size-10 shrink-0 items-center justify-center rounded-[13px]"
-                                    style={{
-                                      backgroundColor: categorySoft(p.categoryColor, 14),
-                                      color: categoryInk(p.categoryColor),
-                                    }}
-                                    aria-hidden="true"
-                                  >
-                                    <CategoryIcon name={p.categoryIcon} className="size-[19px]" />
-                                  </span>
+                                  {p.hasImage ? (
+                                    <img
+                                      src={productImageUrl(p.id, p.imageUpdatedAt)}
+                                      alt=""
+                                      loading="lazy"
+                                      className="size-10 shrink-0 rounded-[13px] border border-line bg-surface-2 object-cover"
+                                    />
+                                  ) : (
+                                    <span
+                                      className="flex size-10 shrink-0 items-center justify-center rounded-[13px]"
+                                      style={{
+                                        backgroundColor: categorySoft(p.categoryColor, 14),
+                                        color: categoryInk(p.categoryColor),
+                                      }}
+                                      aria-hidden="true"
+                                    >
+                                      <CategoryIcon name={p.categoryIcon} className="size-[19px]" />
+                                    </span>
+                                  )}
                                   <div className="min-w-0">
                                     <p
                                       className={cn(
@@ -853,6 +947,13 @@ export default function ProductsPage({
                                   {formatMoney(p.salePriceUsdCents ?? 0, 'USD', lang)}
                                 </p>
                                 <Equivalents parts={saleEquivParts} className="mt-0.5" />
+                                {typeof p.wholesalePriceUsdCents === 'number' ? (
+                                  <p className="num mt-0.5 text-[10.5px] leading-4 text-brand">
+                                    {fill(s.wholesaleLabel, {
+                                      value: formatMoney(p.wholesalePriceUsdCents, 'USD', lang),
+                                    })}
+                                  </p>
+                                ) : null}
                                 <p className="num mt-0.5 text-[10.5px] leading-4 text-muted">
                                   {fill(s.costLabel, {
                                     value: formatMoney(p.costUsdCents ?? 0, 'USD', lang),
@@ -998,11 +1099,22 @@ export default function ProductsPage({
 
       {productModal ? (
         <ProductFormModal
+          key={
+            productModal.mode === 'edit'
+              ? `edit-${productModal.product?.id ?? 'unknown'}`
+              : 'create'
+          }
           product={productModal.mode === 'edit' ? (productModal.product ?? null) : null}
           onClose={() => setProductModal(null)}
           onSaved={handleProductSaved}
         />
       ) : null}
+
+      <LabelPrintModal
+        open={labelsOpen}
+        onClose={() => setLabelsOpen(false)}
+        products={activeProducts}
+      />
 
       {categoryOpen ? (
         <CategoryManagerModal
@@ -1094,6 +1206,9 @@ interface ProductFormErrors {
   sku?: string
   cost?: string
   sale?: string
+  wholesale?: string
+  saleTl?: string
+  saleSyp?: string
   tax?: string
   threshold?: string
   reorder?: string
@@ -1152,6 +1267,17 @@ function ProductFormModal({
   const [saleStr, setSaleStr] = useState(
     product ? toMajorInput(product.salePriceUsdCents ?? 0, 'USD') : '0.00',
   )
+  const [wholesaleStr, setWholesaleStr] = useState(
+    product?.wholesalePriceUsdCents != null
+      ? toMajorInput(product.wholesalePriceUsdCents, 'USD')
+      : '',
+  )
+  const [saleTlStr, setSaleTlStr] = useState(
+    product?.salePriceTlMinor != null ? toMajorInput(product.salePriceTlMinor, 'TL') : '',
+  )
+  const [saleSypStr, setSaleSypStr] = useState(
+    product?.salePriceSypMinor != null ? toMajorInput(product.salePriceSypMinor, 'SYP') : '',
+  )
   const [taxStr, setTaxStr] = useState(
     product?.taxRateBp != null ? String(product.taxRateBp / 100) : '',
   )
@@ -1170,6 +1296,15 @@ function ProductFormModal({
   const [generating, setGenerating] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
+  const [removeImageFlag, setRemoveImageFlag] = useState(false)
+  const [imageProcessing, setImageProcessing] = useState(false)
+  const [imageError, setImageError] = useState<string | null>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+
+  const existingImageUrl =
+    product && product.hasImage ? productImageUrl(product.id, product.imageUpdatedAt) : null
+  const imagePreviewSrc = imageDataUrl ?? (removeImageFlag ? null : existingImageUrl)
 
   const isKg = unit === 'kg'
 
@@ -1239,6 +1374,58 @@ function ProductFormModal({
     }
   }
 
+  async function handleImageChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null
+    // Reset so picking the same file again still fires `change`.
+    e.target.value = ''
+    if (!file || imageProcessing) return
+    const type = (file.type || '').toLowerCase()
+    if (!PRODUCT_IMAGE_TYPES.includes(type)) {
+      setImageError(s.form.imageInvalidType)
+      return
+    }
+    if (file.size > PRODUCT_IMAGE_MAX_SOURCE_BYTES) {
+      setImageError(s.form.imageTooLarge)
+      return
+    }
+    setImageProcessing(true)
+    setImageError(null)
+    try {
+      const dataUrl = await resizeProductImage(file)
+      setImageDataUrl(dataUrl)
+      setRemoveImageFlag(false)
+    } catch (err) {
+      if (err instanceof Error && err.message === 'too large') {
+        setImageError(s.form.imageTooLarge)
+      } else {
+        setImageError(s.form.imageProcessFailed)
+      }
+    } finally {
+      setImageProcessing(false)
+    }
+  }
+
+  function handleRemoveImage() {
+    if (imageProcessing) return
+    setImageDataUrl(null)
+    setImageError(null)
+    setRemoveImageFlag(product?.hasImage === true)
+    if (imageInputRef.current) imageInputRef.current.value = ''
+  }
+
+  /** Uploads or removes the product image after the product row itself is saved. */
+  async function syncProductImage(savedId: number) {
+    try {
+      if (imageDataUrl) {
+        await productsApi.uploadImage(savedId, imageDataUrl)
+      } else if (removeImageFlag && product?.hasImage) {
+        await productsApi.removeImage(savedId)
+      }
+    } catch {
+      toast.warning(s.toasts.savedImageFailed)
+    }
+  }
+
   async function handleDelete() {
     if (!product || deleting) return
     setDeleting(true)
@@ -1282,6 +1469,36 @@ function ProductFormModal({
       nextErrors.sale = s.validation.moneyRequired
     } else if (!Number.isFinite(saleCents) || saleCents < 0) {
       nextErrors.sale = s.validation.moneyInvalid
+    }
+
+    let wholesalePriceUsdCents: number | null = null
+    if (wholesaleStr.trim() !== '') {
+      const parsed = parseMoneyInput(wholesaleStr, 'USD')
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        nextErrors.wholesale = s.validation.wholesaleInvalid
+      } else {
+        wholesalePriceUsdCents = parsed
+      }
+    }
+
+    let salePriceTlMinor: number | null = null
+    if (saleTlStr.trim() !== '') {
+      const parsed = parseMoneyInput(saleTlStr, 'TL')
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        nextErrors.saleTl = s.validation.saleTlInvalid
+      } else {
+        salePriceTlMinor = parsed
+      }
+    }
+
+    let salePriceSypMinor: number | null = null
+    if (saleSypStr.trim() !== '') {
+      const parsed = parseMoneyInput(saleSypStr, 'SYP')
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        nextErrors.saleSyp = s.validation.saleSypInvalid
+      } else {
+        salePriceSypMinor = parsed
+      }
     }
 
     let taxRateBp: number | null = null
@@ -1348,6 +1565,9 @@ function ProductFormModal({
         [!!nextErrors.sku, 'product-sku'],
         [!!nextErrors.cost, 'product-cost'],
         [!!nextErrors.sale, 'product-sale'],
+        [!!nextErrors.wholesale, 'product-wholesale'],
+        [!!nextErrors.saleTl, 'product-sale-tl'],
+        [!!nextErrors.saleSyp, 'product-sale-syp'],
         [!!nextErrors.tax, 'product-tax'],
         [!!nextErrors.threshold, 'product-threshold'],
         [!!nextErrors.reorder, 'product-reorder'],
@@ -1384,6 +1604,9 @@ function ProductFormModal({
           unit,
           costUsdCents: costCents,
           salePriceUsdCents: saleCents,
+          wholesalePriceUsdCents,
+          salePriceTlMinor,
+          salePriceSypMinor,
           weightGrams: isKg ? weightGrams : null,
           unitFactors: isKg ? undefined : factors,
           binLabel: binStr.trim() || null,
@@ -1393,7 +1616,9 @@ function ProductFormModal({
           lowStockThreshold,
           active: isActive,
         }
-        await productsApi.update(product.id, patch)
+        const saved = await productsApi.update(product.id, patch)
+        const savedId = typeof saved?.id === 'number' ? saved.id : product.id
+        await syncProductImage(savedId)
         toast.success(fill(s.toasts.updated, { name: displayName }))
         onSaved()
       } else {
@@ -1407,6 +1632,9 @@ function ProductFormModal({
           unit,
           costUsdCents: costCents,
           salePriceUsdCents: saleCents,
+          wholesalePriceUsdCents,
+          salePriceTlMinor,
+          salePriceSypMinor,
           weightGrams: isKg ? weightGrams : null,
           unitFactors: isKg ? undefined : factors,
           binLabel: binStr.trim() || null,
@@ -1417,6 +1645,7 @@ function ProductFormModal({
           active: isActive,
         }
         const created = await productsApi.create(input)
+        await syncProductImage(created.id)
         if (openingStock > 0) {
           try {
             await productsApi.adjust(created.id, {
@@ -1751,6 +1980,66 @@ function ProductFormModal({
         </section>
 
         <section>
+          <SectionTitle>{s.form.sectionImage}</SectionTitle>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+            <div className="flex size-32 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-surface-2">
+              {imagePreviewSrc ? (
+                <img src={imagePreviewSrc} alt="" className="size-full object-cover" />
+              ) : (
+                <div className="flex flex-col items-center gap-1.5 px-2 text-center text-muted">
+                  <ImagePlus className="size-7" aria-hidden="true" />
+                  <span className="text-[11px] leading-4">{s.form.imageEmpty}</span>
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={imageInputRef}
+                  id="product-image-input"
+                  type="file"
+                  accept={PRODUCT_IMAGE_TYPES.join(',')}
+                  className="hidden"
+                  onChange={(e) => void handleImageChange(e)}
+                  disabled={imageProcessing || saving}
+                  tabIndex={-1}
+                />
+                <Button
+                  variant="secondary"
+                  icon={<ImagePlus className="size-4" />}
+                  loading={imageProcessing}
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={saving}
+                >
+                  {imagePreviewSrc ? s.form.imageChange : s.form.imageChoose}
+                </Button>
+                {imagePreviewSrc ? (
+                  <Button
+                    variant="ghost"
+                    icon={<Trash2 className="size-4" />}
+                    onClick={handleRemoveImage}
+                    disabled={imageProcessing || saving}
+                    className="text-danger hover:bg-danger-soft"
+                  >
+                    {s.form.imageRemove}
+                  </Button>
+                ) : null}
+              </div>
+              <p className="text-[11.5px] leading-5 text-muted">{s.form.imageHint}</p>
+              {imageError ? (
+                <p
+                  role="alert"
+                  className="flex items-start gap-1 text-[11.5px] leading-5 text-danger"
+                >
+                  <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                  <span>{imageError}</span>
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </section>
+
+        <section>
           <SectionTitle>{s.form.sectionPricing}</SectionTitle>
           <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -1804,6 +2093,88 @@ function ProductFormModal({
                   }}
                   placeholder="0.00"
                   invalid={!!errors.sale}
+                  autoComplete="off"
+                />
+              </Field>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field
+                label={s.form.wholesale}
+                error={errors.wholesale}
+                htmlFor="product-wholesale"
+                hint={s.form.wholesaleHint}
+              >
+                <Input
+                  id="product-wholesale"
+                  inputMode="decimal"
+                  className="num"
+                  leading={
+                    <span className="text-[12px] font-medium text-muted" aria-hidden="true">
+                      $
+                    </span>
+                  }
+                  value={wholesaleStr}
+                  onChange={(e) => {
+                    setWholesaleStr(e.target.value)
+                    clearError('wholesale')
+                  }}
+                  placeholder={s.form.wholesalePlaceholder}
+                  invalid={!!errors.wholesale}
+                  autoComplete="off"
+                />
+              </Field>
+
+              <Field
+                label={s.form.saleTl}
+                error={errors.saleTl}
+                htmlFor="product-sale-tl"
+                hint={s.form.saleTlHint}
+              >
+                <Input
+                  id="product-sale-tl"
+                  dir="ltr"
+                  inputMode="decimal"
+                  className="num text-left"
+                  leading={
+                    <span className="text-[12px] font-medium text-muted" aria-hidden="true">
+                      ₺
+                    </span>
+                  }
+                  value={saleTlStr}
+                  onChange={(e) => {
+                    setSaleTlStr(e.target.value)
+                    clearError('saleTl')
+                  }}
+                  placeholder="0.00"
+                  invalid={!!errors.saleTl}
+                  autoComplete="off"
+                />
+              </Field>
+
+              <Field
+                label={s.form.saleSyp}
+                error={errors.saleSyp}
+                htmlFor="product-sale-syp"
+                hint={s.form.saleSypHint}
+              >
+                <Input
+                  id="product-sale-syp"
+                  dir="ltr"
+                  inputMode="numeric"
+                  className="num text-left"
+                  leading={
+                    <span className="text-[11px] font-medium text-muted" aria-hidden="true">
+                      ل.س
+                    </span>
+                  }
+                  value={saleSypStr}
+                  onChange={(e) => {
+                    setSaleSypStr(e.target.value)
+                    clearError('saleSyp')
+                  }}
+                  placeholder="0"
+                  invalid={!!errors.saleSyp}
                   autoComplete="off"
                 />
               </Field>
