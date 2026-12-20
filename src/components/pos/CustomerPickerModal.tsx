@@ -13,6 +13,7 @@ import { apiErrorText } from '../../lib/cartV2'
 import { cn } from '../../lib/cn'
 import { formatMoney } from '../../lib/format'
 import { useDebouncedValue } from '../../lib/hooks'
+import { customerDisplayBalance } from '../customers/balance'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import posStrings from '../../i18n/v2/pos'
@@ -23,7 +24,6 @@ import { Input } from '../kit/Input'
 import { Modal } from '../kit/Modal'
 import { Skeleton } from '../kit/Skeleton'
 import { Textarea } from '../kit/Textarea'
-import { customerDisplayBalance } from '../customers/balance'
 
 export interface CustomerPickerModalProps {
   open: boolean
@@ -337,6 +337,16 @@ export function CustomerPickerModal({
               {rows.map((customer) => {
                 const selected = selectedCustomerId === customer.id
                 const balance = customerDisplayBalance(customer).balanceUsdCents
+                const limit =
+                  typeof customer.creditLimitUsdCents === 'number' &&
+                  customer.creditLimitUsdCents > 0
+                    ? customer.creditLimitUsdCents
+                    : null
+                const termDays =
+                  typeof customer.paymentTermDays === 'number' && customer.paymentTermDays > 0
+                    ? customer.paymentTermDays
+                    : 0
+                const overLimit = limit !== null && balance > limit
                 const contact = [customer.phone, customer.email, customer.address]
                   .map((value) => (value ?? '').trim())
                   .filter(Boolean)
@@ -377,6 +387,23 @@ export function CustomerPickerModal({
                         {formatMoney(balance, 'USD', lang)}
                       </p>
                       <p className="text-[10px] text-muted">{picker.balanceLabel}</p>
+                      <p
+                        className={cn(
+                          'num whitespace-nowrap text-[10px]',
+                          overLimit ? 'font-semibold text-danger' : 'text-muted',
+                        )}
+                      >
+                        {limit !== null
+                          ? fill(picker.creditLimit, {
+                              limit: formatMoney(limit, 'USD', lang),
+                            })
+                          : picker.noLimit}
+                      </p>
+                      {termDays > 0 ? (
+                        <p className="whitespace-nowrap text-[10px] text-muted">
+                          {fill(picker.paymentTerm, { days: termDays })}
+                        </p>
+                      ) : null}
                     </div>
                   </button>
                 )

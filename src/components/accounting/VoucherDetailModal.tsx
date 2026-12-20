@@ -12,6 +12,7 @@ import type { CurrencyCode } from '../../../shared/types'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import accountingStrings from '../../i18n/v2/accounting'
+import costCentersStrings from '../../i18n/v2/costCenters'
 import { useAppStore } from '../../store/useAppStore'
 import { Badge, Button, Modal } from '../kit'
 import { buildVoucherPrintHtml } from './print'
@@ -30,6 +31,7 @@ export function VoucherDetailModal({
 }) {
   const { lang } = useI18n()
   const s = tr(accountingStrings, lang)
+  const cs = tr(costCentersStrings, lang)
   const settings = useAppStore((state) => state.settings)
 
   const isReceipt = voucher.kind === 'receipt'
@@ -45,6 +47,22 @@ export function VoucherDetailModal({
   const partyTypeLabel = voucher.partyType
     ? (s.partyTypes as Record<string, string>)[voucher.partyType] ?? voucher.partyType
     : ''
+  const costCenterName =
+    voucher.costCenterId != null
+      ? localizedPair(
+          {
+            nameAr: voucher.costCenterNameAr ?? null,
+            nameEn: voucher.costCenterNameEn ?? null,
+          },
+          lang,
+        )
+      : ''
+  const costCenterText =
+    voucher.costCenterId != null
+      ? voucher.costCenterCode
+        ? `${voucher.costCenterCode} — ${costCenterName}`
+        : costCenterName
+      : ''
 
   const shopName =
     lang === 'ar'
@@ -98,6 +116,12 @@ export function VoucherDetailModal({
     },
     { label: s.vouchers.description, value: voucher.description, span: true },
   ]
+  if (voucher.costCenterId != null) {
+    tiles.push({
+      label: cs.fields.costCenter,
+      value: costCenterText || s.common.unnamed,
+    })
+  }
   if (voucher.reference?.trim()) {
     tiles.push({ label: s.vouchers.reference, value: voucher.reference.trim(), span: true })
   }

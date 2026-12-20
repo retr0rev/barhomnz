@@ -91,6 +91,12 @@ const SETTINGS_WHITELIST = [
   'rounding_step_tl',
   'rounding_step_syp',
   'label_show_cost',
+  // v5 additions (scheduled backups). `backup_auto_last_at` is written by
+  // the scheduler only and deliberately stays out of the client whitelist.
+  'backup_auto_enabled',
+  'backup_auto_interval_hours',
+  'backup_auto_keep',
+  'backup_extra_dir',
 ] as const;
 
 const WRITABLE_KEYS: ReadonlySet<string> = new Set(SETTINGS_WHITELIST);
@@ -225,6 +231,8 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     { key: 'reorder_cover_days', min: 0, max: 365 },
     { key: 'dead_stock_days', min: 1, max: 3650 },
     { key: 'rounding_step_syp', min: 0, max: Number.MAX_SAFE_INTEGER },
+    { key: 'backup_auto_interval_hours', min: 1, max: 720 },
+    { key: 'backup_auto_keep', min: 1, max: 365 },
   ];
   for (const { key, min, max } of boundedIntKeys) {
     if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
@@ -255,6 +263,7 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     'receipt_show_qr',
     'blind_shift_close',
     'label_show_cost',
+    'backup_auto_enabled',
   ] as const) {
     if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
     if (values[key] !== '0' && values[key] !== '1') {
@@ -338,6 +347,30 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
         value: values[key],
       });
     }
+  }
+
+  // v5: optional extra backup folder (e.g. a cloud-synced directory). Empty
+  // is allowed; control characters/newlines are rejected before trimming.
+  if (Object.prototype.hasOwnProperty.call(values, 'backup_extra_dir')) {
+    const rawDir = values.backup_extra_dir;
+    if (/[\u0000-\u001F\u007F]/.test(rawDir)) {
+      return fail(
+        'VALIDATION_ERROR',
+        422,
+        'backup_extra_dir must not contain control characters or newlines',
+        { key: 'backup_extra_dir', value: rawDir },
+      );
+    }
+    const trimmedDir = rawDir.trim();
+    if (trimmedDir.length > 500) {
+      return fail(
+        'VALIDATION_ERROR',
+        422,
+        'backup_extra_dir must be at most 500 characters',
+        { key: 'backup_extra_dir', value: rawDir },
+      );
+    }
+    values.backup_extra_dir = trimmedDir;
   }
 
   const db = dbFromEnv(context.env);

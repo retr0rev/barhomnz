@@ -218,6 +218,37 @@ export function restoreBackup({ db, dataDir, dbPath, name, reopen }) {
   }
 }
 
+/**
+ * Copy one backup file into an extra folder (typically a cloud-synced
+ * directory such as OneDrive). The same file name is mirrored there and an
+ * existing copy is overwritten, so the extra folder stays a mirror of the
+ * local backups. Returns the destination path.
+ */
+export function copyBackupToDir(dataDir, file, dir) {
+  if (!isSafeBackupName(file)) {
+    throw new BackupError('BACKUP_INVALID', 'That file name is not a backup of this app')
+  }
+  if (typeof dir !== 'string' || dir.trim() === '') {
+    throw new BackupError('BACKUP_COPY_FAILED', 'Extra backup folder is not configured')
+  }
+  const targetDir = dir.trim()
+  if (/[\u0000-\u001F\u007F]/.test(targetDir)) {
+    throw new BackupError('BACKUP_COPY_FAILED', 'Extra backup folder contains invalid characters')
+  }
+  const source = join(backupDir(dataDir), file)
+  if (!existsSync(source)) {
+    throw new BackupError('BACKUP_NOT_FOUND', 'Backup file not found')
+  }
+  try {
+    mkdirSync(targetDir, { recursive: true })
+    const destination = join(targetDir, file)
+    copyFileSync(source, destination)
+    return destination
+  } catch (error) {
+    throw new BackupError('BACKUP_COPY_FAILED', `Could not copy the backup: ${String(error)}`)
+  }
+}
+
 /** Raw bytes of one backup, for the Download action. */
 export function readBackupFile(dataDir, name) {
   validateBackup(dataDir, name)

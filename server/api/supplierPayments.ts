@@ -16,6 +16,8 @@ import { parseBody, supplierPaymentCreate } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { periodLockGuard } from './_lib/accountingExtras';
+import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
 import { postSource, reverseSource } from '../accounting/posting';
 
 export interface SupplierPaymentsEnv {
@@ -182,10 +184,26 @@ export async function onRequestPost(context: SupplierPaymentsContext): Promise<R
     return json(toDto(replay), 200);
   }
 
+  // Payment date (UTC posting date and store-local business date) must be open.
+  const paymentNow = new Date();
+  const paidAt = paymentNow.toISOString();
+  const timeZone = await storeTimezone(db);
+  for (const date of new Set([paidAt.slice(0, 10), businessDateInTz(paymentNow, timeZone)])) {
+    const locked = await periodLockGuard(db, date);
+    if (locked) return locked;
+  }
+
   const purchase = await db
-    .prepare('SELECT id, supplier_id, total_cost_usd_cents FROM purchases WHERE id = ?')
+    .prepare(
+      'SELECT id, supplier_id, total_cost_usd_cents, tax_usd_cents FROM purchases WHERE id = ?',
+    )
     .bind(data.purchaseId)
-    .first<{ id: number; supplier_id: number; total_cost_usd_cents: number }>();
+    .first<{
+      id: number;
+      supplier_id: number;
+      total_cost_usd_cents: number;
+      tax_usd_cents: number;
+    }>();
   if (!purchase) {
     return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found', { purchaseId: data.purchaseId });
   }
@@ -208,7 +226,9 @@ export async function onRequestPost(context: SupplierPaymentsContext): Promise<R
     .bind(purchase.id)
     .first<{ returned: number }>();
   const returned = returnsRow?.returned ?? 0;
-  const remaining = Math.max(purchase.total_cost_usd_cents - returned - paid, 0);
+  // Supplier payable = item subtotal + input VAT (v5.0); returns stay pre-tax.
+  const payableUsdCents = purchase.total_cost_usd_cents + (purchase.tax_usd_cents ?? 0);
+  const remaining = Math.max(payableUsdCents - returned - paid, 0);
   if (data.amountUsdCents > remaining) {
     return fail('PAYMENT_EXCEEDS_BALANCE', 422, 'Payment exceeds the remaining balance', {
       remainingUsdCents: remaining,
@@ -217,7 +237,6 @@ export async function onRequestPost(context: SupplierPaymentsContext): Promise<R
   }
 
   const actorEmail = context.data?.actor?.email ?? null;
-  const paidAt = new Date().toISOString();
 
   // Attach the currently open shift for cash/ShamCash payments (v4.1) so the
   // expected drawer subtracts them. No open shift ? NULL (payment still valid).
@@ -313,6 +332,16 @@ export async function onRequestDelete(context: SupplierPaymentsContext): Promise
   const existing = await fetchById(db, id);
   if (!existing) return fail('PAYMENT_NOT_FOUND', 404, 'Payment not found', { paymentId: id });
   if (existing.voidedAt !== null) return json({ id, voided: true }, 200);
+
+  // The original payment date must be open before voiding/reversing it.
+  const paidInstant = new Date(existing.paidAt);
+  const paidLocalDate = Number.isNaN(paidInstant.getTime())
+    ? null
+    : businessDateInTz(paidInstant, await storeTimezone(db));
+  for (const date of new Set([existing.paidAt.slice(0, 10), paidLocalDate])) {
+    const locked = await periodLockGuard(db, date);
+    if (locked) return locked;
+  }
 
   const actorEmail = context.data?.actor?.email ?? null;
   await db

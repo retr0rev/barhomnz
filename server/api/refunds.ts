@@ -99,6 +99,7 @@ import {
   type ReturnSaleItem,
 } from './_lib/returns';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import { periodLockGuard } from './_lib/accountingExtras';
 import { postSource } from '../accounting/posting';
 
 export interface RefundsEnv {
@@ -684,6 +685,8 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
   const now = new Date();
   const timeZone = await storeTimezone(db);
   const businessDate = businessDateInTz(now, timeZone);
+  const locked = await periodLockGuard(db, businessDate);
+  if (locked) return locked;
 
   // 3. Return window policy (0 = unlimited).
   const windowDays = await readReturnWindowDays(db);

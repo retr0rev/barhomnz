@@ -134,6 +134,14 @@ function paymentBadgeTone(status: PurchasePaymentStatus): BadgeTone {
   return 'neutral'
 }
 
+/** Invoice payable incl. input VAT (falls back to subtotal + tax for older rows). */
+function payableUsdCents(purchase: PurchaseDto): number {
+  return (
+    purchase.totalDueUsdCents ??
+    purchase.totalCostUsdCents + (purchase.taxUsdCents ?? 0)
+  )
+}
+
 function poActionError(err: unknown, strings: PurchasesStrings): string {
   if (err instanceof ApiRequestError) {
     if (err.code === 'PO_NOT_FOUND') return strings.orders.receiveModal.errNotFound
@@ -596,16 +604,17 @@ export default function PurchasesPage({
     let paid = 0
     let paidValue = 0
     for (const purchase of invoices) {
-      totalValue += purchase.totalCostUsdCents
+      const payable = payableUsdCents(purchase)
+      totalValue += payable
       if (purchase.paymentStatus === 'unpaid') {
         unpaid += 1
-        unpaidValue += purchase.totalCostUsdCents
+        unpaidValue += payable
       } else if (purchase.paymentStatus === 'partial') {
         partial += 1
         partialRemaining += purchase.balanceUsdCents
       } else if (purchase.paymentStatus === 'paid') {
         paid += 1
-        paidValue += purchase.totalCostUsdCents
+        paidValue += payable
       }
     }
     return {
@@ -1382,7 +1391,7 @@ export default function PurchasesPage({
 
               {initialLoading ? (
                 <div className="thin-scroll overflow-x-auto px-2 pb-2">
-                  <table className="w-full min-w-[920px] text-start">
+                  <table className="w-full min-w-[980px] text-start">
                     <thead>
                       <tr className="bg-surface-2/60 text-[11.5px] text-muted">
                         <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
@@ -1398,6 +1407,9 @@ export default function PurchasesPage({
                           {strings.invoices.table.columns.total}
                         </th>
                         <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                          {strings.invoices.table.columns.tax}
+                        </th>
+                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
                           {strings.invoices.table.columns.paymentStatus}
                         </th>
                         <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
@@ -1409,7 +1421,7 @@ export default function PurchasesPage({
                       </tr>
                     </thead>
                     <tbody>
-                      <TableSkeleton columns={7} />
+                      <TableSkeleton columns={8} />
                     </tbody>
                   </table>
                 </div>
@@ -1442,7 +1454,7 @@ export default function PurchasesPage({
                 />
               ) : (
                 <div className="thin-scroll overflow-x-auto px-2 pb-2">
-                  <table className="w-full min-w-[920px] text-start">
+                  <table className="w-full min-w-[980px] text-start">
                     <thead>
                       <tr className="bg-surface-2/60 text-[11.5px] text-muted">
                         <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
@@ -1456,6 +1468,9 @@ export default function PurchasesPage({
                         </th>
                         <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
                           {strings.invoices.table.columns.total}
+                        </th>
+                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                          {strings.invoices.table.columns.tax}
                         </th>
                         <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
                           {strings.invoices.table.columns.paymentStatus}
@@ -1473,6 +1488,8 @@ export default function PurchasesPage({
                         const supplierLabel =
                           purchase.supplierName || strings.orders.table.noSupplier
                         const hasInvoiceReturns = (purchase.returnsTotalUsdCents ?? 0) > 0
+                        const taxCents = purchase.taxUsdCents ?? 0
+                        const taxRateBp = purchase.taxRateBp ?? 0
                         return (
                           <tr
                             key={purchase.id}
@@ -1532,8 +1549,32 @@ export default function PurchasesPage({
                                 dir="ltr"
                                 className="num text-[12.5px] font-semibold text-ink"
                               >
-                                {formatMoney(purchase.totalCostUsdCents, 'USD', lang)}
+                                {formatMoney(payableUsdCents(purchase), 'USD', lang)}
                               </span>
+                              {taxCents > 0 ? (
+                                <span className="block text-[10px] leading-4 text-muted">
+                                  {strings.invoices.table.inclTax}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 align-middle">
+                              {taxCents > 0 ? (
+                                <>
+                                  <span dir="ltr" className="num text-[12px] text-ink">
+                                    {formatMoney(taxCents, 'USD', lang)}
+                                  </span>
+                                  {taxRateBp > 0 ? (
+                                    <span
+                                      dir="ltr"
+                                      className="num block text-[10px] leading-4 text-muted"
+                                    >
+                                      {taxRateBp / 100}%
+                                    </span>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span className="text-[12px] text-muted">—</span>
+                              )}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 align-middle">
                               <Badge tone={paymentBadgeTone(purchase.paymentStatus)} dot>

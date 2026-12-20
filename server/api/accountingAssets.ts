@@ -29,6 +29,7 @@ import {
   lastDayOfPeriod,
   normalizeNullableText,
   parseIdFromContext,
+  periodLockGuard,
   readJsonObject,
   validationFail,
   type AccountingContext,
@@ -437,6 +438,8 @@ async function handleCreate(context: AccountingContext): Promise<Response> {
         today,
       });
     }
+    const locked = await periodLockGuard(db, input.purchaseDate);
+    if (locked) return locked;
     const funding = await validateFundingAccount(db, input.fundingAccountId);
     if (!funding.ok) return funding.response;
 
@@ -566,6 +569,15 @@ async function handlePatch(context: AccountingContext): Promise<Response> {
       v.usefulLifeMonths !== existing.useful_life_months ||
       v.fundingAccountId !== existing.funding_account_id;
 
+    // A financial edit reverses the original acquisition (today) and reposts
+    // at the new purchase date; all three dates must be open.
+    if (financialChanged) {
+      for (const date of new Set([existing.purchase_date, v.purchaseDate, today])) {
+        const locked = await periodLockGuard(db, date);
+        if (locked) return locked;
+      }
+    }
+
     const depCountRow = await db
       .prepare('SELECT COUNT(*) AS count FROM fixed_asset_depreciations WHERE asset_id = ?')
       .bind(id)
@@ -685,6 +697,14 @@ async function handleDelete(context: AccountingContext): Promise<Response> {
     const existing = await getAssetRow(db, id);
     if (!existing) return fail('ASSET_NOT_FOUND', 404, 'Fixed asset not found', { id });
 
+    // Deleting reverses the acquisition (dated today); the original purchase
+    // date and today must both be open.
+    const today = await todayStoreDate(db);
+    for (const date of new Set([existing.purchase_date, today])) {
+      const locked = await periodLockGuard(db, date);
+      if (locked) return locked;
+    }
+
     const depCountRow = await db
       .prepare('SELECT COUNT(*) AS count FROM fixed_asset_depreciations WHERE asset_id = ?')
       .bind(id)
@@ -701,7 +721,6 @@ async function handleDelete(context: AccountingContext): Promise<Response> {
 
     const active = await findActiveJournalEntry(db, 'fixed_asset', id);
     if (active) {
-      const today = await todayStoreDate(db);
       await reverseEntry(db, active.id, {
         date: today,
         reason: `حذف أصل ثابت — ${existing.name_ar}`,
@@ -758,6 +777,8 @@ async function handleDepreciate(context: AccountingContext): Promise<Response> {
         today,
       });
     }
+    const locked = await periodLockGuard(db, periodEndDate);
+    if (locked) return locked;
 
     let assets: FixedAssetRow[] = [];
     if (parsed.data.assetIds) {

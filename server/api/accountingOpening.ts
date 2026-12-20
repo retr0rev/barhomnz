@@ -35,6 +35,7 @@ import {
   internalErrorResponse,
   isValidDateString,
   parsePositiveInt,
+  periodLockGuard,
   readJsonObject,
   type AccountingContext,
 } from './_lib/accountingExtras';
@@ -397,6 +398,8 @@ async function handleCreate(context: AccountingContext): Promise<Response> {
         today,
       });
     }
+    const locked = await periodLockGuard(db, entryDate);
+    if (locked) return locked;
 
     const year = Number(entryDate.slice(0, 4));
     const dto = await withTransaction(db, async () => {
@@ -440,10 +443,14 @@ async function handleCreate(context: AccountingContext): Promise<Response> {
         .bind()
         .first<{ id: number }>();
       if (autoOpening) {
+        // System cleanup: the superseded automatic opening_balance entry may
+        // itself be older than the lock while the new opening entry is in an
+        // open period, so this replacement reversal bypasses the period lock.
         await reverseEntry(db, Number(autoOpening.id), {
           date: today,
           reason: AUTO_OPENING_REVERSAL_REASON,
           createdBy,
+          ignorePeriodLock: true,
         });
       }
 

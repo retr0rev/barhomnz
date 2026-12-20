@@ -50,7 +50,9 @@ import { productCreateV2, productPatchV2 } from '../../shared/v2-catalog';
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { generateEan13Candidate } from './_lib/ean13';
+import { periodLockGuard } from './_lib/accountingExtras';
 import { fail, json } from './_lib/errors';
+import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
 import { nextAutoSku } from './_lib/sku';
 import {
   DEFAULT_UNIT_FACTORS,
@@ -462,6 +464,18 @@ export async function onRequestPost(context: ProductsContext): Promise<Response>
 
   const onHand = data.onHand ?? 0;
   const actorEmail = context.data.actor?.email ?? null;
+
+  // Opening stock creates an inventory adjustment movement dated today.
+  if (onHand > 0) {
+    const now = new Date();
+    for (const date of new Set([
+      now.toISOString().slice(0, 10),
+      businessDateInTz(now, await storeTimezone(db)),
+    ])) {
+      const locked = await periodLockGuard(db, date);
+      if (locked) return locked;
+    }
+  }
   const creationUnit: ProductUnit = data.unit ?? 'piece';
   const baseUnit = baseUnitFor(creationUnit);
   if (baseUnit === 'kg' && data.unitFactors && Object.keys(data.unitFactors).length > 0) {
@@ -804,6 +818,16 @@ export async function onRequestAdjust(context: ProductsContext): Promise<Respons
       );
     }
     return json(await productDto(db, existing));
+  }
+
+  // The adjustment movement is dated today; block it in a locked period.
+  const now = new Date();
+  for (const date of new Set([
+    now.toISOString().slice(0, 10),
+    businessDateInTz(now, await storeTimezone(db)),
+  ])) {
+    const locked = await periodLockGuard(db, date);
+    if (locked) return locked;
   }
 
   const newOnHand = existing.on_hand + delta;

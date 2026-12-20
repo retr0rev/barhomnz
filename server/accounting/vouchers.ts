@@ -32,6 +32,7 @@ import {
 import { computeShiftTotals } from '../api/_lib/shiftMath';
 import {
   AccountingError,
+  assertPeriodOpen,
   createJournalEntry,
   reverseEntry,
   systemAccountId,
@@ -70,6 +71,10 @@ export interface VoucherDto {
   createdAt: string;
   reversedBy: string | null;
   reversedAt: string | null;
+  costCenterId: number | null;
+  costCenterCode: string | null;
+  costCenterNameAr: string | null;
+  costCenterNameEn: string | null;
 }
 
 interface VoucherRow {
@@ -102,6 +107,10 @@ interface VoucherRow {
   created_at: string;
   reversed_by: string | null;
   reversed_at: string | null;
+  cost_center_id: number | null;
+  cost_center_code: string | null;
+  cost_center_name_ar: string | null;
+  cost_center_name_en: string | null;
 }
 
 export interface VoucherListFilters {
@@ -135,7 +144,9 @@ const VOUCHER_SELECT = `
          v.method, v.currency, v.amount_minor, v.rate_id, v.rate_units_per_usd,
          v.amount_usd_cents, v.shift_id, v.reference, v.description, v.note,
          v.status, v.reversal_entry_id, v.reversed_by, v.reversed_at,
-         v.created_by, v.created_at,
+         v.created_by, v.created_at, v.cost_center_id,
+         c.code AS cost_center_code, c.name_ar AS cost_center_name_ar,
+         c.name_en AS cost_center_name_en,
          (SELECT e.id FROM journal_entries e
            WHERE e.source_type = CASE v.kind
                    WHEN 'receipt' THEN 'receipt_voucher'
@@ -151,7 +162,8 @@ const VOUCHER_SELECT = `
              AND e.source_id = v.id AND e.reverses_entry_id IS NULL
            ORDER BY e.id ASC LIMIT 1) AS entry_no
     FROM vouchers v
-    JOIN accounts a ON a.id = v.contra_account_id`;
+    JOIN accounts a ON a.id = v.contra_account_id
+    LEFT JOIN cost_centers c ON c.id = v.cost_center_id`;
 
 const METHOD_ACCOUNT_KEY: Record<VoucherMethod, string> = {
   cash: 'cash',
@@ -228,6 +240,13 @@ function toVoucherDto(row: VoucherRow): VoucherDto {
     createdAt: row.created_at,
     reversedBy: row.reversed_by ?? null,
     reversedAt: row.reversed_at ?? null,
+    costCenterId:
+      row.cost_center_id === null || row.cost_center_id === undefined
+        ? null
+        : Number(row.cost_center_id),
+    costCenterCode: row.cost_center_code ?? null,
+    costCenterNameAr: row.cost_center_name_ar ?? null,
+    costCenterNameEn: row.cost_center_name_en ?? null,
   };
 }
 
@@ -504,6 +523,7 @@ export async function createVoucher(
         today,
       });
     }
+    await assertPeriodOpen(db, voucherDate);
 
     if (!(VOUCHER_METHODS as readonly string[]).includes(input.method)) {
       throw new AccountingError('VALIDATION_ERROR', 422, 'Invalid payment method', {
@@ -594,6 +614,30 @@ export async function createVoucher(
       });
     }
 
+    let costCenterId: number | null = null;
+    if (input.costCenterId !== undefined && input.costCenterId !== null) {
+      if (!isPositiveSafeInt(input.costCenterId)) {
+        throw new AccountingError('VALIDATION_ERROR', 422, 'costCenterId must be a positive integer', {
+          field: 'costCenterId',
+        });
+      }
+      const costCenter = await db
+        .prepare('SELECT id, active FROM cost_centers WHERE id = ?')
+        .bind(input.costCenterId)
+        .first<{ id: number; active: number }>();
+      if (!costCenter) {
+        throw new AccountingError('COST_CENTER_NOT_FOUND', 422, 'Cost center not found', {
+          costCenterId: input.costCenterId,
+        });
+      }
+      if (Number(costCenter.active) !== 1) {
+        throw new AccountingError('COST_CENTER_INACTIVE', 422, 'Cost center is inactive', {
+          costCenterId: input.costCenterId,
+        });
+      }
+      costCenterId = Number(costCenter.id);
+    }
+
     const party = await resolveParty(db, input);
     if (contra.system_key === 'ar' && party.partyType !== 'customer') {
       throw new AccountingError(
@@ -669,8 +713,9 @@ export async function createVoucher(
              (voucher_no, kind, voucher_date, party_type, party_id, party_name,
               contra_account_id, method, currency, amount_minor, rate_id,
               rate_units_per_usd, amount_usd_cents, shift_id, reference,
-              description, note, status, client_request_id, created_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+              description, note, cost_center_id, status, client_request_id,
+              created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
         )
         .bind(
           voucherNo,
@@ -690,6 +735,7 @@ export async function createVoucher(
           reference,
           description,
           note,
+          costCenterId,
           clientRequestId,
           createdBy,
           createdAt,
@@ -720,6 +766,7 @@ export async function createVoucher(
       memo,
       ...currencyMemo,
       ...partyFields,
+      ...(costCenterId !== null ? { costCenterId } : {}),
     };
     const lines: PostingLineInput[] =
       kind === 'receipt'

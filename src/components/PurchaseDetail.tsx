@@ -152,7 +152,10 @@ export function PurchaseDetail({
 
   const landedTotal = purchase.landedCostUsdCents ?? 0
   const returnsTotal = purchase.returnsTotalUsdCents ?? 0
-  const grandTotal = purchase.totalCostUsdCents + landedTotal
+  const taxTotal = purchase.taxUsdCents ?? 0
+  const taxRateBp = purchase.taxRateBp ?? 0
+  const taxRateLabel = taxRateBp > 0 ? `${taxRateBp / 100}%` : ''
+  const grandTotal = purchase.totalCostUsdCents + landedTotal + taxTotal
   const hasReturns = returnsTotal > 0 || returnsList.length > 0
   const blockedHint = strings.returns.editBlockedHint
 
@@ -322,7 +325,11 @@ export function PurchaseDetail({
           </div>
           <div className="text-end">
             <p className="text-[11px] font-medium text-muted">
-              {landedTotal > 0 ? f.grandTotal : t.purchases.total}
+              {taxTotal > 0
+                ? f.totalWithTax
+                : landedTotal > 0
+                  ? f.grandTotal
+                  : t.purchases.total}
             </p>
             <p className="num text-[22px] font-semibold leading-8 text-ink">
               {formatMoney(grandTotal, 'USD', lang)}
@@ -396,6 +403,13 @@ export function PurchaseDetail({
             label={t.purchases.remaining}
             value={formatMoney(purchase.balanceUsdCents, 'USD', lang)}
           />
+          {taxTotal > 0 || taxRateBp > 0 ? (
+            <MetaTile
+              label={f.taxAmount}
+              value={`${formatMoney(taxTotal, 'USD', lang)}${taxRateLabel ? ` (${taxRateLabel})` : ''}`}
+              mono
+            />
+          ) : null}
           {purchase.updatedAt ? (
             <MetaTile
               label={t.purchases.updatedAt}
@@ -509,6 +523,17 @@ export function PurchaseDetail({
                   {formatMoney(purchase.totalCostUsdCents, 'USD', lang)}
                 </td>
               </tr>
+              {taxTotal > 0 ? (
+                <tr className="border-t border-line/70 bg-surface-2/40">
+                  <td colSpan={3} className="px-4 py-2 text-end text-[11.5px] text-muted">
+                    {f.taxRow}
+                    {taxRateLabel ? ` (${taxRateLabel})` : ''}
+                  </td>
+                  <td className="num px-4 py-2 text-end text-[12px] font-medium text-ink">
+                    {formatMoney(taxTotal, 'USD', lang)}
+                  </td>
+                </tr>
+              ) : null}
               {landedTotal > 0 ? (
                 <tr className="border-t border-line/70 bg-surface-2/40">
                   <td colSpan={3} className="px-4 py-2 text-end text-[11.5px] text-muted">
@@ -519,10 +544,10 @@ export function PurchaseDetail({
                   </td>
                 </tr>
               ) : null}
-              {landedTotal > 0 ? (
+              {landedTotal > 0 || taxTotal > 0 ? (
                 <tr className="border-t border-line bg-surface-2/60">
                   <td colSpan={3} className="px-4 py-2.5 text-end text-[12px] font-semibold text-ink">
-                    {f.grandTotal}
+                    {taxTotal > 0 ? f.totalWithTax : f.grandTotal}
                   </td>
                   <td className="num px-4 py-2.5 text-end text-[14px] font-semibold text-ink">
                     {formatMoney(grandTotal, 'USD', lang)}

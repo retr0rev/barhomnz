@@ -8,9 +8,11 @@ import {
   type JournalEntryInput,
   type JournalLineInput,
 } from '../../lib/api'
+import { costCentersApi, type CostCenterDto } from '../../lib/costBudgetApi'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import accountingStrings from '../../i18n/v2/accounting'
+import costCentersStrings from '../../i18n/v2/costCenters'
 import { Badge, Button, Field, Input, Modal, Select, Textarea } from '../kit'
 import {
   accountingErrorText,
@@ -21,6 +23,7 @@ import {
   parseUsdCentsText,
   SectionTitle,
   todayIso,
+  useAsyncData,
 } from './shared'
 
 const ACCOUNT_TYPES: readonly AccountType[] = [
@@ -36,6 +39,7 @@ type PartyTypeValue = '' | 'customer' | 'supplier' | 'other'
 interface LineDraft {
   key: number
   accountId: string
+  costCenterId: string
   memo: string
   partyType: PartyTypeValue
   partyName: string
@@ -47,6 +51,7 @@ function blankLine(key: number): LineDraft {
   return {
     key,
     accountId: '',
+    costCenterId: '',
     memo: '',
     partyType: '',
     partyName: '',
@@ -66,7 +71,17 @@ export function JournalEntryModal({
 }) {
   const { lang } = useI18n()
   const s = tr(accountingStrings, lang)
+  const cs = tr(costCentersStrings, lang)
   const today = todayIso()
+
+  const costCentersState = useAsyncData<CostCenterDto[]>(
+    () => costCentersApi.list(),
+    [],
+  )
+  const costCenters = useMemo(
+    () => costCentersState.data ?? [],
+    [costCentersState.data],
+  )
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => a.active && a.isGroup !== true),
@@ -217,6 +232,14 @@ export function JournalEntryModal({
       const memo = l.memo.trim()
       if (memo.length > 200) next[`line-${l.key}-memo`] = s.journalForm.errors.memoTooLong
 
+      const costCenterNum = Number(l.costCenterId)
+      const costCenterId =
+        l.costCenterId !== '' &&
+        Number.isSafeInteger(costCenterNum) &&
+        costCenterNum > 0
+          ? costCenterNum
+          : null
+
       let partyType: 'customer' | 'supplier' | 'other' | null = null
       let partyName: string | null = null
       if (l.partyType !== '') {
@@ -241,6 +264,7 @@ export function JournalEntryModal({
             ? { debitUsdCents: debitCents }
             : { creditUsdCents: creditCents }),
           memo: memo || null,
+          ...(costCenterId !== null ? { costCenterId } : {}),
           ...(partyType ? { partyType, partyName } : {}),
         })
       }
@@ -526,7 +550,7 @@ export function JournalEntryModal({
                       label={s.journalForm.memo}
                       error={memoError}
                       htmlFor={`je-line-${line.key}-memo`}
-                      className="sm:col-span-6"
+                      className="sm:col-span-3"
                     >
                       <Input
                         id={`je-line-${line.key}-memo`}
@@ -538,6 +562,32 @@ export function JournalEntryModal({
                         maxLength={220}
                         autoComplete="off"
                       />
+                    </Field>
+
+                    <Field
+                      label={cs.fields.costCenter}
+                      htmlFor={`je-line-${line.key}-cost-center`}
+                      className="sm:col-span-3"
+                    >
+                      <Select
+                        id={`je-line-${line.key}-cost-center`}
+                        value={line.costCenterId}
+                        onChange={(e) =>
+                          updateLine(line.key, { costCenterId: e.target.value })
+                        }
+                        disabled={saving}
+                      >
+                        <option value="">
+                          {costCentersState.loading && costCenters.length === 0
+                            ? cs.picker.loading
+                            : cs.picker.none}
+                        </option>
+                        {costCenters.map((cc) => (
+                          <option key={cc.id} value={String(cc.id)}>
+                            {cc.code} — {localizedPair(cc, lang)}
+                          </option>
+                        ))}
+                      </Select>
                     </Field>
 
                     <Field

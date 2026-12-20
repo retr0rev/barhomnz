@@ -28,6 +28,7 @@ import {
   isValidDateString,
   normalizeNullableText,
   parseIdFromContext,
+  periodLockGuard,
   readJsonObject,
   validationFail,
   type AccountingContext,
@@ -702,6 +703,12 @@ async function handleStatus(context: AccountingContext): Promise<Response> {
     }
 
     const effectiveDate = date ?? today;
+    // Clearing posts a journal entry; bouncing reverses it. Guard the
+    // transition date before changing the cheque row.
+    if (to === 'cleared' || (from === 'cleared' && to === 'bounced')) {
+      const locked = await periodLockGuard(db, effectiveDate);
+      if (locked) return locked;
+    }
     let journalEntryId: number | null = null;
 
     if (to === 'cleared') {

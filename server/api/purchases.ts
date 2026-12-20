@@ -29,9 +29,19 @@
  *
  * DTO (camelCase):
  * `{ id, supplierId, supplierName, invoiceRef, note, receivedAt,
- *    totalCostUsdCents, actor, clientRequestId, createdAt,
+ *    totalCostUsdCents, taxRateBp, taxUsdCents, totalDueUsdCents,
+ *    actor, clientRequestId, createdAt,
  *    lines: [{ productId, sku, nameEn, nameAr, qty,
  *              unitCostUsdCents, lineTotalUsdCents }] }`
+ *
+ * v5.0 input VAT: `taxRateBp` (0..10000 basis points, omitted = 0) is sent on
+ * create/update. The server stores `tax_usd_cents` = half-up(base × rateBp /
+ * 10000) where `base` is the pre-landed, pre-tax item subtotal
+ * (`total_cost_usd_cents`). `totalDueUsdCents = totalCostUsdCents +
+ * taxUsdCents` is the supplier payable; landed cost stays separate
+ * (inventory / accrued liabilities) and is never part of the supplier
+ * balance. Purchase returns remain pre-tax, so the balance is
+ * `max(totalDue − returns − paid, 0)`.
  */
 import { allocateByLargestRemainder } from '../../shared/money';
 import type { ProductUnit } from '../../shared/types';
@@ -42,7 +52,8 @@ import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { baseCostCeil, factorForUnit, loadProductFactors } from './_lib/units';
 import { computePurchaseStockDeltas, resolveReceivedAt } from './_lib/purchases';
-import { storeTimezone } from './_lib/shiftMath';
+import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import { periodLockGuard } from './_lib/accountingExtras';
 import { postSource, repostSource, reverseSource } from '../accounting/posting';
 
 export interface PurchasesEnv {
@@ -74,6 +85,8 @@ interface PurchaseRow {
   landed_cost_method: string;
   landed_cost_note: string | null;
   returns_total_usd_cents: number;
+  tax_rate_bp: number;
+  tax_usd_cents: number;
 }
 
 interface PurchaseItemRow {
@@ -129,6 +142,16 @@ export interface PurchaseDto {
   landedCostMethod: 'value' | 'qty';
   landedCostNote: string | null;
   returnsTotalUsdCents: number;
+  /** v5.0 purchase input VAT rate in basis points (0..10000). */
+  taxRateBp: number;
+  /** v5.0 input VAT amount in USD cents (computed on the item subtotal). */
+  taxUsdCents: number;
+  /**
+   * Supplier payable for this invoice: item subtotal + input VAT. Landed cost
+   * is tracked separately (inventory / accrued liabilities) and is not part
+   * of the supplier balance.
+   */
+  totalDueUsdCents: number;
   lines: PurchaseLineDto[];
 }
 
@@ -137,6 +160,7 @@ const PURCHASE_SELECT = `
          p.received_at, p.total_cost_usd_cents, p.note, p.actor,
          p.client_request_id, p.created_at, p.updated_at, p.updated_by,
          p.landed_cost_usd_cents, p.landed_cost_method, p.landed_cost_note,
+         p.tax_rate_bp, p.tax_usd_cents,
          COALESCE((
            SELECT SUM(sp.amount_usd_cents) FROM supplier_payments sp
             WHERE sp.purchase_id = p.id AND sp.voided_at IS NULL
@@ -178,8 +202,13 @@ function toLineDto(row: PurchaseItemRow): PurchaseLineDto {
 function toDto(row: PurchaseRow, items: PurchaseItemRow[]): PurchaseDto {
   const paidUsdCents = row.paid_usd_cents ?? 0;
   const returnsTotalUsdCents = row.returns_total_usd_cents ?? 0;
+  const taxRateBp = row.tax_rate_bp ?? 0;
+  const taxUsdCents = row.tax_usd_cents ?? 0;
+  const totalDueUsdCents = row.total_cost_usd_cents + taxUsdCents;
+  // Returns are recorded pre-tax (unchanged semantics), so the payable
+  // balance subtracts them from the tax-inclusive invoice total.
   const balanceUsdCents = Math.max(
-    row.total_cost_usd_cents - returnsTotalUsdCents - paidUsdCents,
+    totalDueUsdCents - returnsTotalUsdCents - paidUsdCents,
     0,
   );
   const paymentStatus: 'unpaid' | 'partial' | 'paid' =
@@ -204,8 +233,26 @@ function toDto(row: PurchaseRow, items: PurchaseItemRow[]): PurchaseDto {
     landedCostMethod: row.landed_cost_method === 'qty' ? 'qty' : 'value',
     landedCostNote: row.landed_cost_note?.trim() ? row.landed_cost_note : null,
     returnsTotalUsdCents,
+    taxRateBp,
+    taxUsdCents,
+    totalDueUsdCents,
     lines: items.map(toLineDto),
   };
+}
+
+/**
+ * Input VAT for a purchase, in USD cents: half-up rounding of
+ * `base × rateBp / 10000`, where `base` is the pre-landed, pre-tax item
+ * subtotal (`Σ qty × unitCostUsdCents`). Integer math only.
+ */
+export function computePurchaseTaxUsdCents(baseUsdCents: number, rateBp: number): number {
+  if (!Number.isSafeInteger(baseUsdCents) || baseUsdCents <= 0) return 0;
+  if (!Number.isSafeInteger(rateBp) || rateBp <= 0) return 0;
+  const numerator = baseUsdCents * rateBp;
+  const tax = Number.isSafeInteger(numerator)
+    ? Math.floor((numerator + 5000) / 10000)
+    : Number((BigInt(baseUsdCents) * BigInt(rateBp) + 5000n) / 10000n);
+  return Number.isSafeInteger(tax) ? tax : Number.NaN;
 }
 
 /** Trim free text; empty/missing becomes `null` (DTO + DB form). */
@@ -317,6 +364,9 @@ function purchaseSnapshot(
     note: purchase.note,
     receivedAt: purchase.receivedAt,
     totalCostUsdCents: purchase.totalCostUsdCents,
+    taxRateBp: purchase.taxRateBp,
+    taxUsdCents: purchase.taxUsdCents,
+    totalDueUsdCents: purchase.totalDueUsdCents,
     landedCostUsdCents: purchase.landedCostUsdCents,
     landedCostMethod: purchase.landedCostMethod,
     landedCostNote: purchase.landedCostNote,
@@ -504,6 +554,21 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
   const existing = await fetchPurchaseById(db, id);
   if (!existing) return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found', { purchaseId: id });
 
+  // Effective receipt date (new) and the original invoice date must both be
+  // in an open period; check before any business row is written.
+  const now = new Date();
+  const timeZone = await storeTimezone(db);
+  const receivedAt = resolveReceivedAt(timeZone, now, data.receivedDate, existing.receivedAt);
+  const originalInstant = new Date(existing.receivedAt);
+  const originalLocalDate = Number.isNaN(originalInstant.getTime())
+    ? null
+    : businessDateInTz(originalInstant, timeZone);
+  const nextLocalDate = data.receivedDate ?? businessDateInTz(now, timeZone);
+  for (const date of new Set([originalLocalDate, nextLocalDate, receivedAt.slice(0, 10)])) {
+    const locked = await periodLockGuard(db, date);
+    if (locked) return locked;
+  }
+
   const returnsCountRow = await db
     .prepare('SELECT COUNT(*) AS n FROM purchase_returns WHERE purchase_id = ?')
     .bind(id)
@@ -544,6 +609,12 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
   if (!resolvedInput.ok) return resolvedInput.response;
   const resolvedLines = resolvedInput.lines;
   const totalCostUsdCents = resolvedInput.totalCostUsdCents;
+  const taxRateBp = data.taxRateBp ?? 0;
+  const taxUsdCents = computePurchaseTaxUsdCents(totalCostUsdCents, taxRateBp);
+  const totalDueUsdCents = totalCostUsdCents + taxUsdCents;
+  if (!Number.isSafeInteger(taxUsdCents) || !Number.isSafeInteger(totalDueUsdCents)) {
+    return fail('VALIDATION_ERROR', 422, 'Purchase tax is too large');
+  }
   const landedCost = resolveLandedCost(data.landedCost);
   const landedShares = allocateLandedCost(
     resolvedLines,
@@ -555,10 +626,10 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
     landedCostUsdCents: landedShares[index] ?? 0,
   }));
 
-  if (totalCostUsdCents < existing.paidUsdCents) {
+  if (totalDueUsdCents < existing.paidUsdCents) {
     return fail('PAID_EXCEEDS_TOTAL', 422, 'Paid amount exceeds the new invoice total', {
       paidUsdCents: existing.paidUsdCents,
-      totalUsdCents: totalCostUsdCents,
+      totalUsdCents: totalDueUsdCents,
     });
   }
 
@@ -589,9 +660,6 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
     }
   }
 
-  const now = new Date();
-  const timeZone = await storeTimezone(db);
-  const receivedAt = resolveReceivedAt(timeZone, now, data.receivedDate, existing.receivedAt);
   const actorEmail = context.data?.actor?.email ?? null;
   const updatedAt = now.toISOString();
   const invoiceRef = normalizeText(data.invoiceRef);
@@ -603,7 +671,8 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
         `UPDATE purchases
             SET supplier_id = ?, invoice_ref = ?, note = ?, received_at = ?,
                 total_cost_usd_cents = ?, updated_at = ?, updated_by = ?,
-                landed_cost_usd_cents = ?, landed_cost_method = ?, landed_cost_note = ?
+                landed_cost_usd_cents = ?, landed_cost_method = ?, landed_cost_note = ?,
+                tax_rate_bp = ?, tax_usd_cents = ?
           WHERE id = ?`,
       )
       .bind(
@@ -617,6 +686,8 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
         landedCost.amountUsdCents,
         landedCost.method,
         landedCost.note,
+        taxRateBp,
+        taxUsdCents,
         id,
       ),
     db.prepare('DELETE FROM purchase_items WHERE purchase_id = ?').bind(id),
@@ -695,6 +766,9 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
     note,
     receivedAt,
     totalCostUsdCents,
+    taxRateBp,
+    taxUsdCents,
+    totalDueUsdCents,
     landedCostUsdCents: landedCost.amountUsdCents,
     landedCostMethod: landedCost.method,
     landedCostNote: landedCost.note,
@@ -788,6 +862,16 @@ export async function onRequestDelete(context: PurchasesContext): Promise<Respon
 
   const existing = await fetchPurchaseById(db, id);
   if (!existing) return fail('PURCHASE_NOT_FOUND', 404, 'Purchase not found', { purchaseId: id });
+
+  // The original invoice date must be open before voiding/reversing it.
+  const originalInstant = new Date(existing.receivedAt);
+  const originalLocalDate = Number.isNaN(originalInstant.getTime())
+    ? null
+    : businessDateInTz(originalInstant, await storeTimezone(db));
+  for (const date of new Set([originalLocalDate, existing.receivedAt.slice(0, 10)])) {
+    const locked = await periodLockGuard(db, date);
+    if (locked) return locked;
+  }
 
   const returnsCountRow = await db
     .prepare('SELECT COUNT(*) AS n FROM purchase_returns WHERE purchase_id = ?')
@@ -989,6 +1073,16 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
     return json(replay, 200);
   }
 
+  // 1b. The receipt date (store-local and UTC posting date) must be open.
+  const timeZone = await storeTimezone(db);
+  const now = new Date();
+  const receivedAt = resolveReceivedAt(timeZone, now, data.receivedDate);
+  const localDate = data.receivedDate ?? businessDateInTz(now, timeZone);
+  for (const date of new Set([localDate, receivedAt.slice(0, 10)])) {
+    const locked = await periodLockGuard(db, date);
+    if (locked) return locked;
+  }
+
   // 2. Validate supplier + products before any write.
   const supplier = await db
     .prepare('SELECT id FROM suppliers WHERE id = ?')
@@ -1004,6 +1098,12 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
   if (!resolvedInput.ok) return resolvedInput.response;
   const resolvedLines = resolvedInput.lines;
   const totalCostUsdCents = resolvedInput.totalCostUsdCents;
+  const taxRateBp = data.taxRateBp ?? 0;
+  const taxUsdCents = computePurchaseTaxUsdCents(totalCostUsdCents, taxRateBp);
+  const totalDueUsdCents = totalCostUsdCents + taxUsdCents;
+  if (!Number.isSafeInteger(taxUsdCents) || !Number.isSafeInteger(totalDueUsdCents)) {
+    return fail('VALIDATION_ERROR', 422, 'Purchase tax is too large');
+  }
   const landedCost = resolveLandedCost(data.landedCost);
   const landedShares = allocateLandedCost(
     resolvedLines,
@@ -1015,8 +1115,6 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
     landedCostUsdCents: landedShares[index] ?? 0,
   }));
 
-  const now = new Date();
-  const receivedAt = resolveReceivedAt(await storeTimezone(db), now, data.receivedDate);
   const invoiceRef = normalizeText(data.invoiceRef);
   const note = normalizeText(data.note);
   const actorEmail = context.data.actor?.email ?? null;
@@ -1029,8 +1127,9 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
         `INSERT INTO purchases
            (supplier_id, invoice_ref, received_at, total_cost_usd_cents,
             note, actor, client_request_id,
-            landed_cost_usd_cents, landed_cost_method, landed_cost_note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            landed_cost_usd_cents, landed_cost_method, landed_cost_note,
+            tax_rate_bp, tax_usd_cents)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         data.supplierId,
@@ -1043,6 +1142,8 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
         landedCost.amountUsdCents,
         landedCost.method,
         landedCost.note,
+        taxRateBp,
+        taxUsdCents,
       ),
   ];
 

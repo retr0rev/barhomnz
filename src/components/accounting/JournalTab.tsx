@@ -29,6 +29,7 @@ import { useDebouncedValue } from '../../lib/hooks'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import accountingStrings from '../../i18n/v2/accounting'
+import costCentersStrings from '../../i18n/v2/costCenters'
 import {
   Badge,
   Button,
@@ -655,6 +656,7 @@ function JournalDetailModal({
 }) {
   const { lang } = useI18n()
   const s = tr(accountingStrings, lang)
+  const cs = tr(costCentersStrings, lang)
 
   const canReverse =
     entry !== null &&
@@ -834,7 +836,7 @@ function JournalDetailModal({
               </Badge>
             </div>
             <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
-              <table className="w-full min-w-[680px] text-start text-sm">
+              <table className="w-full min-w-[800px] text-start text-sm">
                 <thead>
                   <tr className="bg-surface-2/60 text-[11.5px] text-muted">
                     <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
@@ -845,6 +847,9 @@ function JournalDetailModal({
                     </th>
                     <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
                       {s.journalDetail.thParty}
+                    </th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      {cs.fields.costCenter}
                     </th>
                     <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
                       {s.journalDetail.thDebit}
@@ -861,6 +866,20 @@ function JournalDetailModal({
                       lang,
                     )
                     const party = linePartyText(line, s)
+                    const costCenterName = line.costCenterId != null
+                      ? localizedPair(
+                          {
+                            nameAr: line.costCenterNameAr ?? null,
+                            nameEn: line.costCenterNameEn ?? null,
+                          },
+                          lang,
+                        )
+                      : ''
+                    const costCenterText = line.costCenterId != null
+                      ? line.costCenterCode
+                        ? `${line.costCenterCode} — ${costCenterName}`
+                        : costCenterName
+                      : ''
                     return (
                       <tr key={line.id} className="border-t border-line/70 align-top">
                         <td className="px-3 py-2.5">
@@ -875,6 +894,9 @@ function JournalDetailModal({
                         <td className="px-3 py-2.5 text-[12px] text-ink">
                           {party || '—'}
                         </td>
+                        <td className="px-3 py-2.5 text-[12px] text-ink">
+                          {costCenterText || '—'}
+                        </td>
                         <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
                           {line.debitUsdCents > 0 ? formatUsd(line.debitUsdCents, lang) : '—'}
                         </td>
@@ -887,7 +909,7 @@ function JournalDetailModal({
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-line bg-surface-2/60">
-                    <td colSpan={3} className="px-3 py-2.5 text-[12px] font-semibold text-ink">
+                    <td colSpan={4} className="px-3 py-2.5 text-[12px] font-semibold text-ink">
                       {s.journalDetail.totals}
                     </td>
                     <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">

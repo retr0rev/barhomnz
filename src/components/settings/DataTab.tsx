@@ -3,7 +3,7 @@
  * local backups (legacy `BackupCard` wrapped in the v2 card chrome),
  * CSV exports, password-confirmed reset (demo / clear), and the About card.
  */
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   Archive,
   Database,
@@ -28,17 +28,26 @@ import {
 } from '../kit'
 import { BackupCard } from '../BackupCard'
 import { AboutCard } from './AboutCard'
+import { ToggleRow } from './ToggleRow'
 import { useLoad } from '../../lib/hooks'
 import {
   ApiRequestError,
   exportCsvUrl,
+  fetchSettings,
+  saveSettings,
   systemApi,
   type SystemResetMode,
 } from '../../lib/api'
 import { isDesktop, revealPath, saveUrl } from '../../lib/download'
-import { formatFileSize, formatNumber } from '../../lib/format'
+import {
+  formatDateTime,
+  formatFileSize,
+  formatNumber,
+  normalizeDigits,
+} from '../../lib/format'
 import {
   localDateStamp,
+  settingsErrorMessage,
   type SettingsStrings,
 } from './shared'
 
@@ -166,6 +175,207 @@ function BackupSection({ s }: { s: SettingsStrings }) {
       <div className="mt-4 [&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0 [&>section]:shadow-none [&>section>div:first-child]:justify-end [&>section>div:first-child>div:first-child]:hidden">
         <BackupCard />
       </div>
+    </Card>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Automatic backups (scheduled + optional cloud folder mirror)        */
+/* ------------------------------------------------------------------ */
+
+function parseBoundedIntInput(text: string, min: number, max: number): number | null {
+  const raw = normalizeDigits(text ?? '').trim()
+  if (!/^\d+$/.test(raw)) return null
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < min || value > max) return null
+  return value
+}
+
+type AutoBackupErrors = Partial<Record<'intervalHours' | 'keep' | 'extraDir', string>>
+
+function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
+  const settings = useLoad(() => fetchSettings(), [])
+  const [enabled, setEnabled] = useState(false)
+  const [intervalHours, setIntervalHours] = useState('24')
+  const [keep, setKeep] = useState('7')
+  const [extraDir, setExtraDir] = useState('')
+  const [errors, setErrors] = useState<AutoBackupErrors>({})
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    const map = settings.data
+    if (!map) return
+    setEnabled(map['backup_auto_enabled'] === '1')
+    setIntervalHours((map['backup_auto_interval_hours'] ?? '').trim() || '24')
+    setKeep((map['backup_auto_keep'] ?? '').trim() || '7')
+    setExtraDir(map['backup_extra_dir'] ?? '')
+    setErrors({})
+  }, [settings.data])
+
+  function clearError(field: keyof AutoBackupErrors) {
+    setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving) return
+
+    const nextErrors: AutoBackupErrors = {}
+    const intervalValue = parseBoundedIntInput(intervalHours, 1, 720)
+    if (intervalValue === null) nextErrors.intervalHours = s.data.autoErrInterval
+    const keepValue = parseBoundedIntInput(keep, 1, 365)
+    if (keepValue === null) nextErrors.keep = s.data.autoErrKeep
+    const rawDir = extraDir
+    const trimmedDir = rawDir.trim()
+    if (/[\u0000-\u001F\u007F]/.test(rawDir) || trimmedDir.length > 500) {
+      nextErrors.extraDir = s.data.autoErrDir
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors)
+      const first = Object.values(nextErrors).find((message) => Boolean(message))
+      if (first) toast.error(first)
+      return
+    }
+    if (intervalValue === null || keepValue === null) return
+
+    setErrors({})
+    setSaving(true)
+    try {
+      const saved = await saveSettings({
+        backup_auto_enabled: enabled ? '1' : '0',
+        backup_auto_interval_hours: String(intervalValue),
+        backup_auto_keep: String(keepValue),
+        backup_extra_dir: trimmedDir,
+      })
+      settings.setData(saved)
+      toast.success(s.data.autoSaved)
+    } catch (error) {
+      toast.error(settingsErrorMessage(error, s, s.data.autoErrGeneric))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const rawLastAt = (settings.data?.['backup_auto_last_at'] ?? '').trim()
+  const lastAtLabel = rawLastAt
+    ? Number.isFinite(new Date(rawLastAt).getTime())
+      ? formatDateTime(rawLastAt, lang)
+      : rawLastAt
+    : s.data.autoLastNever
+
+  return (
+    <Card className="p-5 sm:p-6">
+      <CardHeader
+        title={s.data.autoTitle}
+        subtitle={s.data.autoSubtitle}
+        icon={<RefreshCw className="size-5" />}
+      />
+
+      {settings.loading && !settings.data ? (
+        <div className="mt-4 space-y-2">
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      ) : settings.error && !settings.data ? (
+        <div
+          role="alert"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12.5px] text-danger"
+        >
+          <span>{s.data.autoLoadError}</span>
+          <Button size="sm" variant="secondary" onClick={() => void settings.reload()}>
+            {s.data.autoRetry}
+          </Button>
+        </div>
+      ) : (
+        <form
+          onSubmit={(event) => void handleSubmit(event)}
+          noValidate
+          className="mt-5 space-y-4"
+        >
+          <ToggleRow
+            label={s.data.autoEnabled}
+            hint={s.data.autoEnabledHint}
+            checked={enabled}
+            onChange={setEnabled}
+            disabled={saving}
+          />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field
+              label={s.data.autoInterval}
+              hint={s.data.autoIntervalHint}
+              htmlFor="auto-backup-interval"
+              error={errors.intervalHours}
+            >
+              <Input
+                id="auto-backup-interval"
+                inputMode="numeric"
+                autoComplete="off"
+                className="num"
+                dir="ltr"
+                value={intervalHours}
+                disabled={saving}
+                onChange={(event) => {
+                  setIntervalHours(event.target.value)
+                  clearError('intervalHours')
+                }}
+                invalid={Boolean(errors.intervalHours)}
+              />
+            </Field>
+            <Field
+              label={s.data.autoKeep}
+              hint={s.data.autoKeepHint}
+              htmlFor="auto-backup-keep"
+              error={errors.keep}
+            >
+              <Input
+                id="auto-backup-keep"
+                inputMode="numeric"
+                autoComplete="off"
+                className="num"
+                dir="ltr"
+                value={keep}
+                disabled={saving}
+                onChange={(event) => {
+                  setKeep(event.target.value)
+                  clearError('keep')
+                }}
+                invalid={Boolean(errors.keep)}
+              />
+            </Field>
+          </div>
+          <Field
+            label={s.data.autoExtraDir}
+            hint={s.data.autoExtraDirHint}
+            htmlFor="auto-backup-extra-dir"
+            error={errors.extraDir}
+          >
+            <Input
+              id="auto-backup-extra-dir"
+              dir="ltr"
+              autoComplete="off"
+              className="text-start font-mono text-[12.5px]"
+              placeholder={s.data.autoExtraDirPlaceholder}
+              value={extraDir}
+              disabled={saving}
+              onChange={(event) => {
+                setExtraDir(event.target.value)
+                clearError('extraDir')
+              }}
+              invalid={Boolean(errors.extraDir)}
+            />
+          </Field>
+          <p className="text-[11.5px] leading-6 text-muted">
+            {s.data.autoLastRun}{' '}
+            <span className="num font-medium text-ink">{lastAtLabel}</span>
+          </p>
+          <div className="flex justify-end border-t border-line pt-4">
+            <Button type="submit" loading={saving}>
+              {s.data.autoSave}
+            </Button>
+          </div>
+        </form>
+      )}
     </Card>
   )
 }
@@ -408,6 +618,7 @@ export function DataTab({
     <div className="space-y-4">
       <DbInfoCard s={s} lang={lang} />
       <BackupSection s={s} />
+      <AutoBackupCard s={s} lang={lang} />
       <CsvExportCard s={s} />
       {canReset ? (
         <ResetDataCard

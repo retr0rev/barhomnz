@@ -12,6 +12,12 @@ const ar = {
   title: 'المحاسبة',
   subtitle: 'دليل الحسابات والقيود اليومية والتقارير المالية والشيكات والأصول الثابتة',
   tabsAria: 'أقسام المحاسبة',
+  periodLock: {
+    title: 'الفترة المحاسبية مقفلة',
+    lockedThrough:
+      'جميع القيود والمستندات حتى تاريخ {date} مقفلة ولا يمكن إضافتها أو تعديلها أو عكسها.',
+    hint: 'لإعادة فتح الفترة، اعكس قيد الإقفال من تبويب الحسابات الختامية.',
+  },
   tabs: {
     overview: 'نظرة عامة',
     accounts: 'دليل الحسابات',
@@ -21,6 +27,13 @@ const ar = {
     closing: 'الحسابات الختامية',
     reports: 'التقارير المالية',
     parties: 'العملاء والموردون',
+    aging: 'أعمار الذمم',
+    forecast: 'التدفق النقدي المتوقع',
+    tax: 'تقرير الضريبة',
+    bank: 'التسوية البنكية',
+    costCenters: 'مراكز التكلفة',
+    budgets: 'الموازنات',
+    payroll: 'الرواتب',
     cheques: 'الشيكات',
     assets: 'الأصول الثابتة',
   },
@@ -153,6 +166,8 @@ const ar = {
       VOUCHER_NOT_FOUND: 'السند المطلوب غير موجود.',
       VOUCHER_NOT_ACTIVE: 'لا يمكن عكس سند غير نشط (معكوس مسبقاً).',
       CLOSING_EXISTS: 'توجد سنة مالية مقفلة بالفعل لهذه السنة.',
+      PERIOD_LOCKED:
+        'الفترة المحاسبية مقفلة حتى تاريخ الإقفال؛ اعكس قيد الإقفال لإعادة الفتح.',
       NOTHING_TO_CLOSE: 'لا توجد أرصدة إيرادات أو مصروفات لإقفالها في هذه الفترة.',
       CLOSING_NOT_FOUND: 'قيد الإقفال المطلوب غير موجود.',
       CLOSING_NOT_ACTIVE: 'قيد الإقفال غير نشط ولا يمكن عكسه.',
@@ -1466,6 +1481,12 @@ const en: typeof ar = {
   title: 'Accounting',
   subtitle: 'Chart of accounts, journal entries, financial reports, cheques and fixed assets',
   tabsAria: 'Accounting sections',
+  periodLock: {
+    title: 'Accounting period is locked',
+    lockedThrough:
+      'All entries and documents dated up to {date} are locked and cannot be added, edited or reversed.',
+    hint: 'To reopen the period, reverse the closing entry from the Closing Accounts tab.',
+  },
   tabs: {
     overview: 'Overview',
     accounts: 'Chart of Accounts',
@@ -1475,6 +1496,13 @@ const en: typeof ar = {
     closing: 'Closing Accounts',
     reports: 'Financial Reports',
     parties: 'Parties',
+    aging: 'Aging',
+    forecast: 'Cash forecast',
+    tax: 'Tax report',
+    bank: 'Bank reconciliation',
+    costCenters: 'Cost centers',
+    budgets: 'Budgets',
+    payroll: 'Payroll',
     cheques: 'Cheques',
     assets: 'Fixed Assets',
   },
@@ -1609,6 +1637,8 @@ const en: typeof ar = {
       VOUCHER_NOT_FOUND: 'The requested voucher was not found.',
       VOUCHER_NOT_ACTIVE: 'A non-active (already reversed) voucher cannot be reversed.',
       CLOSING_EXISTS: 'A closing entry already exists for this fiscal year.',
+      PERIOD_LOCKED:
+        'Accounting period is locked; reverse the closing entry to reopen.',
       NOTHING_TO_CLOSE: 'There are no revenue or expense balances to close for this period.',
       CLOSING_NOT_FOUND: 'The requested closing entry was not found.',
       CLOSING_NOT_ACTIVE: 'The closing entry is not active and cannot be reversed.',

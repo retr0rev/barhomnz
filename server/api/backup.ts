@@ -8,7 +8,8 @@
  * endpoints answer 501 instead of pretending to work.
  *
  *   GET  /api/backup              status + list of existing backups
- *   POST /api/backup              take a backup now
+ *   POST /api/backup              take a backup now (mirrors it to
+ *                                 `backup_extra_dir` when configured)
  *   POST /api/backup/restore      restore one file (same app data folder)
  *   POST /api/backup/delete       delete one backup file
  *   GET  /api/backup/download     raw .db download for off-machine copies
@@ -30,6 +31,8 @@ interface BackupSurface {
   dbSizeBytes: () => number
   list: () => BackupFile[]
   create: () => BackupFile
+  /** Optional mirror of one backup into an extra (cloud-synced) folder. */
+  copyExtra?: (file: string, extraDir: string) => string
   read: (name: string) => Uint8Array
   remove: (name: string) => { file: string; removed: boolean }
   restore: (name: string) => Promise<{ restoredFrom: string; safetyFile: string }>
@@ -46,6 +49,21 @@ const fileBody = z.object({ file: z.string().trim().min(1).max(160) })
 function surface(context: BackupContext): BackupSurface | null {
   const backup = context.env.BACKUP
   return backup && typeof backup.list === 'function' ? backup : null
+}
+
+/** Read the optional extra backup folder from settings; '' when unset. */
+async function readExtraDir(env: BackupContext['env']): Promise<string> {
+  const db = env.DB as DatabaseHandle | undefined
+  if (!db || typeof db.prepare !== 'function') return ''
+  try {
+    const row = await db
+      .prepare('SELECT value FROM settings WHERE key = ?')
+      .bind('backup_extra_dir')
+      .first<{ value: string }>()
+    return typeof row?.value === 'string' ? row.value.trim() : ''
+  } catch {
+    return ''
+  }
 }
 
 /** Map the server's error codes onto HTTP statuses. */
@@ -85,7 +103,28 @@ export async function onRequestPostCreate(context: BackupContext): Promise<Respo
   const backup = surface(context)
   if (!backup) return fail('BACKUP_UNAVAILABLE', 501, 'Backups are only available in the desktop app')
   try {
-    return json(backup.create(), 201)
+    const created = backup.create()
+    let extraCopy: string | null = null
+    let extraCopyError: string | null = null
+    if (typeof backup.copyExtra === 'function') {
+      const extraDir = await readExtraDir(context.env)
+      if (extraDir) {
+        try {
+          extraCopy = backup.copyExtra(created.file, extraDir)
+        } catch (error) {
+          // Best effort: the local snapshot is still valid and returned.
+          extraCopyError = error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+    return json(
+      {
+        ...created,
+        ...(extraCopy ? { extraCopy } : {}),
+        ...(extraCopyError ? { extraCopyError } : {}),
+      },
+      201,
+    )
   } catch (error) {
     return toFailure(error)
   }

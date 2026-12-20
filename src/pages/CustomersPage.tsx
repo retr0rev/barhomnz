@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react'
 import {
   HandCoins,
+  MessageCircle,
   Pencil,
   Plus,
   ReceiptText,
@@ -33,10 +34,12 @@ import { apiErrorText } from '../lib/cartV2'
 import { cn } from '../lib/cn'
 import { formatMoney, formatNumber } from '../lib/format'
 import { useLoad } from '../lib/hooks'
+import { useAppStore } from '../store/useAppStore'
 import { useI18n } from '../i18n'
 import { fill, tr } from '../i18n/v2/tr'
 import customersStrings from '../i18n/v2/customers'
 import {
+  Badge,
   Button,
   Card,
   CardHeader,
@@ -50,7 +53,10 @@ import {
 import { customerDisplayBalance } from '../components/customers/balance'
 import { CollectDebtModal } from '../components/customers/CollectDebtModal'
 import { CustomerModal, type CustomerPrefill } from '../components/customers/CustomerModal'
-import { CustomerStatementModal } from '../components/customers/CustomerStatementModal'
+import {
+  buildWhatsAppLink,
+  CustomerStatementModal,
+} from '../components/customers/CustomerStatementModal'
 import { SupplierImportModal } from '../components/customers/SupplierImportModal'
 
 interface CustomerModalState {
@@ -61,6 +67,11 @@ interface CustomerModalState {
 export default function CustomersPage() {
   const { lang } = useI18n()
   const s = tr(customersStrings, lang)
+  const storeSettings = useAppStore((state) => state.settings)
+  const shopName =
+    lang === 'ar'
+      ? storeSettings?.shopNameAr || storeSettings?.shopNameEn || 'Barhomnz'
+      : storeSettings?.shopNameEn || storeSettings?.shopNameAr || 'Barhomnz'
 
   const load = useLoad<CustomerDto[]>(() => customersApi.list(), [])
   const rows = useMemo(() => load.data ?? [], [load.data])
@@ -359,6 +370,27 @@ export default function CustomersPage() {
                     const blockedHint = fill(s.delete.blockedHint, {
                       balance: formatMoney(balance, 'USD', lang),
                     })
+                    const limit =
+                      typeof customer.creditLimitUsdCents === 'number' &&
+                      customer.creditLimitUsdCents > 0
+                        ? customer.creditLimitUsdCents
+                        : null
+                    const overLimit = limit !== null && balance > limit
+                    const termDays =
+                      typeof customer.paymentTermDays === 'number'
+                        ? customer.paymentTermDays
+                        : 0
+                    const reminderMessage = fill(s.table.whatsappReminder, {
+                      shop: shopName,
+                      customer: customer.name,
+                      balance: formatMoney(balance, 'USD', lang),
+                    })
+                    const whatsappLink = buildWhatsAppLink(customer.phone, reminderMessage)
+                    const whatsappTitle = !customer.phone
+                      ? s.actions.whatsappNoPhone
+                      : whatsappLink
+                        ? s.actions.whatsapp
+                        : s.actions.whatsappInvalidPhone
                     return (
                       <tr
                         key={customer.id}
@@ -432,6 +464,33 @@ export default function CustomersPage() {
                                 : s.table.legacyBadge}
                             </div>
                           )}
+                          <div className="mt-1 flex flex-wrap items-center justify-end gap-1">
+                            <span
+                              className={cn(
+                                'num whitespace-nowrap text-[10px]',
+                                overLimit ? 'font-semibold text-danger' : 'text-muted',
+                              )}
+                            >
+                              {limit !== null
+                                ? fill(s.table.creditLimit, {
+                                    limit: formatMoney(limit, 'USD', lang),
+                                  })
+                                : s.table.noLimit}
+                            </span>
+                            {overLimit ? (
+                              <Badge
+                                tone="danger"
+                                className="px-1.5 py-0 text-[10px] leading-4"
+                              >
+                                {s.table.overLimit}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="mt-0.5 text-[10px] text-muted">
+                            {termDays > 0
+                              ? fill(s.table.termDays, { days: termDays })
+                              : s.table.termNone}
+                          </div>
                         </td>
                         <td className="px-3.5 py-3 align-top">
                           <div className="flex items-center justify-end gap-0.5">
@@ -458,6 +517,23 @@ export default function CustomersPage() {
                               className="text-muted hover:text-brand"
                             >
                               <HandCoins className="size-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={fill(s.actions.whatsappAria, {
+                                name: customer.name,
+                              })}
+                              title={whatsappTitle}
+                              disabled={!whatsappLink}
+                              onClick={() => {
+                                if (whatsappLink) {
+                                  window.open(whatsappLink, '_blank', 'noopener,noreferrer')
+                                }
+                              }}
+                              className="text-muted hover:text-brand"
+                            >
+                              <MessageCircle className="size-4" />
                             </Button>
                             <Button
                               variant="ghost"

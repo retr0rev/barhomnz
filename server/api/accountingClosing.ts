@@ -24,6 +24,7 @@ import {
 } from '../../shared/v4-accounting';
 import {
   AccountingError,
+  assertPeriodOpen,
   createJournalEntry,
   reverseEntry,
   systemAccountId,
@@ -505,6 +506,10 @@ async function handleCreate(context: AccountingContext): Promise<Response> {
         });
       }
 
+      // Closing through a date that a prior active closing already locks is
+      // rejected; a closing for the next open period passes.
+      await assertPeriodOpen(db, to);
+
       const preview = await computeClosingPreview(db, from, to);
       if (preview.revenue.length === 0 && preview.expense.length === 0) {
         throw new AccountingError('NOTHING_TO_CLOSE', 422, 'There are no revenue or expense balances to close for this period', {
@@ -666,10 +671,14 @@ async function handleReverse(context: AccountingContext, path: ResourcePath): Pr
       }
 
       const reason = normalizeText(parsed.data.note ?? null) ?? undefined;
+      // Reversing the active closing is the supported way to reopen a locked
+      // period, so it bypasses the period lock even when today (or the closing
+      // date itself) is within the locked range.
       const reversalId = await reverseEntry(db, Number(row.entry_id), {
         date: entryDate,
         reason,
         createdBy,
+        ignorePeriodLock: true,
       });
       if (reversalId === null || reversalId === undefined) {
         throw new AccountingError('ENTRY_NOT_REVERSIBLE', 422, 'Closing journal entry cannot be reversed', {

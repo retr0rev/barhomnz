@@ -10,6 +10,7 @@ import { UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { ApiRequestError, customersApi, type CustomerDto } from '../../lib/api'
 import { apiErrorText } from '../../lib/cartV2'
+import { parseMoneyInput, toMajorInput } from '../../lib/format'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import customersStrings from '../../i18n/v2/customers'
@@ -43,6 +44,8 @@ interface FieldErrors {
   email?: string
   address?: string
   notes?: string
+  creditLimit?: string
+  paymentTermDays?: string
 }
 
 export function CustomerModal({
@@ -61,6 +64,8 @@ export function CustomerModal({
   const [email, setEmail] = useState('')
   const [address, setAddress] = useState('')
   const [notes, setNotes] = useState('')
+  const [creditLimit, setCreditLimit] = useState('')
+  const [paymentTermDays, setPaymentTermDays] = useState('0')
   const [errors, setErrors] = useState<FieldErrors>({})
   const [apiError, setApiError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -75,12 +80,23 @@ export function CustomerModal({
     setEmail(source?.email ?? '')
     setAddress(source?.address ?? '')
     setNotes(source?.notes ?? '')
+    if (customer) {
+      setCreditLimit(
+        typeof customer.creditLimitUsdCents === 'number'
+          ? toMajorInput(customer.creditLimitUsdCents, 'USD')
+          : '',
+      )
+      setPaymentTermDays(String(customer.paymentTermDays ?? 0))
+    } else {
+      setCreditLimit('')
+      setPaymentTermDays('0')
+    }
     setErrors({})
     setApiError(null)
     setSubmitting(false)
   }, [open, customer, prefill])
 
-  const validate = (): boolean => {
+  const validate = (): { creditLimitUsdCents: number | null; paymentTermDays: number } | null => {
     const next: FieldErrors = {}
     const trimmedName = name.trim()
     if (!trimmedName) next.name = s.modal.nameRequired
@@ -89,13 +105,42 @@ export function CustomerModal({
     if (email.trim().length > 160) next.email = fill(s.modal.maxLength, { max: 160 })
     if (address.trim().length > 240) next.address = fill(s.modal.maxLength, { max: 240 })
     if (notes.trim().length > 1000) next.notes = fill(s.modal.maxLength, { max: 1000 })
+
+    const trimmedLimit = creditLimit.trim()
+    let parsedLimit: number | null = null
+    if (trimmedLimit !== '') {
+      const cents = parseMoneyInput(trimmedLimit, 'USD')
+      if (!Number.isFinite(cents) || !Number.isSafeInteger(cents) || cents < 0) {
+        next.creditLimit = s.modal.creditLimitInvalid
+      } else {
+        parsedLimit = cents
+      }
+    }
+
+    const trimmedTerm = paymentTermDays.trim()
+    let parsedTerm = 0
+    if (trimmedTerm !== '') {
+      if (!/^\d+$/.test(trimmedTerm)) {
+        next.paymentTermDays = s.modal.paymentTermDaysInvalid
+      } else {
+        const value = Number(trimmedTerm)
+        if (!Number.isSafeInteger(value) || value < 0 || value > 365) {
+          next.paymentTermDays = s.modal.paymentTermDaysInvalid
+        } else {
+          parsedTerm = value
+        }
+      }
+    }
+
     setErrors(next)
-    return Object.keys(next).length === 0
+    if (Object.keys(next).length > 0) return null
+    return { creditLimitUsdCents: parsedLimit, paymentTermDays: parsedTerm }
   }
 
   const submit = async () => {
     if (submitting) return
-    if (!validate()) return
+    const validated = validate()
+    if (!validated) return
     setSubmitting(true)
     setApiError(null)
     const input = {
@@ -104,6 +149,8 @@ export function CustomerModal({
       email: email.trim() ? email.trim() : null,
       address: address.trim() ? address.trim() : null,
       notes: notes.trim() ? notes.trim() : null,
+      creditLimitUsdCents: validated.creditLimitUsdCents,
+      paymentTermDays: validated.paymentTermDays,
     }
     try {
       const saved = customer
@@ -205,6 +252,55 @@ export function CustomerModal({
               placeholder={s.modal.emailPlaceholder}
               aria-label={s.modal.email}
               invalid={Boolean(errors.email)}
+            />
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field
+            label={s.modal.creditLimit}
+            error={errors.creditLimit}
+            hint={s.modal.creditLimitHint}
+            htmlFor="customer-credit-limit"
+          >
+            <Input
+              id="customer-credit-limit"
+              value={creditLimit}
+              inputMode="decimal"
+              dir="ltr"
+              className="num"
+              maxLength={20}
+              onChange={(event) => {
+                setCreditLimit(event.target.value)
+                if (errors.creditLimit) setErrors((prev) => ({ ...prev, creditLimit: undefined }))
+              }}
+              placeholder={s.modal.creditLimitPlaceholder}
+              aria-label={s.modal.creditLimit}
+              invalid={Boolean(errors.creditLimit)}
+            />
+          </Field>
+          <Field
+            label={s.modal.paymentTermDays}
+            error={errors.paymentTermDays}
+            hint={s.modal.paymentTermDaysHint}
+            htmlFor="customer-payment-term"
+          >
+            <Input
+              id="customer-payment-term"
+              value={paymentTermDays}
+              inputMode="numeric"
+              dir="ltr"
+              className="num"
+              maxLength={3}
+              onChange={(event) => {
+                setPaymentTermDays(event.target.value)
+                if (errors.paymentTermDays) {
+                  setErrors((prev) => ({ ...prev, paymentTermDays: undefined }))
+                }
+              }}
+              placeholder={s.modal.paymentTermDaysPlaceholder}
+              aria-label={s.modal.paymentTermDays}
+              invalid={Boolean(errors.paymentTermDays)}
             />
           </Field>
         </div>

@@ -114,6 +114,9 @@ const ar = {
     noMatchDesc: 'جرّب كلمة بحث أخرى.',
     noContact: 'لا توجد بيانات تواصل',
     balanceLabel: 'الرصيد',
+    creditLimit: 'الحد الائتماني: {limit}',
+    noLimit: 'بدون حد ائتماني',
+    paymentTerm: 'مهلة السداد: {days} يوم',
     pickAria: 'اختيار العميل {name}',
     quickAdd: 'عميل جديد',
     backToList: 'العودة للقائمة',
@@ -153,6 +156,8 @@ const ar = {
     invalidPayment: 'توزيع الدفعات غير صالح.',
     customerRequired: 'البيع الآجل واستبدال النقاط يتطلبان اختيار عميل.',
     customerNotFound: 'العميل المحدد غير موجود — اختر عميلًا آخر.',
+    creditLimitExceeded:
+      'تجاوزت الفاتورة الحد الائتماني المسموح لهذا العميل — راجع الحد أو حصّل جزءًا من الرصيد.',
     zeroTotalShamcash: 'لا يمكن استخدام شام كاش لفاتورة بإجمالي صفر.',
     insufficientStock: 'الكمية المتوفرة في المخزون لا تكفي — راجع السلة.',
     productNotFound: 'أحد المنتجات لم يعد موجودًا — راجع السلة.',
@@ -241,6 +246,7 @@ const ar = {
       'البيع الآجل لا يستلم نقدًا؛ يُضاف كامل مبلغ الفاتورة إلى حساب العميل (ذمم مدينة).',
     creditCustomerRequired: 'اختر عميلًا أولًا لتسجيل البيع الآجل.',
     creditReady: 'سيُضاف المبلغ إلى حساب {customer} (آجل).',
+    creditLimitHint: 'الحد الائتماني للعميل: {limit} · الرصيد الحالي: {balance}',
     creditAmountRequired: 'أدخل مبلغًا أكبر من صفر للدفعة الآجلة.',
     creditSameCurrencyError:
       'الدفع الآجل متاح فقط عندما تكون جميع الدفعات بعملة الفاتورة.',
@@ -414,6 +420,9 @@ const en: typeof ar = {
     noMatchDesc: 'Try a different search.',
     noContact: 'No contact details',
     balanceLabel: 'Balance',
+    creditLimit: 'Credit limit: {limit}',
+    noLimit: 'No credit limit',
+    paymentTerm: 'Payment term: {days} days',
     pickAria: 'Choose customer {name}',
     quickAdd: 'New customer',
     backToList: 'Back to list',
@@ -453,6 +462,8 @@ const en: typeof ar = {
     invalidPayment: 'The payment split is not valid.',
     customerRequired: 'Credit sales and points redemption need a customer.',
     customerNotFound: 'The selected customer was not found — pick another customer.',
+    creditLimitExceeded:
+      'This sale exceeds the customer credit limit — review the limit or collect part of the balance.',
     zeroTotalShamcash: 'ShamCash cannot be used for a zero-total invoice.',
     insufficientStock: 'Not enough stock — review the cart.',
     productNotFound: 'A product no longer exists — review the cart.',
@@ -542,6 +553,7 @@ const en: typeof ar = {
       'Credit sales take no cash; the full invoice amount is added to the customer account (accounts receivable).',
     creditCustomerRequired: 'Choose a customer first to record a credit sale.',
     creditReady: 'The amount will be added to {customer}’s account (credit).',
+    creditLimitHint: 'Customer credit limit: {limit} · Current balance: {balance}',
     creditAmountRequired: 'Enter an amount greater than zero for the credit payment.',
     creditSameCurrencyError:
       'Credit payment is only available when all payments use the invoice currency.',

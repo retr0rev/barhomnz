@@ -31,8 +31,10 @@ import { z } from 'zod';
 import { parseBody } from '../../shared/validation';
 import type { Actor } from './_lib/auth';
 import { writeAudit, type AuditEntry } from './_lib/audit';
+import { periodLockGuard } from './_lib/accountingExtras';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
 
 export interface StocktakesEnv {
   DB: DatabaseHandle;
@@ -669,6 +671,16 @@ async function handleComplete(context: StocktakesContext): Promise<Response> {
 
   const body = await parseCompleteBody(context.request);
   if (!body.ok) return body.response;
+
+  // Completing creates inventory adjustments dated today.
+  const now = new Date();
+  for (const date of new Set([
+    now.toISOString().slice(0, 10),
+    businessDateInTz(now, await storeTimezone(db)),
+  ])) {
+    const locked = await periodLockGuard(db, date);
+    if (locked) return locked;
+  }
 
   const { results: itemRows } = await db
     .prepare(

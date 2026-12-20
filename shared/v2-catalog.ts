@@ -37,6 +37,14 @@ function optionalText(max: number) {
 /** Idempotency key: required, non-empty after trimming. */
 const clientRequestId = z.string().trim().min(1).max(128);
 
+/** Payment term in whole days (0..365, safe integer). */
+const paymentTermDays = z
+  .number()
+  .int()
+  .min(0)
+  .max(365)
+  .refine((value) => Number.isSafeInteger(value), 'must be a safe integer');
+
 /** Categories and products require at least one localized name. */
 function requireNamePair(
   data: { nameEn?: string | null; nameAr?: string | null },
@@ -193,6 +201,8 @@ export const supplierCreateV2 = z.object({
   active: z.boolean().optional(),
   email: optionalText(160),
   address: optionalText(240),
+  /** v5.0 payment term in days (0..365). */
+  paymentTermDays: paymentTermDays.optional(),
 });
 export type SupplierCreateV2Input = z.infer<typeof supplierCreateV2>;
 
@@ -204,6 +214,7 @@ export const supplierPatchV2 = z.object({
   active: z.boolean().optional(),
   email: optionalText(160),
   address: optionalText(240),
+  paymentTermDays: paymentTermDays.optional(),
 });
 export type SupplierPatchV2Input = z.infer<typeof supplierPatchV2>;
 

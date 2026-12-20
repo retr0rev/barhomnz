@@ -14,6 +14,7 @@ import {
   Download,
   FileText,
   History,
+  Layers,
   PackageSearch,
   PackageX,
   RefreshCw,
@@ -55,6 +56,7 @@ import { useI18n } from '../i18n'
 import { useAppStore } from '../store/useAppStore'
 import strings from '../i18n/v2/inventory'
 import reportsStrings from '../i18n/v2/reports'
+import advancedStrings from '../i18n/v2/inventoryAdvanced'
 import {
   Badge,
   Button,
@@ -63,11 +65,16 @@ import {
   EmptyState,
   Input,
   PageHeader,
+  Segmented,
   Select,
   Skeleton,
   StatCard,
 } from '../components/kit'
 import { AdjustStockModal } from '../components/inventory/AdjustStockModal'
+import { InventoryValuationView } from '../components/inventory/InventoryValuationView'
+import { WarehousesView } from '../components/inventory/WarehousesView'
+
+type InventoryView = 'stock' | 'valuation' | 'warehouses'
 
 /* -------------------------------------------------------------------------- */
 /*  Helpers                                                                    */
@@ -192,6 +199,7 @@ export default function InventoryPage({
 }) {
   const { lang } = useI18n()
   const t = tr(strings, lang)
+  const adv = tr(advancedStrings, lang)
   const settings = useAppStore((state) => state.settings)
   const bumpData = useAppStore((state) => state.bumpData)
   const globalThreshold = settings?.lowStockThreshold ?? 0
@@ -214,6 +222,9 @@ export default function InventoryPage({
   const movementsFatal = movementsState.error !== null && movementsState.data === null
   const statsLoading = productsLoading && kpisLoading
 
+  const [view, setView] = useState<InventoryView>(() =>
+    params?.view === 'valuation' || params?.view === 'warehouses' ? params.view : 'stock',
+  )
   const [kindFilter, setKindFilter] = useState<MovementKind | 'all'>('all')
   const [movementQuery, setMovementQuery] = useState('')
   const [onlyLow, setOnlyLow] = useState(() => params?.filter === 'low')
@@ -420,34 +431,66 @@ export default function InventoryPage({
           }
         />
 
-        {topError ? (
-          <InlineRefreshError
-            message={fill(t.errors.refreshFailed, { message: topError })}
-            retryLabel={t.errors.retry}
-            onRetry={retryAll}
-          />
-        ) : null}
-
-        {productsFatal ? (
-          <Card>
-            <EmptyState
-              icon={<TriangleAlert className="size-6" />}
-              title={t.errors.loadFailed}
-              description={productsState.error ?? undefined}
-              action={
-                <Button
-                  variant="secondary"
-                  icon={<RefreshCw className="size-4" />}
-                  onClick={retryAll}
-                >
-                  {t.errors.retry}
-                </Button>
-              }
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label={adv.views.aria}>
+            <Segmented<InventoryView>
+              value={view}
+              onChange={setView}
+              options={[
+                {
+                  value: 'stock',
+                  label: adv.views.stock,
+                  icon: <PackageSearch className="size-3.5" />,
+                },
+                {
+                  value: 'valuation',
+                  label: adv.views.valuation,
+                  icon: <Layers className="size-3.5" />,
+                },
+                {
+                  value: 'warehouses',
+                  label: adv.views.warehouses,
+                  icon: <Warehouse className="size-3.5" />,
+                },
+              ]}
             />
-          </Card>
+          </div>
+        </div>
+
+        {view === 'valuation' ? (
+          <InventoryValuationView />
+        ) : view === 'warehouses' ? (
+          <WarehousesView />
         ) : (
           <>
-            <div className="stagger-children grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
+            {topError ? (
+              <InlineRefreshError
+                message={fill(t.errors.refreshFailed, { message: topError })}
+                retryLabel={t.errors.retry}
+                onRetry={retryAll}
+              />
+            ) : null}
+
+            {productsFatal ? (
+              <Card>
+                <EmptyState
+                  icon={<TriangleAlert className="size-6" />}
+                  title={t.errors.loadFailed}
+                  description={productsState.error ?? undefined}
+                  action={
+                    <Button
+                      variant="secondary"
+                      icon={<RefreshCw className="size-4" />}
+                      onClick={retryAll}
+                    >
+                      {t.errors.retry}
+                    </Button>
+                  }
+                />
+              </Card>
+            ) : (
+              <>
+                <div className="stagger-children grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
               <StatCard
                 label={t.stats.costValue}
                 countValue={stats.cost}
@@ -905,6 +948,8 @@ export default function InventoryPage({
                 </Card>
               </div>
             </div>
+              </>
+            )}
           </>
         )}
       </div>

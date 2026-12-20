@@ -10,7 +10,7 @@
 import type { Actor } from './auth';
 import { writeAudit, type AuditEntry } from './audit';
 import { fail } from './errors';
-import { AccountingError } from '../../accounting/posting';
+import { AccountingError, assertPeriodOpen } from '../../accounting/posting';
 
 export interface AccountingActor extends Actor {
   username?: string | null;
@@ -170,6 +170,26 @@ export function accountingErrorResponse(err: unknown): Response | null {
 export function internalErrorResponse(err: unknown, scope: string): Response {
   console.error(`[accounting] ${scope} failed`, err);
   return fail('INTERNAL_ERROR', 500, 'Internal server error');
+}
+
+/**
+ * Early period-lock guard for write handlers: returns a `PERIOD_LOCKED`
+ * envelope (423) when `date` is locked, or null when the write may proceed.
+ */
+export async function periodLockGuard(
+  db: DatabaseHandle,
+  date: string | null | undefined,
+): Promise<Response | null> {
+  if (typeof date !== 'string') return null;
+  try {
+    await assertPeriodOpen(db, date);
+    return null;
+  } catch (err) {
+    return (
+      accountingErrorResponse(err) ??
+      fail('INTERNAL_ERROR', 500, 'Failed to check accounting period lock')
+    );
+  }
 }
 
 export interface ActiveEntryRef {

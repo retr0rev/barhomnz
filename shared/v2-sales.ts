@@ -48,6 +48,17 @@ function optionalText(max: number) {
   return z.string().trim().max(max).nullable().optional();
 }
 
+/** Payment term in whole days (0..365, safe integer). */
+const paymentTermDays = z
+  .number()
+  .int()
+  .min(0)
+  .max(365)
+  .refine((value) => Number.isSafeInteger(value), 'must be a safe integer');
+
+/** Optional USD-cent credit limit: absent = untouched, null = no limit. */
+const creditLimitUsdCents = nonNegativeInt.nullable().optional();
+
 export const DEBT_PAYMENT_METHODS = [
   'cash',
   'shamcash',
@@ -182,6 +193,9 @@ export const customerCreate = z.object({
   email: optionalText(160),
   address: optionalText(240),
   notes: optionalText(1000),
+  /** v5.0 credit terms & limit (`null` = no limit). */
+  creditLimitUsdCents,
+  paymentTermDays: paymentTermDays.optional(),
 });
 export type CustomerCreateInput = z.infer<typeof customerCreate>;
 
@@ -192,6 +206,8 @@ export const customerUpdate = z.object({
   email: optionalText(160),
   address: optionalText(240),
   notes: optionalText(1000),
+  creditLimitUsdCents,
+  paymentTermDays: paymentTermDays.optional(),
 });
 export type CustomerUpdateInput = z.infer<typeof customerUpdate>;
 

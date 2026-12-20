@@ -24,8 +24,10 @@
 import { openingImportCreate, parseBody } from '../../../shared/validation';
 import type { ProductUnit } from '../../../shared/types';
 import type { Actor } from '../_lib/auth';
+import { periodLockGuard } from '../_lib/accountingExtras';
 import { dbFromEnv } from '../_lib/db';
 import { fail, json } from '../_lib/errors';
+import { businessDateInTz, storeTimezone } from '../_lib/shiftMath';
 import {
   baseCostCeil,
   baseUnitFor,
@@ -84,6 +86,17 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
   const db = dbFromEnv(context.env);
   const actorEmail = context.data.actor?.email ?? null;
   const rows = data.rows;
+
+  // Opening receipts are dated today; guard before any supplier/category/
+  // product/purchase rows are created so a locked period leaves no partials.
+  const now = new Date();
+  for (const date of new Set([
+    now.toISOString().slice(0, 10),
+    businessDateInTz(now, await storeTimezone(db)),
+  ])) {
+    const locked = await periodLockGuard(db, date);
+    if (locked) return locked;
+  }
 
   /* ------------------------------------------------------------------ */
   /* Supplier + category resolution (create what is missing, once)      */
@@ -368,7 +381,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
 
   const invoiceRef = normalizeText(data.invoiceRef);
   const note = normalizeText(data.note);
-  const receivedAt = new Date().toISOString();
+  const receivedAt = now.toISOString();
   const posted: Array<{
     id: number;
     supplierId: number;

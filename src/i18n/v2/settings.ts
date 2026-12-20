@@ -408,6 +408,31 @@ const ar = {
     backupTitle: 'النسخ الاحتياطي',
     backupSubtitle:
       'لقطات محلية لقاعدة البيانات: أنشئ نسخة، احفظ نسخة خارج الجهاز، أو استعد نسخة سابقة',
+    autoTitle: 'النسخ الاحتياطي التلقائي',
+    autoSubtitle:
+      'نسخ مجدولة لبياناتك مع إمكانية نسخها إلى مجلد متزامن مع السحابة',
+    autoEnabled: 'تمكين النسخ الاحتياطي التلقائي',
+    autoEnabledHint:
+      'يُنشئ الخادم نسخة تلقائية باسم auto-* عند كل استحقاق ويحذف النسخ القديمة وفق الحد.',
+    autoInterval: 'الدورة (بالساعات)',
+    autoIntervalHint: 'من 1 إلى 720 ساعة (24 = يوميًا).',
+    autoKeep: 'عدد النسخ التلقائية المحفوظة',
+    autoKeepHint: 'من 1 إلى 365 نسخة؛ تُحذف الأقدم تلقائيًا.',
+    autoExtraDir: 'مجلد النسخ الإضافي (اختياري)',
+    autoExtraDirHint:
+      'مجلد متزامن مع السحابة مثل OneDrive أو Google Drive؛ تُنسخ إليه كل نسخة احتياطية يدوية وتلقائية (حتى 500 حرف).',
+    autoExtraDirPlaceholder: 'مثال: C:\\Users\\Name\\OneDrive\\BarhomnzBackups',
+    autoLastRun: 'آخر نسخة تلقائية:',
+    autoLastNever: 'لم تُنفَّذ بعد',
+    autoSave: 'حفظ إعدادات النسخ التلقائي',
+    autoSaved: 'تم حفظ إعدادات النسخ الاحتياطي التلقائي.',
+    autoLoadError: 'تعذّر تحميل إعدادات النسخ الاحتياطي التلقائي.',
+    autoRetry: 'إعادة المحاولة',
+    autoErrInterval: 'أدخل عدد ساعات صحيحًا بين 1 و720.',
+    autoErrKeep: 'أدخل عدد نسخ صحيحًا بين 1 و365.',
+    autoErrDir:
+      'المسار يجب ألا يتجاوز 500 حرف وألا يحتوي أسطرًا جديدة أو رموز تحكم.',
+    autoErrGeneric: 'تعذّر حفظ إعدادات النسخ التلقائي. حاول مجددًا.',
     csvTitle: 'تصدير البيانات (CSV)',
     csvSubtitle: 'ملفات متوافقة مع Excel وتُفتح بالعربية بشكل صحيح',
     csvKinds: {
@@ -877,6 +902,31 @@ const en: typeof ar = {
     backupTitle: 'Backups',
     backupSubtitle:
       'Local snapshots of the database: create one, save a copy off this device, or restore a previous snapshot',
+    autoTitle: 'Automatic backups',
+    autoSubtitle:
+      'Scheduled snapshots of your data, optionally mirrored to a cloud-synced folder',
+    autoEnabled: 'Enable automatic backups',
+    autoEnabledHint:
+      'The server creates an auto-* snapshot when due and removes old automatic snapshots beyond the keep limit.',
+    autoInterval: 'Interval (hours)',
+    autoIntervalHint: '1 to 720 hours (24 = daily).',
+    autoKeep: 'Automatic snapshots to keep',
+    autoKeepHint: '1 to 365 snapshots; the oldest are deleted automatically.',
+    autoExtraDir: 'Extra backup folder (optional)',
+    autoExtraDirHint:
+      'A cloud-synced folder such as OneDrive or Google Drive; every manual and automatic backup is copied there (up to 500 characters).',
+    autoExtraDirPlaceholder: 'Example: C:\\Users\\Name\\OneDrive\\BarhomnzBackups',
+    autoLastRun: 'Last automatic backup:',
+    autoLastNever: 'Not run yet',
+    autoSave: 'Save automatic backup settings',
+    autoSaved: 'Automatic backup settings saved.',
+    autoLoadError: 'Could not load the automatic backup settings.',
+    autoRetry: 'Retry',
+    autoErrInterval: 'Enter a whole number of hours between 1 and 720.',
+    autoErrKeep: 'Enter a whole number of snapshots between 1 and 365.',
+    autoErrDir:
+      'The folder must not exceed 500 characters and must not contain line breaks or control characters.',
+    autoErrGeneric: 'Could not save the automatic backup settings. Try again.',
     csvTitle: 'Export data (CSV)',
     csvSubtitle: 'Excel-compatible files that open correctly in Arabic',
     csvKinds: {

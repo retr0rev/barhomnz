@@ -87,6 +87,26 @@ function parseQty(raw: string): number | null {
   return Number.isSafeInteger(qty) && qty > 0 ? qty : null
 }
 
+/** Parse a tax percentage input ("15", "7.5", blank = 0) to basis points (0..10000). */
+function parseTaxRateToBp(raw: string): number | null {
+  const value = raw.trim()
+  if (!value) return 0
+  if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return null
+  const [whole, fraction = ''] = value.split('.')
+  const bp = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
+  return Number.isSafeInteger(bp) && bp >= 0 && bp <= 10000 ? bp : null
+}
+
+/** Format stored basis points as a compact percent input ("1500" -> "15"). */
+function taxRateBpToInput(bp: number | undefined): string {
+  const safe =
+    typeof bp === 'number' && Number.isFinite(bp)
+      ? Math.max(0, Math.min(10000, Math.trunc(bp)))
+      : 0
+  if (safe === 0) return ''
+  return (safe / 100).toFixed(2).replace(/\.?0+$/, '')
+}
+
 type PendingPurchaseRequest =
   | { kind: 'create'; payload: PurchaseInput }
   | { kind: 'edit'; id: number; payload: PurchaseUpdateInput }
@@ -144,6 +164,7 @@ export function PurchaseInvoiceModal({
     purchase?.landedCostMethod === 'qty' ? 'qty' : 'value',
   )
   const [landedNote, setLandedNote] = useState(purchase?.landedCostNote ?? '')
+  const [taxRate, setTaxRate] = useState(() => taxRateBpToInput(purchase?.taxRateBp))
   const [lines, setLines] = useState<LineDraft[]>(() =>
     purchase
       ? purchase.lines.map((line) => {
@@ -218,7 +239,13 @@ export function PurchaseInvoiceModal({
     return { cents, error: null as string | null }
   }, [landedAmount, s.landedErr])
   const landedCents = landedParsed.cents ?? 0
-  const grandTotalUsdCents = totalUsdCents + landedCents
+  const taxRateBp = useMemo(() => parseTaxRateToBp(taxRate), [taxRate])
+  const taxRateError = taxRateBp === null ? s.taxErr : null
+  // Same half-up integer formula as the server (tax on pre-landed subtotal).
+  const taxUsdCents =
+    taxRateBp === null ? 0 : Math.floor((totalUsdCents * taxRateBp + 5000) / 10000)
+  const grandTotalUsdCents = totalUsdCents + landedCents + taxUsdCents
+  const taxRateLabel = taxRateBp !== null && taxRateBp > 0 ? `${taxRateBp / 100}%` : ''
 
   // A payload edit after a definitive rejection is a new intent: drop the old
   // idempotency key so the corrected retry cannot replay the rejected receipt.
@@ -231,6 +258,7 @@ export function PurchaseInvoiceModal({
     landedAmount,
     landedMethod,
     landedNote,
+    taxRate,
     ...lines.map(
       (line) => `${line.key}:${line.productId}:${line.qty}:${line.unit}:${line.unitCost}`,
     ),
@@ -328,6 +356,7 @@ export function PurchaseInvoiceModal({
       if (entry.cost === null) return s.errCost
     }
     if (landedParsed.error) return landedParsed.error
+    if (taxRateError) return taxRateError
     return null
   }
 
@@ -358,6 +387,8 @@ export function PurchaseInvoiceModal({
         method: landedMethod,
         note: landedNote.trim() || null,
       },
+      // Always sent (even when 0) so an edit can clear a previous tax rate.
+      taxRateBp: taxRateBp ?? 0,
     }
     const request: PendingPurchaseRequest = purchase
       ? { kind: 'edit', id: purchase.id, payload: sharedFields }
@@ -797,6 +828,49 @@ export function PurchaseInvoiceModal({
           </div>
         </section>
 
+        <section>
+          <SectionTitle>{s.taxSection}</SectionTitle>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
+            <Field
+              label={s.taxRate}
+              htmlFor="purchase-tax-rate"
+              error={taxRateError}
+              hint={s.taxHint}
+            >
+              <Input
+                id="purchase-tax-rate"
+                inputMode="decimal"
+                className="num"
+                trailing={
+                  <span className="text-[12px] font-medium text-muted" aria-hidden="true">
+                    %
+                  </span>
+                }
+                value={taxRate}
+                disabled={locked}
+                onChange={(event) => setTaxRate(event.target.value)}
+                placeholder={s.taxRatePlaceholder}
+                invalid={!!taxRateError}
+                autoComplete="off"
+              />
+            </Field>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-end pb-1 text-[12px] leading-5 text-muted">
+              <span>
+                {s.taxAmount}:{' '}
+                <span className="num font-medium text-ink">
+                  {formatMoney(taxUsdCents, 'USD', lang)}
+                </span>
+              </span>
+              <span>
+                {s.totalWithTax}:{' '}
+                <span className="num font-semibold text-ink">
+                  {formatMoney(grandTotalUsdCents, 'USD', lang)}
+                </span>
+              </span>
+            </div>
+          </div>
+        </section>
+
         <div className="flex justify-end">
           <div className="w-full rounded-2xl border border-line bg-surface-2/60 p-4 sm:w-[310px]">
             <div className="flex items-center justify-between text-[12px] leading-5 text-muted">
@@ -808,12 +882,23 @@ export function PurchaseInvoiceModal({
               <span className="num text-ink">{formatMoney(landedCents, 'USD', lang)}</span>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[12px] leading-5 text-muted">
+              <span>
+                {s.taxRow}
+                {taxRateLabel ? ` (${taxRateLabel})` : ''}
+              </span>
+              <span className="num text-ink">{formatMoney(taxUsdCents, 'USD', lang)}</span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[12px] leading-5 text-muted">
               <span>{s.itemsCount}</span>
               <span className="num text-ink">{formatNumber(lines.length, 0, 0, lang)}</span>
             </div>
             <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2.5">
               <span className="text-[12.5px] font-semibold text-ink">
-                {landedCents > 0 ? s.grandTotal : s.total}
+                {taxUsdCents > 0
+                  ? s.totalWithTax
+                  : landedCents > 0
+                    ? s.grandTotal
+                    : s.total}
               </span>
               <span className="num font-display text-[18px] font-semibold leading-7 text-ink">
                 {formatMoney(grandTotalUsdCents, 'USD', lang)}

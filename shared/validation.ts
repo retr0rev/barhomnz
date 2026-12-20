@@ -113,6 +113,14 @@ const positiveInt = z
   .positive()
   .refine((value) => Number.isSafeInteger(value), 'must be a safe integer');
 
+/** Purchase input VAT rate in basis points (0..10000 = 0%..100%, migration 0021). */
+const taxRateBp = z
+  .number()
+  .int()
+  .min(0)
+  .max(10000)
+  .refine((value) => Number.isSafeInteger(value), 'must be a safe integer');
+
 /** Same decimal grammar as `parseRate` in ./money (canonical TEXT rate). */
 const DECIMAL_STRING_PATTERN = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 
@@ -236,7 +244,10 @@ const purchaseLine = z.object({
   unitCostUsdCents: nonNegativeInt,
 });
 
-/** `POST /api/purchases` — Task 8 payload; `receivedDate` optional. */
+/**
+ * `POST /api/purchases` — Task 8 payload; `receivedDate` optional.
+ * v5.0: optional `taxRateBp` (0..10000 basis points, omitted = 0 = no tax).
+ */
 export const purchaseCreate = z.object({
   clientRequestId,
   supplierId: positiveInt,
@@ -244,6 +255,7 @@ export const purchaseCreate = z.object({
   note: optionalText(1000),
   receivedDate: businessDate.optional(),
   lines: z.array(purchaseLine).min(1),
+  taxRateBp: taxRateBp.optional(),
 });
 export type PurchaseCreateInput = z.infer<typeof purchaseCreate>;
 
@@ -255,6 +267,7 @@ export const purchaseUpdate = z.object({
   note: optionalText(1000),
   receivedDate: businessDate.optional(),
   lines: z.array(purchaseLine).min(1),
+  taxRateBp: taxRateBp.optional(),
 });
 export type PurchaseUpdateInput = z.infer<typeof purchaseUpdate>;
 

@@ -86,6 +86,12 @@ export interface ShiftMathSupplierPaymentRow {
   totalDueMinor: number;
 }
 
+/** One posted payroll run paid from a shift drawer (v5.0, USD base). */
+export interface ShiftMathPayrollRow {
+  method: string;
+  amountMinor: number;
+}
+
 /** Pure input to {@link computeExpectedFromRows}. */
 export interface ShiftMathInput {
   floats: Record<CurrencyCode, number>;
@@ -111,6 +117,13 @@ export interface ShiftMathInput {
    * cash/shamcash payments subtract from the matching bucket (USD base).
    */
   supplierPayments?: readonly ShiftMathSupplierPaymentRow[];
+  /**
+   * Posted payroll runs paid from the shift drawer (v5.0): payroll amounts
+   * are USD base, so a cash run subtracts USD expected cash, a shamcash run
+   * subtracts USD expected ShamCash, and card/wallet runs never move the
+   * drawer buckets.
+   */
+  payroll?: readonly ShiftMathPayrollRow[];
 }
 
 /** Expected drawer + ShamCash bucket per currency (never summed together). */
@@ -288,6 +301,28 @@ export function computeExpectedFromRows(input: ShiftMathInput): ExpectedBuckets 
     throw new RangeError(`Unknown payment method: "${payment.method}"`);
   }
 
+  for (const payroll of input.payroll ?? []) {
+    assertSafeInteger(payroll.amountMinor, 'payroll.amountMinor');
+    if (payroll.amountMinor < 0) {
+      throw new RangeError(
+        `payroll.amountMinor must be non-negative, got ${payroll.amountMinor}`,
+      );
+    }
+    // Payroll is always USD base.
+    if (payroll.method === 'cash') {
+      buckets.USD.expectedCash -= payroll.amountMinor;
+      continue;
+    }
+    if (payroll.method === 'shamcash') {
+      buckets.USD.expectedShamCash -= payroll.amountMinor;
+      continue;
+    }
+    if (payroll.method === 'card' || payroll.method === 'wallet') {
+      continue;
+    }
+    throw new RangeError(`Unknown payroll method: "${payroll.method}"`);
+  }
+
   return buckets;
 }
 
@@ -323,6 +358,12 @@ export interface ShiftVoucherDbRow {
 export interface ShiftSupplierPaymentDbRow {
   method: string;
   amount_usd_cents: number;
+}
+
+/** Raw `payroll_runs` row shape used by {@link computeShiftTotals} (v5.0). */
+export interface ShiftPayrollDbRow {
+  payment_method: string;
+  net_usd_cents: number;
 }
 
 function toInputRow(row: ShiftPaymentDbRow): ShiftMathPaymentRow {
@@ -457,6 +498,26 @@ export async function computeShiftTotals(
     if (!/no such table|no such column|unexpected query/i.test(message)) throw error;
   }
 
+  // v5.0 posted payroll runs paid from this shift's drawer (USD base). Only
+  // `posted` runs count: drafts never touched the drawer and reversed runs
+  // were reversed back out. Guarded so pre-0021 fixtures degrade to none.
+  let payrollRows: ShiftPayrollDbRow[] = [];
+  try {
+    const payrollResult = await db
+      .prepare(
+        `SELECT payment_method, net_usd_cents
+           FROM payroll_runs
+          WHERE shift_id = ? AND status = 'posted'
+          ORDER BY id ASC`,
+      )
+      .bind(shiftId)
+      .all();
+    payrollRows = payrollResult.results as ShiftPayrollDbRow[];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/no such table|no such column|unexpected query/i.test(message)) throw error;
+  }
+
   const floats: Record<CurrencyCode, number> = { USD: 0, TL: 0, SYP: 0 };
   for (const row of floatResult.results as ShiftFloatRow[]) {
     floats[assertCurrency(row.currency)] = row.opening_float_minor;
@@ -482,6 +543,10 @@ export async function computeShiftTotals(
       method: row.method,
       currency: 'USD' as CurrencyCode,
       totalDueMinor: row.amount_usd_cents,
+    })),
+    payroll: payrollRows.map((row) => ({
+      method: row.payment_method,
+      amountMinor: row.net_usd_cents,
     })),
   });
 }

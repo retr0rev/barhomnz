@@ -85,6 +85,7 @@ import { Field } from '../kit/Field'
 import { Input } from '../kit/Input'
 import { Modal } from '../kit/Modal'
 import { Textarea } from '../kit/Textarea'
+import { customerDisplayBalance } from '../customers/balance'
 import {
   ManagerApprovalModal,
   type ManagerApprovalValue,
@@ -270,6 +271,13 @@ export function PaymentModal({
   const symbol = CURRENCY_META[currency].symbol
   const rateText = rateUnits(rate)
   const baseTotalUsd = totals.netUsdCents
+  const creditLimit =
+    customer &&
+    typeof customer.creditLimitUsdCents === 'number' &&
+    customer.creditLimitUsdCents > 0
+      ? customer.creditLimitUsdCents
+      : null
+  const customerBalance = customer ? customerDisplayBalance(customer).balanceUsdCents : 0
 
   /* ----------------------------- single ----------------------------- */
 
@@ -1096,6 +1104,14 @@ export function PaymentModal({
                         </span>
                       </div>
                     )}
+                    {creditLimit !== null ? (
+                      <div className="rounded-2xl border border-line bg-surface-2 px-4 py-2.5 text-[11.5px] text-muted">
+                        {fill(s.payment.creditLimitHint, {
+                          limit: formatMoney(creditLimit, 'USD', lang),
+                          balance: formatMoney(customerBalance, 'USD', lang),
+                        })}
+                      </div>
+                    ) : null}
                   </div>
                 ) : singleMethod === 'card' || singleMethod === 'wallet' ? (
                   <div className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[12.5px]">

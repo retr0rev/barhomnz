@@ -58,11 +58,18 @@ interface CustomerRow {
   credit_balance_usd_cents: number;
   total_spent_usd_cents: number;
   visits: number;
+  credit_limit_usd_cents: number | null;
+  payment_term_days: number;
   created_at: string;
   updated_at: string;
 }
 
-interface CustomerDtoWithLedger extends CustomerDto {
+interface CustomerBaseDto extends CustomerDto {
+  creditLimitUsdCents: number | null;
+  paymentTermDays: number;
+}
+
+interface CustomerDtoWithLedger extends CustomerBaseDto {
   ledgerBalanceUsdCents: number;
   hasLedgerActivity: boolean;
 }
@@ -70,6 +77,7 @@ interface CustomerDtoWithLedger extends CustomerDto {
 const CUSTOMER_COLUMNS = `
   id, name, phone, email, address, notes, loyalty_points,
   credit_balance_usd_cents, total_spent_usd_cents, visits,
+  credit_limit_usd_cents, payment_term_days,
   created_at, updated_at`;
 
 const CUSTOMER_SELECT = `SELECT ${CUSTOMER_COLUMNS} FROM customers`;
@@ -89,7 +97,8 @@ function isUniqueConstraintError(error: unknown): boolean {
   return /UNIQUE constraint failed/i.test(message);
 }
 
-function toBaseDto(row: CustomerRow): CustomerDto {
+function toBaseDto(row: CustomerRow): CustomerBaseDto {
+  const limit = row.credit_limit_usd_cents;
   return {
     id: row.id,
     name: row.name,
@@ -101,6 +110,9 @@ function toBaseDto(row: CustomerRow): CustomerDto {
     creditBalanceUsdCents: row.credit_balance_usd_cents,
     totalSpentUsdCents: row.total_spent_usd_cents,
     visits: row.visits,
+    creditLimitUsdCents:
+      limit === null || limit === undefined ? null : Number(limit),
+    paymentTermDays: Number(row.payment_term_days ?? 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at ?? row.created_at,
   };
@@ -289,8 +301,9 @@ export async function onRequestPost(context: CustomersContext): Promise<Response
   try {
     const result = await db
       .prepare(
-        `INSERT INTO customers (name, phone, email, address, notes)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO customers
+           (name, phone, email, address, notes, credit_limit_usd_cents, payment_term_days)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         data.name.trim(),
@@ -298,6 +311,8 @@ export async function onRequestPost(context: CustomersContext): Promise<Response
         normalizeText(data.email),
         normalizeText(data.address),
         normalizeText(data.notes),
+        data.creditLimitUsdCents ?? null,
+        data.paymentTermDays ?? 0,
       )
       .run();
     id = Number(result.meta.last_row_id);
@@ -335,6 +350,12 @@ export async function onRequestPatch(context: CustomersContext): Promise<Respons
   const email = data.email === undefined ? existing.email : normalizeText(data.email);
   const address = data.address === undefined ? existing.address : normalizeText(data.address);
   const notes = data.notes === undefined ? existing.notes : normalizeText(data.notes);
+  const creditLimitUsdCents =
+    data.creditLimitUsdCents === undefined
+      ? existing.credit_limit_usd_cents
+      : data.creditLimitUsdCents;
+  const paymentTermDays =
+    data.paymentTermDays === undefined ? existing.payment_term_days : data.paymentTermDays;
 
   let row: CustomerRow | null;
   try {
@@ -342,10 +363,20 @@ export async function onRequestPatch(context: CustomersContext): Promise<Respons
       .prepare(
         `UPDATE customers
             SET name = ?, phone = ?, email = ?, address = ?, notes = ?,
+                credit_limit_usd_cents = ?, payment_term_days = ?,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
           WHERE id = ?`,
       )
-      .bind(name, phone, email, address, notes, id)
+      .bind(
+        name,
+        phone,
+        email,
+        address,
+        notes,
+        creditLimitUsdCents,
+        paymentTermDays,
+        id,
+      )
       .run();
     row = await fetchCustomer(db, id);
   } catch (err) {

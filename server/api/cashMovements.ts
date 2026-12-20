@@ -27,6 +27,7 @@ import type { Actor } from './_lib/auth';
 import { writeAudit } from './_lib/audit';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { periodLockGuard } from './_lib/accountingExtras';
 import {
   businessDateInTz,
   computeShiftTotals,
@@ -209,6 +210,12 @@ export async function onRequestPost(context: CashMovementsContext): Promise<Resp
     if (replay) return json(toDto(replay), 200);
   }
 
+  // Cash movement business date (store today) must be in an open period.
+  const now = new Date();
+  const businessDate = businessDateInTz(now, await storeTimezone(db));
+  const locked = await periodLockGuard(db, businessDate);
+  if (locked) return locked;
+
   if (data.kind === 'no_sale') {
     if (data.amountMinor !== 0) {
       return fail('VALIDATION_ERROR', 422, 'no_sale movements must have amountMinor 0', {
@@ -248,8 +255,6 @@ export async function onRequestPost(context: CashMovementsContext): Promise<Resp
     }
   }
 
-  const now = new Date();
-  const businessDate = businessDateInTz(now, await storeTimezone(db));
   const createdAt = utcTimestamp(now);
   const actor = actorName(context);
   const note = normalizeOptionalText(data.note);

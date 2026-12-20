@@ -16,9 +16,19 @@ import * as accountingJournal from './api/accountingJournal.ts';
 import * as accountingVouchers from './api/accountingVouchers.ts';
 import * as accountingOpening from './api/accountingOpening.ts';
 import * as accountingClosing from './api/accountingClosing.ts';
+import * as accountingPeriodLock from './api/accountingPeriodLock.ts';
+import * as accountingAging from './api/accountingAging.ts';
+import * as accountingCashForecast from './api/accountingCashForecast.ts';
+import * as accountingTax from './api/accountingTax.ts';
+import * as bankReconciliation from './api/bankReconciliation.ts';
+import * as costCenters from './api/costCenters.ts';
+import * as budgets from './api/budgets.ts';
+import * as accountingPayroll from './api/accountingPayroll.ts';
 import * as accountingReports from './api/accountingReports.ts';
 import * as accountingCheques from './api/accountingCheques.ts';
 import * as inventoryStatement from './api/inventoryStatement.ts';
+import * as inventoryValuation from './api/inventoryValuation.ts';
+import * as warehouses from './api/warehouses.ts';
 import * as accountingAssets from './api/accountingAssets.ts';
 import * as categories from './api/categories.ts';
 import * as inventory from './api/inventory.ts';
@@ -200,7 +210,18 @@ export const ROUTES = [
   { method: 'GET', pattern: '/api/system/db-info', handler: system.onRequestDbInfo },
   { method: 'POST', pattern: '/api/system/reset', handler: system.onRequestReset },
 
-  // Reports — detailed inventory statement explicit routes precede the catch-all
+  // Warehouses + inventory valuation (5.0)
+  { method: 'GET', pattern: '/api/warehouses/stock', handler: warehouses.onRequestStock },
+  { method: 'GET', pattern: '/api/warehouses/transfers', handler: warehouses.onRequestTransfers },
+  { method: 'POST', pattern: '/api/warehouses/transfers', handler: warehouses.onRequestCreateTransfer },
+  { method: 'GET', pattern: '/api/warehouses/transfers/:id', handler: warehouses.onRequestGetTransfer },
+  { method: 'GET', pattern: '/api/warehouses', handler: warehouses.onRequestList },
+  { method: 'POST', pattern: '/api/warehouses', handler: warehouses.onRequestCreate },
+  { method: 'PATCH', pattern: '/api/warehouses/:id', handler: warehouses.onRequestUpdate },
+  { method: 'DELETE', pattern: '/api/warehouses/:id', handler: warehouses.onRequestDelete },
+
+  // Reports — detailed inventory statement + valuation explicit routes precede the catch-all
+  { method: 'GET', pattern: '/api/reports/inventory-valuation', handler: inventoryValuation.onRequestGet },
   { method: 'GET', pattern: '/api/reports/inventory-statement/movements', handler: inventoryStatement.onRequestMovements },
   { method: 'GET', pattern: '/api/reports/inventory-statement', handler: inventoryStatement.onRequestSummary },
 
@@ -211,6 +232,34 @@ export const ROUTES = [
   // Accounting suite (v4)
   { method: 'GET', pattern: '/api/accounting/summary', handler: accountingReports.onRequestSummary },
   { method: 'POST', pattern: '/api/accounting/sync', handler: accountingReports.onRequestSync },
+  { method: 'GET', pattern: '/api/accounting/period-lock', handler: accountingPeriodLock.onRequestGet },
+  { method: 'GET', pattern: '/api/accounting/aging', handler: accountingAging.onRequestGet },
+  { method: 'GET', pattern: '/api/accounting/cash-forecast', handler: accountingCashForecast.onRequestGet },
+  { method: 'GET', pattern: '/api/accounting/tax-report', handler: accountingTax.onRequestGet },
+  { method: 'GET', pattern: '/api/accounting/bank-reconciliations', handler: bankReconciliation.onRequestGet },
+  { method: 'POST', pattern: '/api/accounting/bank-reconciliations', handler: bankReconciliation.onRequestPost },
+  { method: 'GET', pattern: '/api/accounting/bank-reconciliations/:id', handler: bankReconciliation.onRequestGet },
+  { method: 'DELETE', pattern: '/api/accounting/bank-reconciliations/:id', handler: bankReconciliation.onRequestDelete },
+  { method: 'GET', pattern: '/api/accounting/cost-centers/report', handler: costCenters.onRequestReport },
+  { method: 'GET', pattern: '/api/accounting/cost-centers', handler: costCenters.onRequestGet },
+  { method: 'POST', pattern: '/api/accounting/cost-centers', handler: costCenters.onRequestPost },
+  { method: 'PATCH', pattern: '/api/accounting/cost-centers/:id', handler: costCenters.onRequestPatch },
+  { method: 'DELETE', pattern: '/api/accounting/cost-centers/:id', handler: costCenters.onRequestDelete },
+  { method: 'GET', pattern: '/api/accounting/budgets', handler: budgets.onRequestGet },
+  { method: 'POST', pattern: '/api/accounting/budgets', handler: budgets.onRequestPost },
+  { method: 'GET', pattern: '/api/accounting/budgets/:id', handler: budgets.onRequestGet },
+  { method: 'PATCH', pattern: '/api/accounting/budgets/:id', handler: budgets.onRequestPatch },
+  { method: 'DELETE', pattern: '/api/accounting/budgets/:id', handler: budgets.onRequestDelete },
+  { method: 'GET', pattern: '/api/accounting/employees', handler: accountingPayroll.onRequestEmployeesGet },
+  { method: 'POST', pattern: '/api/accounting/employees', handler: accountingPayroll.onRequestEmployeesCreate },
+  { method: 'PATCH', pattern: '/api/accounting/employees/:id', handler: accountingPayroll.onRequestEmployeesPatch },
+  { method: 'DELETE', pattern: '/api/accounting/employees/:id', handler: accountingPayroll.onRequestEmployeesDelete },
+  { method: 'GET', pattern: '/api/accounting/payroll', handler: accountingPayroll.onRequestPayrollList },
+  { method: 'POST', pattern: '/api/accounting/payroll', handler: accountingPayroll.onRequestPayrollCreate },
+  { method: 'GET', pattern: '/api/accounting/payroll/:id', handler: accountingPayroll.onRequestPayrollGet },
+  { method: 'DELETE', pattern: '/api/accounting/payroll/:id', handler: accountingPayroll.onRequestPayrollDelete },
+  { method: 'POST', pattern: '/api/accounting/payroll/:id/post', handler: accountingPayroll.onRequestPayrollPost },
+  { method: 'POST', pattern: '/api/accounting/payroll/:id/reverse', handler: accountingPayroll.onRequestPayrollReverse },
   { method: 'GET', pattern: '/api/accounting/reports/:rest', handler: accountingReports.onRequestGet },
   { method: 'GET', pattern: '/api/accounting/accounts', handler: accountingAccounts.onRequestGet },
   { method: 'POST', pattern: '/api/accounting/accounts', handler: accountingAccounts.onRequestPost },

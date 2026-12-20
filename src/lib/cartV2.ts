@@ -460,6 +460,7 @@ export type SaleErrorStringKey =
   | 'invalidPayment'
   | 'customerRequired'
   | 'customerNotFound'
+  | 'creditLimitExceeded'
   | 'zeroTotalShamcash'
   | 'insufficientStock'
   | 'productNotFound'
@@ -483,6 +484,7 @@ const SALE_ERROR_KEYS: Readonly<Record<string, SaleErrorStringKey>> = {
   INVALID_PAYMENT: 'invalidPayment',
   CUSTOMER_REQUIRED: 'customerRequired',
   CUSTOMER_NOT_FOUND: 'customerNotFound',
+  CREDIT_LIMIT_EXCEEDED: 'creditLimitExceeded',
   ZERO_TOTAL_SHAMCASH: 'zeroTotalShamcash',
   INSUFFICIENT_STOCK: 'insufficientStock',
   PRODUCT_NOT_FOUND: 'productNotFound',

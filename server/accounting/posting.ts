@@ -20,6 +20,7 @@
  */
 import { netUsdCentsFromPaymentMinor } from '../../shared/money';
 import type { FxRate } from '../../shared/types';
+import { getActivePeriodLock, isDateLocked } from './periodLock';
 
 /* ------------------------------------------------------------------ */
 /* Public types                                                        */
@@ -262,13 +263,40 @@ export async function systemAccountId(db: DatabaseHandle, systemKey: string): Pr
 }
 
 /* ------------------------------------------------------------------ */
+/* Period lock                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Throw `PERIOD_LOCKED` (423) when `date` falls on or before the active
+ * closing's locked-through date. Callers that perform system-level cleanup
+ * (closing reversal, superseding the automatic opening balance) pass
+ * `ignorePeriodLock: true`. Invalid dates are left to normal validation.
+ */
+export async function assertPeriodOpen(
+  db: DatabaseHandle,
+  date: string,
+  opts?: { ignorePeriodLock?: boolean },
+): Promise<void> {
+  if (opts?.ignorePeriodLock === true) return;
+  if (typeof date !== 'string' || !DATE_PATTERN.test(date)) return;
+  const lock = await getActivePeriodLock(db);
+  if (!lock || !isDateLocked(lock, date)) return;
+  throw new AccountingError('PERIOD_LOCKED', 423, 'Accounting period is locked', {
+    date,
+    lockedThrough: lock.toDate,
+    closingId: lock.closingId,
+    fiscalYear: lock.fiscalYear,
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* Validation + insertion                                              */
 /* ------------------------------------------------------------------ */
 
 async function validateEntryInput(
   db: DatabaseHandle,
   input: CreateJournalEntryInput,
-  opts: { requireActiveAccounts: boolean },
+  opts: { requireActiveAccounts: boolean; ignorePeriodLock?: boolean },
 ): Promise<NormalizedEntry> {
   if (!input || typeof input !== 'object') {
     throw new AccountingError('VALIDATION_ERROR', 422, 'Journal entry payload is required');
@@ -279,6 +307,10 @@ async function validateEntryInput(
       entryDate: input.entryDate,
     });
   }
+
+  await assertPeriodOpen(db, input.entryDate, {
+    ignorePeriodLock: opts.ignorePeriodLock === true,
+  });
 
   const description = typeof input.description === 'string' ? input.description.trim() : '';
   if (description.length < 1 || description.length > 300) {
@@ -562,9 +594,13 @@ async function writeEntry(
 export async function createJournalEntry(
   db: DatabaseHandle,
   input: CreateJournalEntryInput,
+  opts?: { ignorePeriodLock?: boolean },
 ): Promise<{ id: number; entryNo: string }> {
   return withTransaction(db, async () => {
-    const normalized = await validateEntryInput(db, input, { requireActiveAccounts: true });
+    const normalized = await validateEntryInput(db, input, {
+      requireActiveAccounts: true,
+      ignorePeriodLock: opts?.ignorePeriodLock === true,
+    });
     return writeEntry(db, normalized);
   });
 }
@@ -592,7 +628,12 @@ async function findActiveSourceEntry(
 export async function reverseEntry(
   db: DatabaseHandle,
   entryId: number,
-  opts?: { date?: string; reason?: string; createdBy?: string | null },
+  opts?: {
+    date?: string;
+    reason?: string;
+    createdBy?: string | null;
+    ignorePeriodLock?: boolean;
+  },
 ): Promise<number | null> {
   if (!isPositiveSafeInt(entryId)) return null;
   return withTransaction(db, async () => {
@@ -611,6 +652,12 @@ export async function reverseEntry(
     if (date === null) date = await todayStoreDate(db);
     if (!isCalendarDate(date)) {
       throw new AccountingError('INVALID_DATE', 422, 'date must be a valid YYYY-MM-DD date', { date });
+    }
+    const ignorePeriodLock = opts?.ignorePeriodLock === true;
+    if (!ignorePeriodLock) {
+      // Both the original entry date and the reversal date must be open.
+      await assertPeriodOpen(db, original.entry_date);
+      await assertPeriodOpen(db, date);
     }
     const reason = trimmedOrNull(opts?.reason);
     const baseDescription = `عكس القيد ${original.entry_no}${reason ? ` — ${reason}` : ''}`;
@@ -651,7 +698,10 @@ export async function reverseEntry(
       lines,
     };
 
-    const normalized = await validateEntryInput(db, input, { requireActiveAccounts: false });
+    const normalized = await validateEntryInput(db, input, {
+      requireActiveAccounts: false,
+      ignorePeriodLock,
+    });
     const { id: reversalId } = await writeEntry(db, normalized);
     const updated = await db
       .prepare(
@@ -672,7 +722,12 @@ export async function reverseSource(
   db: DatabaseHandle,
   sourceType: string,
   sourceId: number,
-  opts?: { date?: string; reason?: string; createdBy?: string | null },
+  opts?: {
+    date?: string;
+    reason?: string;
+    createdBy?: string | null;
+    ignorePeriodLock?: boolean;
+  },
 ): Promise<number | null> {
   if (typeof sourceType !== 'string' || sourceType.trim().length === 0) return null;
   if (!isPositiveSafeInt(sourceId)) return null;
@@ -685,7 +740,7 @@ export async function repostSource(
   db: DatabaseHandle,
   sourceType: string,
   sourceId: number,
-  opts?: { createdBy?: string | null },
+  opts?: { createdBy?: string | null; ignorePeriodLock?: boolean },
 ): Promise<number | null> {
   return withTransaction(db, async () => {
     const active = await findActiveSourceEntry(db, sourceType, sourceId);
@@ -693,10 +748,14 @@ export async function repostSource(
       const reversalId = await reverseEntry(db, Number(active.id), {
         reason: 'إعادة ترحيل',
         createdBy: opts?.createdBy ?? null,
+        ignorePeriodLock: opts?.ignorePeriodLock === true,
       });
       if (reversalId === null) return null;
     }
-    return postSource(db, sourceType, sourceId, { createdBy: opts?.createdBy ?? null });
+    return postSource(db, sourceType, sourceId, {
+      createdBy: opts?.createdBy ?? null,
+      ignorePeriodLock: opts?.ignorePeriodLock === true,
+    });
   });
 }
 
@@ -1155,7 +1214,8 @@ async function buildPurchaseEntry(
   const purchase = await db
     .prepare(
       `SELECT p.id, p.supplier_id, s.name AS supplier_name, p.invoice_ref,
-              p.received_at, p.total_cost_usd_cents, p.landed_cost_usd_cents, p.actor
+              p.received_at, p.total_cost_usd_cents, p.landed_cost_usd_cents,
+              p.tax_usd_cents, p.actor
          FROM purchases p
          JOIN suppliers s ON s.id = p.supplier_id
         WHERE p.id = ?`,
@@ -1169,25 +1229,40 @@ async function buildPurchaseEntry(
       received_at: string;
       total_cost_usd_cents: number;
       landed_cost_usd_cents: number;
+      tax_usd_cents: number;
       actor: string | null;
     }>();
   if (!purchase) return null;
 
   const total = Number(purchase.total_cost_usd_cents) || 0;
   const landed = Number(purchase.landed_cost_usd_cents) || 0;
+  const tax = Number(purchase.tax_usd_cents) || 0;
   const inventoryTotal = sumSafe([total, landed]);
-  if (inventoryTotal <= 0) return null;
+  if (inventoryTotal <= 0 && tax <= 0) return null;
 
   const supplierName = trimmedOrNull(purchase.supplier_name) ?? `#${purchase.supplier_id}`;
   const invoiceRef = trimmedOrNull(purchase.invoice_ref);
+  // Dr inventory (items + landed), Dr input VAT (tax_receivable),
+  // Cr AP (items + input VAT, supplier party), Cr accrued liabilities (landed).
+  const payableTotal = sumSafe([total, tax]);
 
-  const lines: PostingLineInput[] = [
-    { accountId: await systemAccountId(db, 'inventory'), debitUsdCents: inventoryTotal },
-  ];
-  if (total > 0) {
+  const lines: PostingLineInput[] = [];
+  if (inventoryTotal > 0) {
+    lines.push({
+      accountId: await systemAccountId(db, 'inventory'),
+      debitUsdCents: inventoryTotal,
+    });
+  }
+  if (tax > 0) {
+    lines.push({
+      accountId: await systemAccountId(db, 'tax_receivable'),
+      debitUsdCents: tax,
+    });
+  }
+  if (payableTotal > 0) {
     lines.push({
       accountId: await systemAccountId(db, 'ap'),
-      creditUsdCents: total,
+      creditUsdCents: payableTotal,
       partyType: 'supplier',
       partyId: purchase.supplier_id,
       partyName: supplierName,
@@ -1214,6 +1289,10 @@ async function buildPurchaseEntry(
   };
 }
 
+/**
+ * Purchase returns (debit notes) stay pre-tax in v5.0: the purchase_returns
+ * schema has no tax columns, so there is no input-VAT reversal here.
+ */
 async function buildPurchaseReturnEntry(
   db: DatabaseHandle,
   returnId: number,
@@ -1797,7 +1876,7 @@ export async function postSource(
   db: DatabaseHandle,
   sourceType: string,
   sourceId: number,
-  opts?: { createdBy?: string | null },
+  opts?: { createdBy?: string | null; ignorePeriodLock?: boolean },
 ): Promise<number | null> {
   if (typeof sourceType !== 'string' || sourceType.trim().length === 0) return null;
   if (!isPositiveSafeInt(sourceId)) return null;
@@ -1820,7 +1899,9 @@ export async function postSource(
   if (lines.length === 0) return null;
 
   try {
-    const { id } = await createJournalEntry(db, { ...built, lines });
+    const { id } = await createJournalEntry(db, { ...built, lines }, {
+      ignorePeriodLock: opts?.ignorePeriodLock === true,
+    });
     return id;
   } catch (error) {
     if (isUniqueConstraintError(error)) {

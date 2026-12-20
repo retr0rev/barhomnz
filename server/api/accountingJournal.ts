@@ -19,6 +19,7 @@ import { writeAudit } from './_lib/audit';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import { periodLockGuard } from './_lib/accountingExtras';
 import {
   createJournalEntry,
   reverseEntry,
@@ -54,6 +55,10 @@ export interface JournalLineDto {
   partyName: string | null;
   currency: string | null;
   amountMinor: number | null;
+  costCenterId: number | null;
+  costCenterCode: string | null;
+  costCenterNameAr: string | null;
+  costCenterNameEn: string | null;
 }
 
 export interface JournalEntryDto {
@@ -107,6 +112,10 @@ interface JournalLineRow {
   party_name: string | null;
   currency: string | null;
   amount_minor: number | null;
+  cost_center_id: number | null;
+  cost_center_code: string | null;
+  cost_center_name_ar: string | null;
+  cost_center_name_en: string | null;
 }
 
 /** Column list for `journal_entries e` selects (shared with reports). */
@@ -145,6 +154,10 @@ function toLineDto(row: JournalLineRow): JournalLineDto {
     partyName: row.party_name ?? null,
     currency: row.currency ?? null,
     amountMinor: row.amount_minor ?? null,
+    costCenterId: row.cost_center_id ?? null,
+    costCenterCode: row.cost_center_code ?? null,
+    costCenterNameAr: row.cost_center_name_ar ?? null,
+    costCenterNameEn: row.cost_center_name_en ?? null,
   };
 }
 
@@ -169,9 +182,12 @@ export async function loadEntryDtos(
                 a.name_en AS account_name_en, a.type AS account_type,
                 l.debit_usd_cents, l.credit_usd_cents, l.memo,
                 l.party_type, l.party_id, l.party_name, l.currency,
-                l.amount_minor
+                l.amount_minor, l.cost_center_id,
+                c.code AS cost_center_code, c.name_ar AS cost_center_name_ar,
+                c.name_en AS cost_center_name_en
            FROM journal_lines l
            JOIN accounts a ON a.id = l.account_id
+           LEFT JOIN cost_centers c ON c.id = l.cost_center_id
           WHERE l.entry_id IN (${placeholders})
           ORDER BY l.entry_id ASC, l.id ASC`,
       )
@@ -550,6 +566,7 @@ interface NormalizedLine {
   partyName: string | null;
   currency: JournalCurrency | null;
   amountMinor: number | null;
+  costCenterId: number | null;
 }
 
 type Validation<T> =
@@ -736,6 +753,20 @@ function parseManualLine(
     };
   }
 
+  let costCenterId: number | null = null;
+  if (raw.costCenterId !== undefined && raw.costCenterId !== null) {
+    if (!isPositiveIntNumber(raw.costCenterId)) {
+      return {
+        ok: false,
+        response: validationError(
+          `lines[${index}].costCenterId`,
+          'costCenterId must be a positive integer or null',
+        ),
+      };
+    }
+    costCenterId = raw.costCenterId;
+  }
+
   return {
     ok: true,
     value: {
@@ -748,6 +779,7 @@ function parseManualLine(
       partyName,
       currency,
       amountMinor,
+      costCenterId,
     },
   };
 }
@@ -795,6 +827,8 @@ async function handleCreate(context: AccountingJournalContext): Promise<Response
   if (entryDate > today) {
     return invalidDate('entryDate cannot be in the future');
   }
+  const locked = await periodLockGuard(db, entryDate);
+  if (locked) return locked;
 
   if (typeof body.description !== 'string') {
     return validationError('description', 'description is required');
@@ -845,6 +879,27 @@ async function handleCreate(context: AccountingJournalContext): Promise<Response
     }
   }
 
+  // Cost centers (when supplied) must exist and be active.
+  const uniqueCostCenterIds = Array.from(
+    new Set(
+      normalized
+        .map((line) => line.costCenterId)
+        .filter((id): id is number => id !== null),
+    ),
+  );
+  for (const costCenterId of uniqueCostCenterIds) {
+    const costCenter = await db
+      .prepare('SELECT id, active FROM cost_centers WHERE id = ?')
+      .bind(costCenterId)
+      .first<{ id: number; active: number }>();
+    if (!costCenter) {
+      return fail('COST_CENTER_NOT_FOUND', 422, 'Cost center not found', { costCenterId });
+    }
+    if (costCenter.active !== 1) {
+      return fail('COST_CENTER_INACTIVE', 422, 'Cost center is inactive', { costCenterId });
+    }
+  }
+
   let totalDebit = 0;
   let totalCredit = 0;
   for (const line of normalized) {
@@ -872,6 +927,7 @@ async function handleCreate(context: AccountingJournalContext): Promise<Response
       partyName: line.partyName,
       currency: line.currency,
       amountMinor: line.amountMinor,
+      costCenterId: line.costCenterId,
     };
     if (line.debitUsdCents > 0) out.debitUsdCents = line.debitUsdCents;
     if (line.creditUsdCents > 0) out.creditUsdCents = line.creditUsdCents;

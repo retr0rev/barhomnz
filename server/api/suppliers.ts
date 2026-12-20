@@ -41,6 +41,7 @@ interface SupplierRow {
   active: number;
   email: string | null;
   address: string | null;
+  payment_term_days: number;
 }
 
 export interface SupplierDto {
@@ -51,10 +52,11 @@ export interface SupplierDto {
   active: boolean;
   email: string | null;
   address: string | null;
+  paymentTermDays: number;
 }
 
 const SUPPLIER_SELECT =
-  'SELECT id, name, phone, notes, active, email, address FROM suppliers';
+  'SELECT id, name, phone, notes, active, email, address, payment_term_days FROM suppliers';
 
 function toDto(row: SupplierRow): SupplierDto {
   return {
@@ -65,6 +67,7 @@ function toDto(row: SupplierRow): SupplierDto {
     active: row.active === 1,
     email: row.email?.trim() ? row.email : null,
     address: row.address?.trim() ? row.address : null,
+    paymentTermDays: Number(row.payment_term_days ?? 0),
   };
 }
 
@@ -116,7 +119,9 @@ export async function onRequestPost(context: SuppliersContext): Promise<Response
   try {
     const result = await db
       .prepare(
-        'INSERT INTO suppliers (name, phone, notes, active, email, address) VALUES (?, ?, ?, ?, ?, ?)',
+        `INSERT INTO suppliers
+           (name, phone, notes, active, email, address, payment_term_days)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         data.name.trim(),
@@ -125,6 +130,7 @@ export async function onRequestPost(context: SuppliersContext): Promise<Response
         data.active === false ? 0 : 1,
         normalizeText(data.email),
         normalizeText(data.address),
+        data.paymentTermDays ?? 0,
       )
       .run();
     id = Number(result.meta.last_row_id);
@@ -166,6 +172,8 @@ export async function onRequestPatch(context: SuppliersContext): Promise<Respons
   const address =
     data.address === undefined ? normalizeText(existing.address) : normalizeText(data.address);
   const active = data.active === undefined ? existing.active : data.active ? 1 : 0;
+  const paymentTermDays =
+    data.paymentTermDays === undefined ? existing.payment_term_days : data.paymentTermDays;
 
   let row: SupplierRow | null;
   try {
@@ -173,10 +181,11 @@ export async function onRequestPatch(context: SuppliersContext): Promise<Respons
       .prepare(
         `UPDATE suppliers
             SET name = ?, phone = ?, notes = ?, active = ?, email = ?, address = ?,
+                payment_term_days = ?,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
           WHERE id = ?`,
       )
-      .bind(name, phone, notes, active, email, address, id)
+      .bind(name, phone, notes, active, email, address, paymentTermDays, id)
       .run();
     row = await fetchSupplier(db, id);
   } catch (err) {

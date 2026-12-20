@@ -1,0 +1,163 @@
+/**
+ * Tax report tab strings (v5.0 purchase/sales VAT ledger + tax report).
+ * AR and EN are kept at parity via `const en: typeof ar`.
+ */
+const ar = {
+  title: 'تقرير الضريبة',
+  subtitle:
+    'ضريبة القيمة المضافة على المبيعات والمشتريات خلال الفترة، مع صافي المستحق للجهة الضريبية.',
+  filters: {
+    from: 'من تاريخ',
+    to: 'إلى تاريخ',
+    apply: 'عرض التقرير',
+    refresh: 'تحديث',
+    periodLabel: 'الفترة: {from} — {to}',
+  },
+  validation: {
+    dateInvalid: 'أدخل تاريخًا صحيحًا (YYYY-MM-DD).',
+    rangeInvalid: 'تاريخ البداية يجب أن يكون قبل تاريخ النهاية أو مساويًا له.',
+  },
+  actions: {
+    print: 'طباعة التقرير',
+  },
+  stats: {
+    salesTax: 'ضريبة المبيعات المحصلة',
+    salesTaxHint: 'صافي ضريبة المخرجات بعد خصم المرتجعات',
+    purchaseTax: 'ضريبة المشتريات المدفوعة',
+    purchaseTaxHint: 'ضريبة المدخلات على فواتير الشراء',
+    netTax: 'صافي الضريبة',
+    netPayable: 'مستحقة للجهة الضريبية',
+    netRefundable: 'قابلة للاسترداد / رصيد دائن',
+    netZero: 'لا يوجد صافي مستحق',
+    invoiceCount: 'عدد فواتير البيع',
+    invoiceCountHint: 'خلال الفترة المحددة',
+    taxableSales: 'المبيعات الخاضعة للضريبة (بدون ضريبة)',
+    taxablePurchases: 'المشتريات الخاضعة للضريبة (بدون ضريبة)',
+    taxableHint: 'الوعاء الضريبي قبل الضريبة',
+  },
+  table: {
+    title: 'التفصيل الشهري',
+    subtitle: 'ضريبة المبيعات وضريبة المشتريات وصافي الضريبة لكل شهر',
+    month: 'الشهر',
+    salesTax: 'ضريبة المبيعات',
+    purchaseTax: 'ضريبة المشتريات',
+    net: 'صافي الضريبة',
+    total: 'الإجمالي',
+    empty: 'لا توجد بيانات ضمن الفترة المحددة.',
+    netPayable: 'مستحقة',
+    netRefundable: 'قابلة للاسترداد',
+  },
+  note: {
+    title: 'ملاحظات',
+    body:
+      'تُحسب ضريبة المبيعات من فواتير البيع خلال الفترة حسب تاريخ العمل مخصومًا منها المرتجعات، وتُحسب ضريبة المشتريات من فواتير الشراء حسب تاريخ استلامها. مرتجعات المشتريات مسجلة قبل الضريبة ولا تُخصم ضريبيًا في هذا الإصدار. القيمة الموجبة لصافي الضريبة تعني مبلغًا مستحقًا للجهة الضريبية، والسالبة تعني رصيدًا دائنًا قابلًا للاسترداد.',
+  },
+  print: {
+    title: 'تقرير الضريبة',
+    period: 'الفترة',
+    generatedAt: 'تاريخ الطباعة',
+    summary: 'ملخص الفترة',
+    monthly: 'التفصيل الشهري',
+    salesTax: 'ضريبة المبيعات المحصلة',
+    purchaseTax: 'ضريبة المشتريات المدفوعة',
+    netTax: 'صافي الضريبة',
+    taxableSales: 'المبيعات الخاضعة للضريبة',
+    taxablePurchases: 'المشتريات الخاضعة للضريبة',
+    invoiceCount: 'عدد فواتير البيع',
+    netPayable: 'صافي الضريبة المستحقة',
+    netRefundable: 'صافي الضريبة القابلة للاسترداد',
+    note: 'ملاحظات',
+    signaturePrepared: 'أعدّه',
+    signatureApproved: 'اعتمده',
+    signatureName: 'الاسم والتوقيع',
+  },
+  states: {
+    loading: 'جارٍ تحميل تقرير الضريبة…',
+    loadErrorTitle: 'تعذّر تحميل تقرير الضريبة',
+    loadErrorDescription: 'تحقق من الاتصال ثم أعد المحاولة.',
+    emptyTitle: 'لا توجد حركة ضريبية في الفترة',
+    emptyDescription: 'لم تُسجَّل مبيعات أو مشتريات ضمن الفترة المحددة. جرّب تغيير الفترة.',
+    retry: 'إعادة المحاولة',
+  },
+}
+
+const en: typeof ar = {
+  title: 'Tax Report',
+  subtitle:
+    'Value-added tax on sales and purchases for the period, with the net amount payable to or refundable from the tax authority.',
+  filters: {
+    from: 'From date',
+    to: 'To date',
+    apply: 'Show Report',
+    refresh: 'Refresh',
+    periodLabel: 'Period: {from} — {to}',
+  },
+  validation: {
+    dateInvalid: 'Enter a valid date (YYYY-MM-DD).',
+    rangeInvalid: 'The start date must be on or before the end date.',
+  },
+  actions: {
+    print: 'Print Report',
+  },
+  stats: {
+    salesTax: 'Sales tax collected',
+    salesTaxHint: 'Net output VAT after refunds',
+    purchaseTax: 'Purchase tax paid',
+    purchaseTaxHint: 'Input VAT on purchase invoices',
+    netTax: 'Net tax',
+    netPayable: 'Payable to the tax authority',
+    netRefundable: 'Refundable / credit carryforward',
+    netZero: 'No net tax due',
+    invoiceCount: 'Sales invoices',
+    invoiceCountHint: 'During the selected period',
+    taxableSales: 'Taxable sales (excl. tax)',
+    taxablePurchases: 'Taxable purchases (excl. tax)',
+    taxableHint: 'Taxable base before tax',
+  },
+  table: {
+    title: 'Monthly Breakdown',
+    subtitle: 'Sales tax, purchase tax and net tax for each month',
+    month: 'Month',
+    salesTax: 'Sales tax',
+    purchaseTax: 'Purchase tax',
+    net: 'Net tax',
+    total: 'Total',
+    empty: 'No data in the selected period.',
+    netPayable: 'Payable',
+    netRefundable: 'Refundable',
+  },
+  note: {
+    title: 'Notes',
+    body:
+      'Sales tax is computed from sales invoices in the period by business date, minus refunds; purchase tax is computed from purchase invoices by received date. Purchase returns are recorded pre-tax and are not tax-adjusted in this version. A positive net tax is payable to the tax authority; a negative net tax is a refundable credit carryforward.',
+  },
+  print: {
+    title: 'Tax Report',
+    period: 'Period',
+    generatedAt: 'Printed at',
+    summary: 'Period Summary',
+    monthly: 'Monthly Breakdown',
+    salesTax: 'Sales tax collected',
+    purchaseTax: 'Purchase tax paid',
+    netTax: 'Net tax',
+    taxableSales: 'Taxable sales',
+    taxablePurchases: 'Taxable purchases',
+    invoiceCount: 'Sales invoices',
+    netPayable: 'Net tax payable',
+    netRefundable: 'Net tax refundable',
+    note: 'Notes',
+    signaturePrepared: 'Prepared by',
+    signatureApproved: 'Approved by',
+    signatureName: 'Name & signature',
+  },
+  states: {
+    loading: 'Loading tax report…',
+    loadErrorTitle: 'Could not load the tax report',
+    loadErrorDescription: 'Check your connection and try again.',
+    emptyTitle: 'No tax activity in this period',
+    emptyDescription: 'No sales or purchases were recorded in the selected period. Try another period.',
+    retry: 'Retry',
+  },
+}
+
+export default { ar, en }

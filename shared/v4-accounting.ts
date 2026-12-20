@@ -97,6 +97,7 @@ type JournalLineCreateOutput = {
   partyId?: number | null;
   currency?: JournalCurrency | null;
   amountMinor?: number | null;
+  costCenterId?: number | null;
 };
 
 const journalLineCreate = z
@@ -110,6 +111,7 @@ const journalLineCreate = z
     partyId: positiveInt.nullable().optional(),
     currency: z.enum(CURRENCIES).nullable().optional(),
     amountMinor: nonNegativeInt.nullable().optional(),
+    costCenterId: positiveInt.nullable().optional(),
   })
   .superRefine((line, ctx) => {
     const debit = line.debitUsdCents ?? 0;
@@ -160,6 +162,7 @@ const journalLineCreate = z
     if (line.partyId !== undefined) out.partyId = line.partyId;
     if (line.currency !== undefined) out.currency = line.currency;
     if (line.amountMinor !== undefined) out.amountMinor = line.amountMinor;
+    if (line.costCenterId !== undefined) out.costCenterId = line.costCenterId;
 
     const rawPartyName = line.partyName;
     const normalizedName =

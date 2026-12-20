@@ -29,6 +29,7 @@ import type { CurrencyCode } from '../../../shared/types'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import accountingStrings from '../../i18n/v2/accounting'
+import costCentersStrings from '../../i18n/v2/costCenters'
 import { useAppStore } from '../../store/useAppStore'
 import {
   Badge,
@@ -67,6 +68,7 @@ function voucherCurrency(code: VoucherDto['currency']): CurrencyCode {
 export function VouchersTab({ canManage }: { canManage: boolean }) {
   const { lang } = useI18n()
   const s = tr(accountingStrings, lang)
+  const cs = tr(costCentersStrings, lang)
   const settings = useAppStore((state) => state.settings)
 
   const [kindFilter, setKindFilter] = useState<'all' | VoucherKind>('all')
@@ -268,9 +270,9 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
           </div>
         ) : showInitialSkeleton ? (
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[1180px] text-start text-sm">
+            <table className="w-full min-w-[1260px] text-start text-sm">
               <tbody>
-                <TableSkeleton rows={6} cols={9} />
+                <TableSkeleton rows={6} cols={10} />
               </tbody>
             </table>
           </div>
@@ -323,7 +325,7 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
           )
         ) : (
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[1320px] text-start text-sm">
+            <table className="w-full min-w-[1460px] text-start text-sm">
               <thead>
                 <tr className="bg-surface-2/60 text-[11.5px] text-muted">
                   <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
@@ -346,6 +348,9 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
                   </th>
                   <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
                     {s.vouchers.thContraAccount}
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                    {cs.fields.costCenter}
                   </th>
                   <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
                     {s.vouchers.thStatus}
@@ -373,6 +378,22 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
                     lang,
                   )
                   const partyTypeLabel = partyTypeText(voucher.partyType, s)
+                  const costCenterName =
+                    voucher.costCenterId != null
+                      ? localizedPair(
+                          {
+                            nameAr: voucher.costCenterNameAr ?? null,
+                            nameEn: voucher.costCenterNameEn ?? null,
+                          },
+                          lang,
+                        )
+                      : ''
+                  const costCenterText =
+                    voucher.costCenterId != null
+                      ? voucher.costCenterCode
+                        ? `${voucher.costCenterCode} — ${costCenterName}`
+                        : costCenterName
+                      : ''
                   return (
                     <tr
                       key={voucher.id}
@@ -426,6 +447,18 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
                         <p className="mt-0.5 max-w-[170px] truncate text-[11px] text-muted" title={contraName}>
                           {contraName}
                         </p>
+                      </td>
+                      <td className="px-3 py-3 align-top">
+                        {costCenterText ? (
+                          <p
+                            className="max-w-[170px] truncate text-[12px] text-ink"
+                            title={costCenterText}
+                          >
+                            {costCenterText}
+                          </p>
+                        ) : (
+                          <span className="text-[12px] text-muted">—</span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 align-top">
                         <Badge tone={voucher.status === 'active' ? 'success' : 'danger'} dot>

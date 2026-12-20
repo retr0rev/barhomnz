@@ -82,6 +82,7 @@ import type { ProductUnit } from '../../shared/types';
 import { PricingError, priceSale, type PricedSale } from './_lib/pricing';
 import { verifyManagerApproval } from './_lib/permissions';
 import { businessDateInTz, businessTimeInTz, storeTimezone } from './_lib/shiftMath';
+import { periodLockGuard } from './_lib/accountingExtras';
 import { postSource } from '../accounting/posting';
 
 export interface SalesEnv {
@@ -189,6 +190,7 @@ interface CustomerRow {
   name: string;
   loyalty_points: number;
   credit_balance_usd_cents: number;
+  credit_limit_usd_cents: number | null;
 }
 
 interface ProductRow {
@@ -927,6 +929,38 @@ function subtractDays(date: string, days: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/**
+ * Active AR ledger balance (debit − credit, USD cents) for one customer,
+ * matching `party_id = customer.id` or untagged lines carrying the exact
+ * customer name — the same rule the customers API uses.
+ */
+async function activeArBalanceForCustomer(
+  db: DatabaseHandle,
+  customer: { id: number; name: string },
+): Promise<number> {
+  try {
+    const result = await db
+      .prepare(
+        `SELECT COALESCE(SUM(l.debit_usd_cents - l.credit_usd_cents), 0) AS balance
+           FROM journal_lines l
+           JOIN journal_entries e ON e.id = l.entry_id
+           JOIN accounts a ON a.id = l.account_id
+          WHERE e.voided_by_entry_id IS NULL AND e.reverses_entry_id IS NULL
+            AND a.system_key = 'ar'
+            AND (l.party_id = ?
+                 OR (l.party_id IS NULL
+                     AND lower(trim(COALESCE(l.party_name, ''))) = lower(trim(?))))`,
+      )
+      .bind(customer.id, customer.name)
+      .first<{ balance: number }>();
+    return Number(result?.balance ?? 0);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/no such table/i.test(message)) return 0;
+    throw error;
+  }
+}
+
 export async function onRequestGet(context: SalesContext): Promise<Response> {
   const db = dbFromEnv(context.env);
   const url = new URL(context.request.url);
@@ -1083,6 +1117,13 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     return json(replay, 200);
   }
 
+  // 1b. The sale's business date (store today) must fall in an open period.
+  const tz = await storeTimezone(db);
+  const now = new Date();
+  const businessDate = businessDateInTz(now, tz);
+  const locked = await periodLockGuard(db, businessDate);
+  if (locked) return locked;
+
   // 2. An open shift is required for every sale (§8.1).
   const openShift = await db
     .prepare("SELECT id FROM shifts WHERE status = 'open' LIMIT 1")
@@ -1141,12 +1182,9 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     });
   }
 
-  // 4. Business date (per transaction, store tz) + pinned rate. One
-  // `now`/`tz` pair feeds the business date, the snapshot local time
-  // (M4) and `createdAt`, so the three can never straddle midnight.
-  const tz = await storeTimezone(db);
-  const now = new Date();
-  const businessDate = businessDateInTz(now, tz);
+  // 4. Pinned rate for the business date resolved above. One `now`/`tz`
+  // pair feeds the business date, the snapshot local time (M4) and
+  // `createdAt`, so the three can never straddle midnight.
   let rate: FxRate | null = null;
   if (data.paymentCurrency !== 'USD') {
     rate = await latestRate(db, data.paymentCurrency, businessDate);
@@ -1345,7 +1383,8 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   if (data.customerId !== undefined && data.customerId !== null) {
     customer = await db
       .prepare(
-        `SELECT id, name, loyalty_points, credit_balance_usd_cents
+        `SELECT id, name, loyalty_points, credit_balance_usd_cents,
+                credit_limit_usd_cents
            FROM customers WHERE id = ?`,
       )
       .bind(data.customerId)
@@ -1893,6 +1932,33 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     (sum, payment) => (payment.method === 'credit' ? sum + payment.usdCents : sum),
     0,
   );
+
+  // Credit limit enforcement: a non-null limit above zero caps the customer's
+  // AR ledger balance after this credit sale; limit 0 or null means unlimited.
+  // Runs after validation/idempotency resolution and before any writes.
+  if (customer && creditAppliedUsdCents > 0) {
+    const rawLimit = customer.credit_limit_usd_cents;
+    const creditLimitUsdCents =
+      rawLimit === null || rawLimit === undefined ? null : Number(rawLimit);
+    if (creditLimitUsdCents !== null && creditLimitUsdCents > 0) {
+      const currentBalanceUsdCents = await activeArBalanceForCustomer(db, customer);
+      const newBalanceUsdCents = currentBalanceUsdCents + creditAppliedUsdCents;
+      if (newBalanceUsdCents > creditLimitUsdCents) {
+        return fail(
+          'CREDIT_LIMIT_EXCEEDED',
+          422,
+          'This credit sale exceeds the customer credit limit',
+          {
+            creditLimitUsdCents,
+            currentBalanceUsdCents,
+            newBalanceUsdCents,
+            customerId: customer.id,
+          },
+        );
+      }
+    }
+  }
+
   const customerName = customer ? normalizeText(customer.name) : null;
   const note = normalizeText(data.note);
   const actorEmail = context.data?.actor?.email ?? null;

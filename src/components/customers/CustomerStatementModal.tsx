@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheck,
+  MessageCircle,
   Printer,
   ScrollText,
   TriangleAlert,
@@ -24,7 +25,7 @@ import {
   type PartyStatementRowDto,
 } from '../../lib/api'
 import { apiErrorText } from '../../lib/cartV2'
-import { formatBusinessDate, formatMoney, formatQty } from '../../lib/format'
+import { formatBusinessDate, formatMoney, formatQty, normalizeDigits } from '../../lib/format'
 import { printDocumentHtml } from '../../lib/printHtml'
 import { useAppStore } from '../../store/useAppStore'
 import { useI18n } from '../../i18n'
@@ -67,6 +68,24 @@ function todayIso(): string {
 function monthStartIso(): string {
   const now = new Date()
   return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-01`
+}
+
+/** Digits-only phone text accepted by wa.me links. */
+export function whatsAppDigits(phone: string | null | undefined): string {
+  return normalizeDigits(phone ?? '').replace(/\D+/g, '')
+}
+
+/**
+ * Build a `https://wa.me/<digits>?text=…` link, or null when the phone has
+ * fewer than 6 digits. Leading zeros are left as-is (no country guessing).
+ */
+export function buildWhatsAppLink(
+  phone: string | null | undefined,
+  message: string,
+): string | null {
+  const digits = whatsAppDigits(phone)
+  if (digits.length < 6) return null
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
 }
 
 export interface CustomerStatementModalProps {
@@ -390,6 +409,32 @@ function StatementBody({
   const partyEmail = data?.party?.email ?? customer.email ?? null
   const partyAddress = data?.party?.address ?? customer.address ?? null
 
+  let whatsappLink: string | null = null
+  let whatsappTitle = s.statement.whatsappNoPhone
+  if (partyPhone) {
+    if (data) {
+      const periodText = `${formatBusinessDate(data.from, lang)} — ${formatBusinessDate(data.to, lang)}`
+      const message = fill(s.statement.whatsappReminder, {
+        shop: shopName,
+        customer: partyName,
+        period: periodText,
+        opening: formatMoney(data.openingBalanceUsdCents, 'USD', lang),
+        closing: formatMoney(data.closingBalanceUsdCents, 'USD', lang),
+        due: formatMoney(Math.max(0, data.closingBalanceUsdCents), 'USD', lang),
+      })
+      whatsappLink = buildWhatsAppLink(partyPhone, message)
+      whatsappTitle = whatsappLink
+        ? s.statement.whatsappHint
+        : s.statement.whatsappInvalidPhone
+    } else {
+      whatsappTitle = s.statement.whatsappHint
+    }
+  }
+  const openWhatsApp = () => {
+    if (!whatsappLink) return
+    window.open(whatsappLink, '_blank', 'noopener,noreferrer')
+  }
+
   return (
     <div className="space-y-4">
       {/* Filters + print action */}
@@ -430,6 +475,17 @@ function StatementBody({
           className="ms-auto"
         >
           {s.statement.printAction}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<MessageCircle className="size-4" />}
+          onClick={openWhatsApp}
+          disabled={loading || !whatsappLink}
+          title={whatsappTitle}
+          aria-label={s.statement.whatsappAction}
+        >
+          {s.statement.whatsappAction}
         </Button>
       </div>
 

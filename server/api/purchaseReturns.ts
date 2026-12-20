@@ -21,6 +21,7 @@ import type { Actor } from './_lib/auth';
 import { writeAudit } from './_lib/audit';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { periodLockGuard } from './_lib/accountingExtras';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
 import { postSource } from '../accounting/posting';
 
@@ -328,6 +329,8 @@ export async function onRequestPost(context: PurchaseReturnsContext): Promise<Re
 
   const actorEmail = context.data?.actor?.email ?? null;
   const businessDate = businessDateInTz(new Date(), await storeTimezone(db));
+  const locked = await periodLockGuard(db, businessDate);
+  if (locked) return locked;
 
   // Build resolved lines and accumulate base quantities per product.
   interface ResolvedReturnLine {

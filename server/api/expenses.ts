@@ -27,6 +27,7 @@ import {
 import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
+import { periodLockGuard } from './_lib/accountingExtras';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
 import { postSource, reverseSource } from '../accounting/posting';
 
@@ -261,6 +262,13 @@ export async function onRequestPost(context: ExpensesContext): Promise<Response>
   const replay = await fetchByClientRequestId(db, data.clientRequestId);
   if (replay) return json(toDto(replay), 200);
 
+  // Expense business date (store today) must be in an open period.
+  const tz = await storeTimezone(db);
+  const now = new Date();
+  const businessDate = businessDateInTz(now, tz);
+  const locked = await periodLockGuard(db, businessDate);
+  if (locked) return locked;
+
   const openShift = await db
     .prepare("SELECT id FROM shifts WHERE status = 'open' LIMIT 1")
     .bind()
@@ -269,9 +277,6 @@ export async function onRequestPost(context: ExpensesContext): Promise<Response>
     return fail('NO_OPEN_SHIFT', 422, 'No shift is open');
   }
 
-  const tz = await storeTimezone(db);
-  const now = new Date();
-  const businessDate = businessDateInTz(now, tz);
   let rate: FxRate | null = null;
   if (data.currency !== 'USD') {
     rate = await latestRate(db, data.currency, businessDate);
@@ -377,6 +382,10 @@ export async function onRequestDelete(context: ExpensesContext): Promise<Respons
       voidedAt: row.voided_at,
     });
   }
+
+  // The original expense business date must be open before voiding it.
+  const locked = await periodLockGuard(db, row.business_date);
+  if (locked) return locked;
 
   const shift = await db
     .prepare('SELECT status FROM shifts WHERE id = ?')

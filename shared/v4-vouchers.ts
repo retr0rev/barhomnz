@@ -85,6 +85,7 @@ export const voucherCreate = z
     description: z.string().trim().min(1).max(300),
     note: optionalTrimmedText(1000),
     clientRequestId: optionalClientRequestId,
+    costCenterId: positiveInt.nullable().optional(),
   })
   .superRefine((voucher, ctx) => {
     const partyType = voucher.partyType ?? null;

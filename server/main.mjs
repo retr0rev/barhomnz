@@ -20,12 +20,14 @@ import { gzipSync } from 'node:zlib';
 import { openDatabase } from './sqlite.mjs';
 import {
   backupDir,
+  copyBackupToDir,
   createBackup,
   listBackups,
   readBackupFile,
   removeBackup,
   restoreBackup,
 } from './backup.mjs';
+import { runScheduledBackup } from './backupAuto.mjs';
 import { resolveRoute } from './routes.mjs';
 import { onRequest as authMiddleware } from './api/_middleware.ts';
 import { hashPassword } from './api/_lib/password.ts';
@@ -342,6 +344,7 @@ export async function startServer(options = {}) {
     },
     list: () => listBackups(dataDir),
     create: () => createBackup(env.DB, dataDir),
+    copyExtra: (file, extraDir) => copyBackupToDir(dataDir, file, extraDir),
     read: (name) => readBackupFile(dataDir, name),
     remove: (name) => removeBackup(dataDir, name),
     restore: async (name) => {
@@ -423,6 +426,32 @@ export async function startServer(options = {}) {
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
   log(`[server] http://${HOST}:${actualPort}`);
+
+  // Scheduled backups: check once at startup and every 5 minutes. Settings
+  // default to disabled, so this is a no-op until the owner enables it.
+  const runAutoBackupCheck = async (reason) => {
+    try {
+      const result = await runScheduledBackup({ db: env.DB, dataDir, log });
+      if (result.ran) {
+        log(
+          `[backup-auto] ${reason}: created ${result.file}` +
+            (result.copiedTo ? ` (copied to ${result.copiedTo})` : '') +
+            (result.error ? ` — ${result.error}` : ''),
+        );
+      } else if (result.error) {
+        log(`[backup-auto] ${reason}: skipped — ${result.error}`);
+      }
+    } catch (error) {
+      log(`[backup-auto] ${reason} failed: ${error?.message ?? error}`);
+    }
+  };
+  const BACKUP_AUTO_CHECK_MS = 5 * 60 * 1000;
+  const backupTimer = setInterval(() => {
+    void runAutoBackupCheck('scheduled');
+  }, BACKUP_AUTO_CHECK_MS);
+  backupTimer.unref?.();
+  server.once('close', () => clearInterval(backupTimer));
+  void runAutoBackupCheck('startup');
 
   watchParent(log);
 

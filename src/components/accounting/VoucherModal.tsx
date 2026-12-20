@@ -23,9 +23,11 @@ import {
   type VoucherCurrency,
 } from '../../lib/api'
 import { convertCurrencyMinorToUsdCents } from '../../lib/rates'
+import { costCentersApi, type CostCenterDto } from '../../lib/costBudgetApi'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
 import accountingStrings from '../../i18n/v2/accounting'
+import costCentersStrings from '../../i18n/v2/costCenters'
 import { useAppStore } from '../../store/useAppStore'
 import { Button, Field, Input, Modal, Select } from '../kit'
 import {
@@ -66,6 +68,7 @@ export function VoucherModal({
 }) {
   const { lang } = useI18n()
   const s = tr(accountingStrings, lang)
+  const cs = tr(costCentersStrings, lang)
   const rates = useAppStore((state) => state.rates)
   const today = todayIso()
   const effectiveKind: VoucherKind = kind ?? initialKind ?? 'receipt'
@@ -74,6 +77,14 @@ export function VoucherModal({
   const accountsState = useAsyncData<AccountDto[]>(
     () => accountingApi.accounts.list({ active: 'all' }),
     [],
+  )
+  const costCentersState = useAsyncData<CostCenterDto[]>(
+    () => costCentersApi.list(),
+    [],
+  )
+  const costCenters = useMemo(
+    () => costCentersState.data ?? [],
+    [costCentersState.data],
   )
   const leafAccounts = useMemo(
     () =>
@@ -94,6 +105,7 @@ export function VoucherModal({
   const [partyId, setPartyId] = useState('')
   const [partyName, setPartyName] = useState('')
   const [contraAccountId, setContraAccountId] = useState('')
+  const [costCenterId, setCostCenterId] = useState('')
   const [method, setMethod] = useState<VoucherMethod>('cash')
   const [currency, setCurrency] = useState<VoucherCurrency>('USD')
   const [amount, setAmount] = useState('')
@@ -300,6 +312,10 @@ export function VoucherModal({
         input.partyType = 'other'
         input.partyName = trimmedPartyName || null
       }
+      if (costCenterId !== '') {
+        const ccNum = Number(costCenterId)
+        if (Number.isSafeInteger(ccNum) && ccNum > 0) input.costCenterId = ccNum
+      }
       const saved = await accountingApi.vouchers.create(input)
       toast.success(fill(s.vouchers.toasts.created, { no: saved.voucherNo }))
       onSaved()
@@ -498,6 +514,30 @@ export function VoucherModal({
                       </option>
                     ))}
                   </optgroup>
+                ))}
+              </Select>
+            </Field>
+
+            <Field
+              label={cs.fields.costCenter}
+              htmlFor="voucher-cost-center"
+              className="sm:col-span-2"
+            >
+              <Select
+                id="voucher-cost-center"
+                value={costCenterId}
+                onChange={(e) => setCostCenterId(e.target.value)}
+                disabled={saving}
+              >
+                <option value="">
+                  {costCentersState.loading && costCenters.length === 0
+                    ? cs.picker.loading
+                    : cs.picker.none}
+                </option>
+                {costCenters.map((cc) => (
+                  <option key={cc.id} value={String(cc.id)}>
+                    {cc.code} — {localizedPair(cc, lang)}
+                  </option>
                 ))}
               </Select>
             </Field>
