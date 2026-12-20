@@ -1,4 +1,4 @@
-# Barhomnz برهومنز — v4.0.2
+# Barhomnz برهومنز — v5.0.0
 
 نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
@@ -6,6 +6,22 @@
 A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 5.0.0
+
+- **Advanced accounting suite:** AR/AP aging with payment terms and credit limits, purchase VAT + tax report,
+  bank reconciliation, 30/60/90-day cash-flow forecast, FIFO / weighted-average inventory valuation, warehouses
+  with transfers, cost centers, budgets vs. actual, payroll (post/reverse, drawer-aware), scheduled backups with
+  optional cloud-synced folder mirror, and accounting period lock after closing.
+- **Accounting completeness:** restored Customers page with credit sales (آجل), detailed customer/supplier
+  statements, receipt & payment vouchers, opening entry, closing accounts, hierarchical chart of accounts (45
+  accounts), item/category tree, detailed inventory statement, cash-in-drawer-now widgets, and display of
+  Turkish lira removed (USD and SYP remain).
+- **Fixes:** complete data-reset cleanup, credit-sale AR party tagging, debt collection through receipt vouchers,
+  supplier payments / vouchers / payroll reflected in shift drawer expectations, inventory statement timezone
+  dates, trial balance labels and balance checks.
+- **Website:** bilingual Cloudflare Pages landing/download page in `website/`.
+- See `docs/release-5.0.0-ar.md` for the full Arabic release notes. Database migrations 0020–0021 are additive.
 
 ## What's new in 4.0.2
 
@@ -155,13 +171,14 @@ node tests/integration/v4-api.mjs   # themes permissions + full accounting suite
 src/        React 19 + Tailwind v4 UI (pages, kit components, i18n v2 strings, libs, store)
 server/     Node sidecar: main.mjs, routes.mjs, sqlite.mjs, api/**
 shared/     money, validation, types, CSV
-migrations/ SQLite schema (0001..0019, additive)
+migrations/ SQLite schema (0001..0021, additive)
 src-tauri/  Tauri shell (Rust)
 tests/      unit (vitest), integration (REST), legacy API scripts
-docs/       runbooks, client guide, release notes (see docs/release-4.0.2-ar.md)
+website/    static bilingual landing/download page for Cloudflare Pages
+docs/       runbooks, client guide, release notes (see docs/release-5.0.0-ar.md)
 ```
 
 ## Releases
 
-Push a tag (`v4.0.2`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
+Push a tag (`v5.0.0`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
 Actions and publishes `latest.json`, which the app polls for updates.
