@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Concept A: Shelves B">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1D3F58"/>
+      <stop offset="1" stop-color="#001B2E"/>
+    </linearGradient>
+    <mask id="mark">
+      <rect width="512" height="512" fill="#000"/>
+      <rect x="126" y="118" width="64" height="276" rx="32" fill="#fff"/>
+      <rect x="158" y="118" width="196" height="118" rx="46" fill="#fff"/>
+      <rect x="158" y="260" width="236" height="134" rx="50" fill="#fff"/>
+      <rect x="196" y="306" width="140" height="42" rx="21" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="512" height="512" rx="118" fill="url(#bg)"/>
+  <rect x="2" y="2" width="508" height="508" rx="116" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="4"/>
+  <rect width="512" height="512" rx="118" fill="#ffffff" mask="url(#mark)"/>
+  <rect x="196" y="162" width="104" height="30" rx="15" fill="#B3CDE4"/>
+</svg>
