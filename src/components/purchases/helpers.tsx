@@ -97,8 +97,8 @@ export function invoicesLabel(n: number, lang: Lang): string {
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <div className="mb-3 flex items-center gap-2.5">
-      <h3 className="font-display text-[13px] font-semibold text-ink">{children}</h3>
+    <div className="mb-3 flex items-center gap-3">
+      <h3 className="font-display text-sm font-semibold text-ink">{children}</h3>
       <span className="h-px flex-1 bg-line" aria-hidden="true" />
     </div>
   )
@@ -118,16 +118,16 @@ export function InlineRefreshError({
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-2.5 text-[12px] text-danger"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
     >
-      <span className="inline-flex items-center gap-1.5">
+      <span className="inline-flex items-center gap-2">
         <CircleAlert className="size-4 shrink-0" />
         {prefix}: {message}
       </span>
       <Button
         variant="ghost"
         size="sm"
-        icon={<RefreshCw className="size-3.5" />}
+        icon={<RefreshCw className="size-4" />}
         onClick={onRetry}
         className="h-8 text-danger hover:bg-danger-soft"
       >

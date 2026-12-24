@@ -75,20 +75,20 @@ function OpeningLinesTable({
     <div className="thin-scroll overflow-x-auto border-t border-line">
       <table className="w-full min-w-[820px] text-start text-sm">
         <thead>
-          <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-            <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+          <tr className="bg-surface-2/60 text-xs text-muted">
+            <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
               {s.opening.thAccount}
             </th>
-            <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+            <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
               {s.opening.thMemo}
             </th>
-            <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+            <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
               {s.opening.thParty}
             </th>
-            <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+            <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
               {s.opening.thDebit}
             </th>
-            <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+            <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
               {s.opening.thCredit}
             </th>
           </tr>
@@ -105,18 +105,18 @@ function OpeningLinesTable({
             )
             return (
               <tr key={`${line.accountId}-${index}`} className="border-t border-line/70 align-top">
-                <td className="px-4 py-2.5">
-                  <span className="num inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                <td className="px-4 py-3">
+                  <span className="num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-ink">
                     {line.accountCode}
                   </span>
-                  <p className="mt-1 text-[12.5px] text-ink">{name}</p>
+                  <p className="mt-1 text-xs text-ink">{name}</p>
                 </td>
-                <td className="px-3 py-2.5 text-[12px] text-muted">{line.memo || '—'}</td>
-                <td className="px-3 py-2.5 text-[12px] text-ink">{party || '—'}</td>
-                <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                <td className="px-3 py-3 text-xs text-muted">{line.memo || '—'}</td>
+                <td className="px-3 py-3 text-xs text-ink">{party || '—'}</td>
+                <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                   {line.debitUsdCents > 0 ? formatUsd(line.debitUsdCents, lang) : '—'}
                 </td>
-                <td className="num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] text-ink">
+                <td className="num whitespace-nowrap px-4 py-3 text-end text-xs text-ink">
                   {line.creditUsdCents > 0 ? formatUsd(line.creditUsdCents, lang) : '—'}
                 </td>
               </tr>
@@ -125,13 +125,13 @@ function OpeningLinesTable({
         </tbody>
         <tfoot>
           <tr className="border-t-2 border-line bg-surface-2/60">
-            <td colSpan={3} className="px-4 py-2.5 text-[12px] font-semibold text-ink">
+            <td colSpan={3} className="px-4 py-3 text-xs font-semibold text-ink">
               {s.opening.totals}
             </td>
-            <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+            <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
               {formatUsd(totalDebitUsdCents, lang)}
             </td>
-            <td className="num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+            <td className="num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink">
               {formatUsd(totalCreditUsdCents, lang)}
             </td>
           </tr>
@@ -186,14 +186,14 @@ export function OpeningTab({ canManage }: { canManage: boolean }) {
 
       <div
         role="note"
-        className="flex items-start gap-3 rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3"
+        className="flex items-start gap-3 rounded-card border border-brand/30 bg-brand-soft px-4 py-3"
       >
-        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface/80 text-brand">
+        <span className="mt-1 flex size-8 shrink-0 items-center justify-center rounded-control bg-surface text-brand">
           <Info className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold text-ink">{s.opening.hintTitle}</p>
-          <p className="mt-0.5 text-[12.5px] leading-6 text-ink/75">{s.opening.hintBody}</p>
+          <p className="text-sm font-semibold text-ink">{s.opening.hintTitle}</p>
+          <p className="mt-1 text-xs text-ink/75">{s.opening.hintBody}</p>
         </div>
         <Button
           variant="ghost"
@@ -210,13 +210,13 @@ export function OpeningTab({ canManage }: { canManage: boolean }) {
       </div>
 
       {showSkeleton ? (
-        <Card className="space-y-4 p-4 sm:p-5">
+        <Card className="space-y-4 p-4 sm:p-4">
           <div className="flex items-center justify-between gap-3">
             <Skeleton className="h-6 w-48" />
-            <Skeleton className="h-10 w-40 rounded-xl" />
+            <Skeleton className="h-10 w-40 rounded-control" />
           </div>
-          <Skeleton className="h-24 rounded-2xl" />
-          <Skeleton className="h-56 rounded-2xl" />
+          <Skeleton className="h-24 rounded-card" />
+          <Skeleton className="h-56 rounded-card" />
         </Card>
       ) : fatalError ? (
         <LoadErrorCard
@@ -233,17 +233,17 @@ export function OpeningTab({ canManage }: { canManage: boolean }) {
         <>
           {activeEntry ? (
             <Card className="overflow-hidden">
-              <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+              <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-3">
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                      <BookOpenCheck className="size-5" />
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand">
+                      <BookOpenCheck className="size-4" />
                     </div>
                     <div className="min-w-0">
-                      <h2 className="font-display text-[16px] font-semibold text-ink">
+                      <h2 className="font-display text-base font-semibold text-ink">
                         {s.opening.activeTitle}
                       </h2>
-                      <p className="num mt-0.5 text-[12px] text-muted">
+                      <p className="num mt-1 text-xs text-muted">
                         {entryNoDate(activeEntry, lang, s)}
                       </p>
                     </div>
@@ -275,7 +275,7 @@ export function OpeningTab({ canManage }: { canManage: boolean }) {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="success" dot>
                     {s.opening.activeBadge}
                   </Badge>
@@ -293,29 +293,29 @@ export function OpeningTab({ canManage }: { canManage: boolean }) {
                 </div>
 
                 <dl className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2 sm:col-span-2">
-                    <dt className="text-[11px] text-muted">{s.common.description}</dt>
-                    <dd className="mt-0.5 text-[13px] font-medium text-ink">
+                  <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2 sm:col-span-2">
+                    <dt className="text-xs text-muted">{s.common.description}</dt>
+                    <dd className="mt-1 text-sm font-medium text-ink">
                       {activeEntry.description}
                     </dd>
                   </div>
                   {activeEntry.note ? (
-                    <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2 sm:col-span-2">
-                      <dt className="text-[11px] text-muted">{s.common.note}</dt>
-                      <dd className="mt-0.5 whitespace-pre-wrap text-[12.5px] leading-6 text-ink">
+                    <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2 sm:col-span-2">
+                      <dt className="text-xs text-muted">{s.common.note}</dt>
+                      <dd className="mt-1 whitespace-pre-wrap text-xs text-ink">
                         {activeEntry.note}
                       </dd>
                     </div>
                   ) : null}
-                  <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-                    <dt className="text-[11px] text-muted">{s.opening.createdBy}</dt>
-                    <dd className="mt-0.5 text-[12.5px] text-ink">
+                  <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2">
+                    <dt className="text-xs text-muted">{s.opening.createdBy}</dt>
+                    <dd className="mt-1 text-xs text-ink">
                       {activeEntry.createdBy || s.common.unknown}
                     </dd>
                   </div>
-                  <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-                    <dt className="text-[11px] text-muted">{s.opening.createdAt}</dt>
-                    <dd className="num mt-0.5 text-[12.5px] text-ink">
+                  <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2">
+                    <dt className="text-xs text-muted">{s.opening.createdAt}</dt>
+                    <dd className="num mt-1 text-xs text-ink">
                       {formatDateTime(activeEntry.createdAt, lang) || '—'}
                     </dd>
                   </div>
@@ -339,7 +339,7 @@ export function OpeningTab({ canManage }: { canManage: boolean }) {
           ) : (
             <Card>
               <EmptyState
-                icon={<BookOpenCheck className="size-6" />}
+                icon={<BookOpenCheck className="size-4" />}
                 title={s.opening.noActiveTitle}
                 description={
                   canManage ? s.opening.noActiveDescription : s.opening.readOnlyNoActive
@@ -359,8 +359,8 @@ export function OpeningTab({ canManage }: { canManage: boolean }) {
           )}
 
           <Card className="overflow-hidden">
-            <div className="border-b border-line px-4 py-4 sm:px-5">
-              <h2 className="font-display text-[16px] font-semibold text-ink">
+            <div className="border-b border-line px-4 py-4 sm:px-4">
+              <h2 className="font-display text-base font-semibold text-ink">
                 {s.opening.historyTitle}
               </h2>
             </div>
@@ -370,26 +370,26 @@ export function OpeningTab({ canManage }: { canManage: boolean }) {
               <div className="thin-scroll overflow-x-auto">
                 <table className="w-full min-w-[900px] text-start text-sm">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                         {s.opening.thEntryNo}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.opening.thDate}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.opening.thDescription}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {s.opening.thDebit}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {s.opening.thCredit}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.opening.thStatus}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                         {s.opening.thActions}
                       </th>
                     </tr>
@@ -402,24 +402,24 @@ export function OpeningTab({ canManage }: { canManage: boolean }) {
                           key={entry.id}
                           className="border-t border-line/70 align-top transition-colors hover:bg-surface-2/50"
                         >
-                          <td className="num whitespace-nowrap px-4 py-3 text-[12.5px] font-medium text-ink">
+                          <td className="num whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                             {entry.entryNo}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3 text-[12px] text-muted">
+                          <td className="num whitespace-nowrap px-3 py-3 text-xs text-muted">
                             {formatBusinessDate(entry.entryDate, lang)}
                           </td>
                           <td className="px-3 py-3">
-                            <p className="text-[12.5px] text-ink">{entry.description}</p>
+                            <p className="text-xs text-ink">{entry.description}</p>
                             {entry.sourceRef ? (
-                              <p className="mt-0.5 text-[11px] text-muted">
+                              <p className="mt-1 text-xs text-muted">
                                 {fill(s.journal.sourceRefLabel, { ref: entry.sourceRef })}
                               </p>
                             ) : null}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                             {formatUsd(entry.totalDebitUsdCents, lang)}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                             {formatUsd(entry.totalCreditUsdCents, lang)}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
@@ -555,7 +555,7 @@ function OpeningReverseModal({
       dismissible={!saving}
       title={s.opening.reverseDialog.title}
       description={fill(s.opening.reverseDialog.description, { entryNo: entry.entryNo })}
-      icon={<RotateCcw className="size-5" />}
+      icon={<RotateCcw className="size-4" />}
       closeLabel={s.opening.reverseDialog.cancel}
       footer={
         <>

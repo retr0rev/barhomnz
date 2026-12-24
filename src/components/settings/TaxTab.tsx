@@ -108,13 +108,13 @@ export function TaxTab({
   }
 
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="p-4 sm:p-6">
       <CardHeader
         title={s.tax.title}
         subtitle={s.tax.subtitle}
-        icon={<Percent className="size-5" />}
+        icon={<Percent className="size-4" />}
       />
-      <form onSubmit={(event) => void handleSubmit(event)} noValidate className="mt-5 space-y-5">
+      <form onSubmit={(event) => void handleSubmit(event)} noValidate className="mt-4 space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
             label={s.tax.rateLabel}
@@ -133,7 +133,7 @@ export function TaxTab({
                 clearError('taxRate')
               }}
               invalid={Boolean(errors.taxRate)}
-              trailing={<span className="text-[12px] text-muted">%</span>}
+              trailing={<span className="text-xs text-muted">%</span>}
             />
           </Field>
 
@@ -157,10 +157,10 @@ export function TaxTab({
             />
           </Field>
 
-          <div className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface-2/60 px-4 py-3.5 sm:col-span-2">
+          <div className="flex items-center justify-between gap-4 rounded-card border border-line bg-surface-2/60 px-4 py-4 sm:col-span-2">
             <div className="min-w-0">
-              <p className="text-[13px] font-medium text-ink">{s.tax.inclusiveLabel}</p>
-              <p className="mt-0.5 text-[11.5px] leading-5 text-muted">{s.tax.inclusiveHint}</p>
+              <p className="text-sm font-medium text-ink">{s.tax.inclusiveLabel}</p>
+              <p className="mt-1 text-xs text-muted">{s.tax.inclusiveHint}</p>
             </div>
             <Switch
               checked={taxInclusive}
@@ -191,7 +191,7 @@ export function TaxTab({
                 placeholder={s.tax.footerPlaceholder}
                 invalid={Boolean(errors.footer)}
               />
-              <p className="num text-end text-[10.5px] text-muted">
+              <p className="num text-end text-xs text-muted">
                 {fill(s.tax.charCount, { count: receiptFooter.length })}
               </p>
             </div>

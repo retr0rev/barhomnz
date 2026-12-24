@@ -132,13 +132,13 @@ export function StoreTab({
     : [form.timezone, ...TIMEZONES]
 
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="p-4 sm:p-6">
       <CardHeader
         title={s.store.title}
         subtitle={s.store.subtitle}
-        icon={<Store className="size-5" />}
+        icon={<Store className="size-4" />}
       />
-      <form onSubmit={(event) => void handleSubmit(event)} noValidate className="mt-5 space-y-5">
+      <form onSubmit={(event) => void handleSubmit(event)} noValidate className="mt-4 space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
             label={s.store.nameAr}

@@ -142,16 +142,6 @@ function categoryNameOf(
   )
 }
 
-/** Tint derived from the category colour stored in the database. */
-function categorySoft(color: string | null | undefined, percent = 14): string {
-  return `color-mix(in srgb, ${color || 'var(--brand)'} ${percent}%, transparent)`
-}
-
-/** Category colour that stays legible on both light and dark surfaces. */
-function categoryInk(color: string | null | undefined): string {
-  return color ? `color-mix(in srgb, ${color} 72%, var(--ink))` : 'var(--brand)'
-}
-
 function percentOf(counted: number, total: number): number {
   if (!Number.isFinite(counted) || !Number.isFinite(total) || total <= 0) return 0
   return Math.max(0, Math.min(100, Math.round((counted / total) * 100)))
@@ -229,7 +219,7 @@ function StatusBadge({ status, s }: { status: StocktakeStatus; s: StocktakesText
 function BlindBadge({ s }: { s: StocktakesText }) {
   return (
     <Badge tone="accent" className="gap-1">
-      <EyeOff className="size-3" />
+      <EyeOff className="size-4" />
       {s.list.blindBadge}
     </Badge>
   )
@@ -248,7 +238,7 @@ function ProgressBar({ percent, className }: { percent: number; className?: stri
       className={cn('h-2 w-full overflow-hidden rounded-full bg-surface-2', className)}
     >
       <div
-        className="h-full rounded-full bg-brand transition-[width] duration-300"
+        className="h-full rounded-control bg-brand transition-[width] duration-300"
         style={{ width: `${safe}%` }}
       />
     </div>
@@ -278,13 +268,13 @@ function InlineAlert({
     <div
       role={tone === 'danger' || tone === 'warning' ? 'alert' : 'status'}
       className={cn(
-        'flex flex-wrap items-start justify-between gap-2.5 rounded-2xl border px-3.5 py-3 text-[12.5px] leading-6',
+        'flex flex-wrap items-start justify-between gap-3 rounded-card border px-4 py-3 text-xs ',
         tones[tone],
         className,
       )}
     >
       <span className="flex min-w-0 flex-1 items-start gap-2">
-        {icon ? <span className="mt-0.5 shrink-0">{icon}</span> : null}
+        {icon ? <span className="mt-1 shrink-0">{icon}</span> : null}
         <span className="min-w-0">{children}</span>
       </span>
       {action ? <span className="shrink-0">{action}</span> : null}
@@ -294,9 +284,9 @@ function InlineAlert({
 
 function SummaryTile({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="min-w-[104px] rounded-xl border border-line bg-surface px-3 py-1.5 text-center">
-      <p className="whitespace-nowrap text-[10.5px] text-muted">{label}</p>
-      <p className="mt-0.5 whitespace-nowrap font-display text-[15px] font-semibold leading-6">
+    <div className="min-w-[104px] rounded-control border border-line bg-surface px-3 py-2 text-center">
+      <p className="whitespace-nowrap text-xs text-muted">{label}</p>
+      <p className="mt-1 whitespace-nowrap font-display text-sm font-semibold">
         {value}
       </p>
     </div>
@@ -308,23 +298,19 @@ function ProductIdentity({ item, lang }: { item: StocktakeItemDto; lang: Lang })
   return (
     <div className="flex items-center gap-3">
       <span
-        className="flex size-10 shrink-0 items-center justify-center rounded-[13px]"
-        style={{
-          backgroundColor: categorySoft(item.categoryColor, 14),
-          color: categoryInk(item.categoryColor),
-        }}
+        className="flex size-10 shrink-0 items-center justify-center rounded-control bg-surface-2 text-muted"
         aria-hidden="true"
       >
-        <CategoryIcon name={item.categoryIcon} className="size-[19px]" />
+        <CategoryIcon name={item.categoryIcon} className="size-4" />
       </span>
       <div className="min-w-0">
         <p
-          className="max-w-[280px] truncate text-[13px] font-medium text-ink"
+          className="max-w-[280px] truncate text-sm font-medium text-ink"
           title={name}
         >
           {name}
         </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted">
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           <span dir="ltr" className="num">
             {item.sku}
           </span>
@@ -335,7 +321,7 @@ function ProductIdentity({ item, lang }: { item: StocktakeItemDto; lang: Lang })
         </p>
         {item.note ? (
           <p
-            className="mt-0.5 max-w-[280px] truncate text-[10.5px] text-muted"
+            className="mt-1 max-w-[280px] truncate text-xs text-muted"
             title={item.note}
           >
             {item.note}
@@ -351,14 +337,14 @@ function ListSkeleton() {
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 xl:gap-4">
         {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-[108px] rounded-[20px]" />
+          <Skeleton key={i} className="h-[108px] rounded-card" />
         ))}
       </div>
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <Skeleton className="h-5 w-40" />
-        <div className="mt-4 space-y-2.5">
+        <div className="mt-4 space-y-3">
           {[0, 1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-14 rounded-xl" />
+            <Skeleton key={i} className="h-14 rounded-control" />
           ))}
         </div>
       </Card>
@@ -369,9 +355,9 @@ function ListSkeleton() {
 function DetailSkeleton() {
   return (
     <div className="space-y-4">
-      <Skeleton className="h-48 rounded-[20px]" />
-      <Skeleton className="h-32 rounded-[20px]" />
-      <Skeleton className="h-80 rounded-[20px]" />
+      <Skeleton className="h-48 rounded-card" />
+      <Skeleton className="h-32 rounded-card" />
+      <Skeleton className="h-80 rounded-card" />
     </div>
   )
 }
@@ -460,7 +446,7 @@ function CreateSessionModal({
       size="lg"
       title={s.create.title}
       description={s.create.description}
-      icon={<ClipboardPlus className="size-5" />}
+      icon={<ClipboardPlus className="size-4" />}
       dismissible={!creating}
       closeLabel={s.create.cancel}
       footer={
@@ -531,13 +517,13 @@ function CreateSessionModal({
             ))}
           </Select>
         </Field>
-        <div className="flex items-start justify-between gap-4 rounded-2xl border border-line bg-surface-2/50 p-4">
+        <div className="flex items-start justify-between gap-4 rounded-card border border-line bg-surface-2/50 p-4">
           <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <p className="flex items-center gap-2 text-sm font-medium text-ink">
               <EyeOff className="size-4 shrink-0 text-brand" />
               {s.create.blindTitle}
             </p>
-            <p className="mt-1 text-[11.5px] leading-5 text-muted">{s.create.blindHint}</p>
+            <p className="mt-1 text-xs text-muted">{s.create.blindHint}</p>
           </div>
           <Switch
             id="stocktake-blind"
@@ -615,7 +601,7 @@ function ReviewModal({
       size="xl"
       title={s.review.title}
       description={s.review.description}
-      icon={<ClipboardCheck className="size-5" />}
+      icon={<ClipboardCheck className="size-4" />}
       dismissible={!completing}
       closeLabel={s.review.close}
       footer={
@@ -635,15 +621,15 @@ function ReviewModal({
       }
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2/50 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface-2/50 px-4 py-3">
           <div className="min-w-0">
             <p
-              className="truncate font-display text-[15px] font-semibold text-ink"
+              className="truncate font-display text-sm font-semibold text-ink"
               title={session.name}
             >
               {session.name}
             </p>
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
               <span>{categoryNameOf(session, lang, s.list.noCategory)}</span>
               {session.blindCount ? <BlindBadge s={s} /> : null}
             </p>
@@ -706,27 +692,27 @@ function ReviewModal({
                 {s.review.noChanges}
               </InlineAlert>
             ) : null}
-            <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
+            <div className="thin-scroll overflow-x-auto rounded-card border border-line">
               <table className="w-full min-w-[560px] text-start">
                 <thead>
-                  <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                    <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                  <tr className="bg-surface-2/60 text-xs text-muted">
+                    <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                       {s.review.thProduct}
                     </th>
                     {!blind ? (
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-center font-medium">
                         {s.review.thExpected}
                       </th>
                     ) : null}
-                    <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                    <th scope="col" className="whitespace-nowrap px-4 py-3 text-center font-medium">
                       {s.review.thCounted}
                     </th>
                     {!blind ? (
                       <>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-center font-medium">
                           {s.review.thVariance}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                           {s.review.thVarianceValue}
                         </th>
                       </>
@@ -739,24 +725,24 @@ function ReviewModal({
                     const variance = item.variance
                     return (
                       <tr key={item.id} className="border-t border-line/70">
-                        <td className="px-3.5 py-2.5 align-middle">
+                        <td className="px-4 py-3 align-middle">
                           <p
-                            className="max-w-[280px] truncate text-[12.5px] font-medium text-ink"
+                            className="max-w-[280px] truncate text-xs font-medium text-ink"
                             title={name}
                           >
                             {name}
                           </p>
-                          <p className="num mt-0.5 text-[10.5px] text-muted" dir="ltr">
+                          <p className="num mt-1 text-xs text-muted" dir="ltr">
                             {item.sku}
                           </p>
                         </td>
                         {!blind ? (
-                          <td className="num px-3.5 py-2.5 text-center align-middle text-[13px] text-ink">
+                          <td className="num px-4 py-3 text-center align-middle text-sm text-ink">
                             {formatQty(item.expectedQty, lang)}
                           </td>
                         ) : null}
-                        <td className="px-3.5 py-2.5 text-center align-middle">
-                          <span className="num inline-flex min-w-9 items-center justify-center rounded-lg bg-brand-soft px-2 py-0.5 text-[12.5px] font-semibold text-brand">
+                        <td className="px-4 py-3 text-center align-middle">
+                          <span className="num inline-flex min-w-9 items-center justify-center rounded-control bg-brand-soft px-2 py-1 text-xs font-semibold text-brand">
                             {formatQty(item.countedQty ?? 0, lang)}
                           </span>
                         </td>
@@ -764,7 +750,7 @@ function ReviewModal({
                           <>
                             <td
                               className={cn(
-                                'num px-3.5 py-2.5 text-center align-middle text-[13px] font-semibold',
+                                'num px-4 py-3 text-center align-middle text-sm font-semibold',
                                 varianceTone(variance),
                               )}
                               dir="ltr"
@@ -773,7 +759,7 @@ function ReviewModal({
                             </td>
                             <td
                               className={cn(
-                                'num px-3.5 py-2.5 text-end align-middle text-[12.5px] font-medium',
+                                'num px-4 py-3 text-end align-middle text-xs font-medium',
                                 varianceTone(variance),
                               )}
                               dir="ltr"
@@ -798,7 +784,7 @@ function ReviewModal({
         )}
 
         {uncounted > 0 ? (
-          <p className="rounded-2xl border border-line bg-surface-2/40 px-3.5 py-2.5 text-[12px] leading-6 text-muted">
+          <p className="rounded-card border border-line bg-surface-2/40 px-4 py-3 text-xs text-muted">
             {fill(s.review.uncountedNote, {
               count: formatProductCount(uncounted, lang),
             })}
@@ -1298,7 +1284,7 @@ export function StocktakesPage() {
         ) : sessions === null ? (
           <Card>
             <EmptyState
-              icon={<TriangleAlert className="size-6" />}
+              icon={<TriangleAlert className="size-4" />}
               title={s.list.loadErrorTitle}
               description={listErrorText ?? undefined}
               action={
@@ -1320,7 +1306,7 @@ export function StocktakesPage() {
                 label={s.list.statsTotal}
                 countValue={stats.total}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<ClipboardList className="size-5" />}
+                icon={<ClipboardList className="size-4" />}
                 tone="brand"
                 loading={listLoading && sessions.length === 0}
                 hint={s.list.statsTotalHint}
@@ -1329,7 +1315,7 @@ export function StocktakesPage() {
                 label={s.list.statsCounting}
                 countValue={stats.counting}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<ScanBarcode className="size-5" />}
+                icon={<ScanBarcode className="size-4" />}
                 tone="info"
                 loading={listLoading && sessions.length === 0}
                 hint={s.list.statsCountingHint}
@@ -1338,7 +1324,7 @@ export function StocktakesPage() {
                 label={s.list.statsCompleted}
                 countValue={stats.completed}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<CheckCircle2 className="size-5" />}
+                icon={<CheckCircle2 className="size-4" />}
                 tone="success"
                 loading={listLoading && sessions.length === 0}
                 hint={s.list.statsCompletedHint}
@@ -1346,9 +1332,9 @@ export function StocktakesPage() {
             </div>
 
             <Card className="mt-4 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line px-4 py-4 sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-4">
                 <div className="flex items-center gap-2">
-                  <h2 className="font-display text-[16px] font-semibold text-ink">
+                  <h2 className="font-display text-base font-semibold text-ink">
                     {s.list.title}
                   </h2>
                   <Badge tone="neutral" className="num">
@@ -1359,7 +1345,7 @@ export function StocktakesPage() {
 
               {sessions.length === 0 ? (
                 <EmptyState
-                  icon={<ClipboardCheck className="size-6" />}
+                  icon={<ClipboardCheck className="size-4" />}
                   title={s.list.emptyTitle}
                   description={s.list.emptyDescription}
                   action={
@@ -1375,26 +1361,26 @@ export function StocktakesPage() {
                 <div className="thin-scroll overflow-x-auto">
                   <table className="w-full min-w-[980px] text-start">
                     <thead>
-                      <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                      <tr className="bg-surface-2/60 text-xs text-muted">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                           {s.list.thSession}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                           {s.list.thCategory}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                           {s.list.thStatus}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                           {s.list.thProgress}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                           {s.list.thCreatedBy}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                           {s.list.thDate}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                           {s.list.thActions}
                         </th>
                       </tr>
@@ -1417,11 +1403,11 @@ export function StocktakesPage() {
                             }}
                             className="cursor-pointer border-t border-line/70 transition-colors hover:bg-surface-2/60 focus-visible:bg-surface-2/70"
                           >
-                            <td className="px-3.5 py-3 align-middle">
+                            <td className="px-4 py-3 align-middle">
                               <div className="flex min-w-0 flex-col gap-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <p
-                                    className="max-w-[260px] truncate text-[13px] font-semibold text-ink"
+                                    className="max-w-[260px] truncate text-sm font-semibold text-ink"
                                     title={row.name}
                                   >
                                     {row.name}
@@ -1430,7 +1416,7 @@ export function StocktakesPage() {
                                 </div>
                                 {row.note ? (
                                   <p
-                                    className="max-w-[280px] truncate text-[11px] leading-4 text-muted"
+                                    className="max-w-[280px] truncate text-xs text-muted"
                                     title={row.note}
                                   >
                                     {row.note}
@@ -1438,7 +1424,7 @@ export function StocktakesPage() {
                                 ) : null}
                               </div>
                             </td>
-                            <td className="px-3.5 py-3 align-middle">
+                            <td className="px-4 py-3 align-middle">
                               {row.categoryId !== null ? (
                                 <Badge
                                   tone="neutral"
@@ -1447,17 +1433,17 @@ export function StocktakesPage() {
                                   <span className="truncate">{catName}</span>
                                 </Badge>
                               ) : (
-                                <span className="text-[11.5px] text-muted">
+                                <span className="text-xs text-muted">
                                   {s.list.noCategory}
                                 </span>
                               )}
                             </td>
-                            <td className="px-3.5 py-3 align-middle">
+                            <td className="px-4 py-3 align-middle">
                               <StatusBadge status={row.status} s={s} />
                             </td>
-                            <td className="px-3.5 py-3 align-middle">
+                            <td className="px-4 py-3 align-middle">
                               <div className="w-[170px]">
-                                <div className="flex items-center justify-between gap-2 text-[11.5px] text-muted">
+                                <div className="flex items-center justify-between gap-2 text-xs text-muted">
                                   <span className="num">
                                     {fill(s.list.progressOf, {
                                       counted: formatNumber(row.countedCount, 0, 0, lang),
@@ -1468,11 +1454,11 @@ export function StocktakesPage() {
                                     {percent}%
                                   </span>
                                 </div>
-                                <ProgressBar percent={percent} className="mt-1.5 h-1.5" />
+                                <ProgressBar percent={percent} className="mt-2 h-1.5" />
                               </div>
                             </td>
-                            <td className="px-3.5 py-3 align-middle">
-                              <span className="text-[12.5px] text-ink">
+                            <td className="px-4 py-3 align-middle">
+                              <span className="text-xs text-ink">
                                 {row.createdBy || (
                                   <span className="text-muted">
                                     {s.list.createdByUnknown}
@@ -1480,19 +1466,19 @@ export function StocktakesPage() {
                                 )}
                               </span>
                             </td>
-                            <td className="px-3.5 py-3 align-middle">
-                              <p className="num whitespace-nowrap text-[12px] text-ink">
+                            <td className="px-4 py-3 align-middle">
+                              <p className="num whitespace-nowrap text-xs text-ink">
                                 {dateTimeText(row.createdAt, lang)}
                               </p>
                               {row.completedAt ? (
-                                <p className="num mt-0.5 whitespace-nowrap text-[10.5px] text-muted">
+                                <p className="num mt-1 whitespace-nowrap text-xs text-muted">
                                   {fill(s.list.completedAtLabel, {
                                     date: dateTimeText(row.completedAt, lang),
                                   })}
                                 </p>
                               ) : null}
                             </td>
-                            <td className="px-3.5 py-3 text-end align-middle">
+                            <td className="px-4 py-3 text-end align-middle">
                               <Button
                                 variant={row.status === 'counting' ? 'primary' : 'secondary'}
                                 size="sm"
@@ -1578,7 +1564,7 @@ export function StocktakesPage() {
           ) : (
             <Card>
               <EmptyState
-                icon={<TriangleAlert className="size-6" />}
+                icon={<TriangleAlert className="size-4" />}
                 title={s.detail.notFoundTitle}
                 description={detailErrorText ?? undefined}
                 action={
@@ -1621,37 +1607,37 @@ export function StocktakesPage() {
       ) : null
 
     const sessionCard = (
-      <Card className="p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-5">
+      <Card className="p-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1 basis-[320px]">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="min-w-0 break-words font-display text-[22px] font-semibold leading-8 tracking-[-0.01em] text-ink">
+              <h1 className="min-w-0 break-words font-display text-2xl font-semibold text-ink">
                 {session.name}
               </h1>
               <StatusBadge status={session.status} s={s} />
               {session.blindCount ? <BlindBadge s={s} /> : null}
             </div>
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <FolderOpen className="size-3.5 shrink-0" />
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+              <span className="inline-flex items-center gap-2">
+                <FolderOpen className="size-4 shrink-0" />
                 {session.categoryId !== null
                   ? categoryNameOf(session, lang, s.list.noCategory)
                   : s.list.noCategory}
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <UserRound className="size-3.5 shrink-0" />
+              <span className="inline-flex items-center gap-2">
+                <UserRound className="size-4 shrink-0" />
                 {s.detail.createdBy}:{' '}
                 <span className="text-ink">
                   {session.createdBy || s.list.createdByUnknown}
                 </span>
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays className="size-3.5 shrink-0" />
+              <span className="inline-flex items-center gap-2">
+                <CalendarDays className="size-4 shrink-0" />
                 <span className="num">{dateTimeText(session.createdAt, lang)}</span>
               </span>
               {session.completedAt ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="size-3.5 shrink-0" />
+                <span className="inline-flex items-center gap-2">
+                  <CheckCircle2 className="size-4 shrink-0" />
                   {s.detail.completedAt}:{' '}
                   <span className="num text-ink">
                     {dateTimeText(session.completedAt, lang)}
@@ -1660,23 +1646,23 @@ export function StocktakesPage() {
               ) : null}
             </div>
             {session.note ? (
-              <p className="mt-3 max-w-2xl rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px] leading-6 text-ink">
+              <p className="mt-3 max-w-2xl rounded-control border border-line bg-surface-2/50 px-4 py-3 text-xs text-ink">
                 <span className="font-medium text-muted">{s.detail.note}: </span>
                 {session.note}
               </p>
             ) : null}
           </div>
-          <div className="w-full rounded-2xl border border-line bg-surface-2/40 p-4 sm:w-[300px] sm:shrink-0">
+          <div className="w-full rounded-card border border-line bg-surface-2/40 p-4 sm:w-[300px] sm:shrink-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-muted">
+              <span className="text-xs font-medium text-muted">
                 {s.detail.progressTitle}
               </span>
-              <span className="num font-display text-[19px] font-semibold leading-7 text-ink">
+              <span className="num font-display text-2xl font-semibold text-ink">
                 {percent}%
               </span>
             </div>
-            <ProgressBar percent={percent} className="mt-2.5" />
-            <p className="num mt-2 text-[11.5px] leading-5 text-muted">
+            <ProgressBar percent={percent} className="mt-3" />
+            <p className="num mt-2 text-xs text-muted">
               {fill(s.detail.countedOf, {
                 counted: formatNumber(session.countedCount, 0, 0, lang),
                 total: formatNumber(session.itemCount, 0, 0, lang),
@@ -1695,27 +1681,27 @@ export function StocktakesPage() {
           {refreshAlert}
           {sessionCard}
 
-          <Card className="mt-4 border-brand/25 p-4 sm:p-5">
+          <Card className="mt-4 border-brand/25 p-4 sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-3">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
-                  <ScanBarcode className="size-5" />
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand">
+                  <ScanBarcode className="size-4" />
                 </span>
                 <div className="min-w-0">
-                  <h2 className="font-display text-[15px] font-semibold text-ink">
+                  <h2 className="font-display text-sm font-semibold text-ink">
                     {s.scan.title}
                   </h2>
-                  <p className="text-[11.5px] leading-5 text-muted">{s.scan.hint}</p>
+                  <p className="text-xs text-muted">{s.scan.hint}</p>
                 </div>
               </div>
               {scanning ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 text-[11.5px] font-medium text-brand">
-                  <span className="size-1.5 animate-pulse rounded-full bg-current" aria-hidden="true" />
+                <span className="inline-flex items-center gap-2 rounded-control bg-brand-soft px-3 py-1 text-xs font-medium text-brand">
+                  <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
                   {s.scan.scanning}
                 </span>
               ) : null}
             </div>
-            <form onSubmit={handleScanSubmit} className="mt-3.5">
+            <form onSubmit={handleScanSubmit} className="mt-4">
               <Input
                 ref={scanInputRef}
                 value={scanCode}
@@ -1730,19 +1716,19 @@ export function StocktakesPage() {
                 spellCheck={false}
                 enterKeyHint="done"
                 dir="auto"
-                leading={<ScanBarcode className="size-5" />}
-                trailing={scanning ? <span className="size-4 animate-pulse rounded-full bg-brand" aria-hidden="true" /> : null}
+                leading={<ScanBarcode className="size-4" />}
+                trailing={scanning ? <span className="size-4 rounded-control bg-brand" aria-hidden="true" /> : null}
                 wrapperClassName="w-full"
-                className="h-14 rounded-2xl ps-12 pe-11 text-[16px] font-medium"
+                className="h-12 rounded-control ps-8 pe-8 text-base font-medium"
               />
             </form>
           </Card>
 
           <Card className="mt-4 overflow-hidden">
-            <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <h2 className="font-display text-[16px] font-semibold text-ink">
+                  <h2 className="font-display text-base font-semibold text-ink">
                     {s.items.title}
                   </h2>
                   <Badge tone="neutral" className="num">
@@ -1751,13 +1737,13 @@ export function StocktakesPage() {
                   </Badge>
                 </div>
                 {blindActive ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-2/60 px-3 py-1.5 text-[11.5px] leading-5 text-muted">
-                    <EyeOff className="size-3.5 shrink-0" />
+                  <span className="inline-flex items-center gap-2 rounded-control border border-line bg-surface-2/60 px-3 py-2 text-xs text-muted">
+                    <EyeOff className="size-4 shrink-0" />
                     {s.items.blindNotice}
                   </span>
                 ) : null}
               </div>
-              <div className="mt-3.5 flex flex-wrap items-center gap-2">
+              <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Input
                   leading={<Search className="size-4" />}
                   wrapperClassName="min-w-[220px] flex-1"
@@ -1781,13 +1767,13 @@ export function StocktakesPage() {
 
             {detail.items.length === 0 ? (
               <EmptyState
-                icon={<ClipboardCheck className="size-6" />}
+                icon={<ClipboardCheck className="size-4" />}
                 title={s.items.noItemsTitle}
                 description={s.items.noItemsDescription}
               />
             ) : filteredItems.length === 0 ? (
               <EmptyState
-                icon={<Search className="size-6" />}
+                icon={<Search className="size-4" />}
                 title={s.items.noMatchTitle}
                 description={s.items.noMatchDescription}
                 action={
@@ -1812,24 +1798,24 @@ export function StocktakesPage() {
                   )}
                 >
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                         {s.items.thProduct}
                       </th>
                       {blindActive ? null : (
-                        <th scope="col" className="w-[110px] whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                        <th scope="col" className="w-[110px] whitespace-nowrap px-4 py-3 text-center font-medium">
                           {s.items.thExpected}
                         </th>
                       )}
-                      <th scope="col" className="w-[110px] whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                      <th scope="col" className="w-[110px] whitespace-nowrap px-4 py-3 text-center font-medium">
                         {s.items.thCounted}
                       </th>
                       {blindActive ? null : (
-                        <th scope="col" className="w-[130px] whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                        <th scope="col" className="w-[130px] whitespace-nowrap px-4 py-3 text-center font-medium">
                           {s.items.thVariance}
                         </th>
                       )}
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                         {s.items.thActions}
                       </th>
                     </tr>
@@ -1855,34 +1841,34 @@ export function StocktakesPage() {
                             pending && 'opacity-70',
                           )}
                         >
-                          <td className="px-3.5 py-3 align-middle">
+                          <td className="px-4 py-3 align-middle">
                             <ProductIdentity item={item} lang={lang} />
                           </td>
                           {blindActive ? null : (
-                            <td className="num px-3.5 py-3 text-center align-middle text-[13px] text-ink">
+                            <td className="num px-4 py-3 text-center align-middle text-sm text-ink">
                               {formatQty(item.expectedQty, lang)}
                             </td>
                           )}
-                          <td className="px-3.5 py-3 text-center align-middle">
+                          <td className="px-4 py-3 text-center align-middle">
                             {isCounted ? (
-                              <span className="num inline-flex min-w-9 items-center justify-center rounded-lg bg-brand-soft px-2 py-1 text-[13px] font-semibold text-brand">
+                              <span className="num inline-flex min-w-9 items-center justify-center rounded-control bg-brand-soft px-2 py-1 text-sm font-semibold text-brand">
                                 {formatQty(item.countedQty ?? 0, lang)}
                               </span>
                             ) : (
-                              <span className="text-[11.5px] text-muted">
+                              <span className="text-xs text-muted">
                                 {s.items.notCounted}
                               </span>
                             )}
                           </td>
                           {blindActive ? null : (
-                            <td className="px-3.5 py-3 text-center align-middle">
+                            <td className="px-4 py-3 text-center align-middle">
                               {item.variance === null ? (
-                                <span className="text-[12px] text-muted">—</span>
+                                <span className="text-xs text-muted">—</span>
                               ) : (
                                 <>
                                   <p
                                     className={cn(
-                                      'num text-[13px] font-semibold leading-5',
+                                      'num text-sm font-semibold ',
                                       varianceTone(item.variance),
                                     )}
                                     dir="ltr"
@@ -1891,7 +1877,7 @@ export function StocktakesPage() {
                                   </p>
                                   <p
                                     className={cn(
-                                      'num mt-0.5 text-[10.5px] leading-4',
+                                      'num mt-1 text-xs ',
                                       varianceTone(item.variance),
                                     )}
                                     dir="ltr"
@@ -1906,12 +1892,11 @@ export function StocktakesPage() {
                               )}
                             </td>
                           )}
-                          <td className="px-3.5 py-3 align-middle">
+                          <td className="px-4 py-3 align-middle">
                             <div className="flex items-center justify-end gap-1">
                               <Button
                                 variant="secondary"
                                 size="icon-sm"
-                                className="size-9 rounded-[10px]"
                                 aria-label={fill(s.items.decAria, { name })}
                                 disabled={
                                   pending ||
@@ -1954,11 +1939,10 @@ export function StocktakesPage() {
                                     e.currentTarget.blur()
                                   }
                                 }}
-                                className="num h-9 w-16 rounded-[10px] border border-line bg-surface px-1.5 text-center text-[13px] font-semibold text-ink outline-none transition placeholder:text-muted/60 focus:border-brand/60 focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-60"
+                                className="num h-8 w-16 rounded-control border border-line bg-surface px-2 text-center text-sm font-semibold text-ink outline-none transition placeholder:text-muted/60 focus:border-brand/60 focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-60"
                               />
                               <Button
                                 size="icon-sm"
-                                className="size-9 rounded-[10px]"
                                 aria-label={fill(s.items.incAria, { name })}
                                 disabled={pending}
                                 onClick={() =>
@@ -1970,7 +1954,7 @@ export function StocktakesPage() {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="h-9 px-2 text-[11.5px] text-muted hover:text-ink"
+                                className="h-8 px-2 text-xs text-muted hover:text-ink"
                                 aria-label={fill(s.items.setZeroAria, { name })}
                                 disabled={pending || item.countedQty === 0}
                                 onClick={() => void patchItem(item, 0)}
@@ -1981,11 +1965,11 @@ export function StocktakesPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  className="h-9 px-2 text-[11.5px] text-muted hover:bg-danger-soft hover:text-danger"
+                                  className="h-8 px-2 text-xs text-muted hover:bg-danger-soft hover:text-danger"
                                   aria-label={fill(s.items.clearAria, { name })}
                                   disabled={pending}
                                   onClick={() => void patchItem(item, null)}
-                                  icon={<Eraser className="size-3.5" />}
+                                  icon={<Eraser className="size-4" />}
                                 >
                                   {s.items.clear}
                                 </Button>
@@ -2001,8 +1985,8 @@ export function StocktakesPage() {
             )}
           </Card>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-line bg-surface p-4 shadow-soft sm:px-5">
-            <p className="min-w-0 flex-1 basis-[240px] text-[12px] leading-6 text-muted">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface p-4 sm:px-4">
+            <p className="min-w-0 flex-1 basis-[240px] text-xs text-muted">
               {s.items.footerHint}
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -2042,7 +2026,7 @@ export function StocktakesPage() {
     const cancelledSorted = [...countedItems].sort(byName)
     const uncountedNote =
       uncountedCount > 0 ? (
-        <div className="border-t border-line bg-surface-2/40 px-4 py-3 text-[11.5px] leading-5 text-muted sm:px-5">
+        <div className="border-t border-line bg-surface-2/40 px-4 py-3 text-xs text-muted sm:px-4">
           {fill(s.completed.uncountedNote, {
             count: formatProductCount(uncountedCount, lang),
           })}
@@ -2077,14 +2061,14 @@ export function StocktakesPage() {
                 label={s.completed.countedItems}
                 countValue={countedItems.length}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<ClipboardCheck className="size-5" />}
+                icon={<ClipboardCheck className="size-4" />}
                 tone="brand"
               />
               <StatCard
                 label={s.completed.differences}
                 countValue={differenceCount}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<ArrowLeftRight className="size-5" />}
+                icon={<ArrowLeftRight className="size-4" />}
                 tone={differenceCount > 0 ? 'warning' : 'success'}
               />
               <StatCard
@@ -2099,7 +2083,7 @@ export function StocktakesPage() {
                     {formatSignedMoney(totalVarianceValue, 'USD', lang)}
                   </span>
                 }
-                icon={<TrendingUp className="size-5" />}
+                icon={<TrendingUp className="size-4" />}
                 tone={
                   totalVarianceValue < 0
                     ? 'danger'
@@ -2112,15 +2096,15 @@ export function StocktakesPage() {
                 label={s.completed.uncountedItems}
                 countValue={uncountedCount}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<CircleSlash className="size-5" />}
+                icon={<CircleSlash className="size-4" />}
                 tone="info"
               />
             </div>
 
             <Card className="mt-4 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line px-4 py-4 sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-4">
                 <div className="flex items-center gap-2">
-                  <h2 className="font-display text-[16px] font-semibold text-ink">
+                  <h2 className="font-display text-base font-semibold text-ink">
                     {s.completed.resultsTitle}
                   </h2>
                   <Badge tone="neutral" className="num">
@@ -2142,13 +2126,13 @@ export function StocktakesPage() {
 
               {countedItems.length === 0 ? (
                 <EmptyState
-                  icon={<ClipboardCheck className="size-6" />}
+                  icon={<ClipboardCheck className="size-4" />}
                   title={s.completed.noCountedTitle}
                   description={s.completed.noCountedDescription}
                 />
               ) : resultRows.length === 0 ? (
                 <EmptyState
-                  icon={<CheckCircle2 className="size-6" />}
+                  icon={<CheckCircle2 className="size-4" />}
                   title={s.completed.noDiffTitle}
                   description={s.completed.noDiffDescription}
                   compact
@@ -2157,20 +2141,20 @@ export function StocktakesPage() {
                 <div className="thin-scroll overflow-x-auto">
                   <table className="w-full min-w-[760px] text-start">
                     <thead>
-                      <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                      <tr className="bg-surface-2/60 text-xs text-muted">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                           {s.completed.thProduct}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-center font-medium">
                           {s.completed.thExpected}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-center font-medium">
                           {s.completed.thCounted}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-center font-medium">
                           {s.completed.thVariance}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                           {s.completed.thVarianceValue}
                         </th>
                       </tr>
@@ -2181,20 +2165,20 @@ export function StocktakesPage() {
                           key={item.id}
                           className="border-t border-line/70 transition-colors hover:bg-surface-2/40"
                         >
-                          <td className="px-3.5 py-3 align-middle">
+                          <td className="px-4 py-3 align-middle">
                             <ProductIdentity item={item} lang={lang} />
                           </td>
-                          <td className="num px-3.5 py-3 text-center align-middle text-[13px] text-ink">
+                          <td className="num px-4 py-3 text-center align-middle text-sm text-ink">
                             {formatQty(item.expectedQty, lang)}
                           </td>
-                          <td className="px-3.5 py-3 text-center align-middle">
-                            <span className="num inline-flex min-w-9 items-center justify-center rounded-lg bg-brand-soft px-2 py-1 text-[13px] font-semibold text-brand">
+                          <td className="px-4 py-3 text-center align-middle">
+                            <span className="num inline-flex min-w-9 items-center justify-center rounded-control bg-brand-soft px-2 py-1 text-sm font-semibold text-brand">
                               {formatQty(item.countedQty ?? 0, lang)}
                             </span>
                           </td>
                           <td
                             className={cn(
-                              'num px-3.5 py-3 text-center align-middle text-[13px] font-semibold',
+                              'num px-4 py-3 text-center align-middle text-sm font-semibold',
                               varianceTone(item.variance),
                             )}
                             dir="ltr"
@@ -2203,7 +2187,7 @@ export function StocktakesPage() {
                           </td>
                           <td
                             className={cn(
-                              'num px-3.5 py-3 text-end align-middle text-[12.5px] font-medium',
+                              'num px-4 py-3 text-end align-middle text-xs font-medium',
                               varianceTone(item.variance),
                             )}
                             dir="ltr"
@@ -2227,9 +2211,9 @@ export function StocktakesPage() {
           </>
         ) : (
           <Card className="mt-4 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line px-4 py-4 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-4">
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-[16px] font-semibold text-ink">
+                <h2 className="font-display text-base font-semibold text-ink">
                   {s.completed.cancelledCountedTitle}
                 </h2>
                 <Badge tone="neutral" className="num">
@@ -2239,7 +2223,7 @@ export function StocktakesPage() {
             </div>
             {cancelledSorted.length === 0 ? (
               <EmptyState
-                icon={<ClipboardCheck className="size-6" />}
+                icon={<ClipboardCheck className="size-4" />}
                 title={s.completed.noCountedTitle}
                 description={s.completed.noCountedDescription}
               />
@@ -2247,11 +2231,11 @@ export function StocktakesPage() {
               <div className="thin-scroll overflow-x-auto">
                 <table className="w-full min-w-[420px] text-start">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                         {s.completed.thProduct}
                       </th>
-                      <th scope="col" className="w-[140px] whitespace-nowrap px-3.5 py-2.5 text-center font-medium">
+                      <th scope="col" className="w-[140px] whitespace-nowrap px-4 py-3 text-center font-medium">
                         {s.completed.thCounted}
                       </th>
                     </tr>
@@ -2259,11 +2243,11 @@ export function StocktakesPage() {
                   <tbody>
                     {cancelledSorted.map((item) => (
                       <tr key={item.id} className="border-t border-line/70">
-                        <td className="px-3.5 py-3 align-middle">
+                        <td className="px-4 py-3 align-middle">
                           <ProductIdentity item={item} lang={lang} />
                         </td>
-                        <td className="px-3.5 py-3 text-center align-middle">
-                          <span className="num inline-flex min-w-9 items-center justify-center rounded-lg bg-surface-2 px-2 py-1 text-[13px] font-semibold text-ink">
+                        <td className="px-4 py-3 text-center align-middle">
+                          <span className="num inline-flex min-w-9 items-center justify-center rounded-control bg-surface-2 px-2 py-1 text-sm font-semibold text-ink">
                             {formatQty(item.countedQty ?? 0, lang)}
                           </span>
                         </td>
@@ -2282,7 +2266,7 @@ export function StocktakesPage() {
 
   /* --------------------------------- render ----------------------------- */
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1500px] view-enter">
         {activeId === null ? renderList() : renderDetail()}
       </div>

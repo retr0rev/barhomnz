@@ -195,7 +195,7 @@ function VarianceBadge({
   lang: Lang
   s: ShiftsStrings
 }) {
-  if (value === null) return <span className="text-[11px] text-muted">{s.dash}</span>
+  if (value === null) return <span className="text-xs text-muted">{s.dash}</span>
   if (value === 0) return <Badge tone="success">{s.exact}</Badge>
   return (
     <Badge tone={value > 0 ? 'success' : 'danger'} className="num">
@@ -222,7 +222,7 @@ function VariancePreview({
   return (
     <div
       className={cn(
-        'flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[11.5px] font-medium',
+        'flex items-center justify-between gap-2 rounded-control px-3 py-2 text-xs font-medium',
         tone === 'muted' && 'bg-surface text-muted',
         tone === 'success' && 'bg-success-soft text-success',
         tone === 'danger' && 'bg-danger-soft text-danger',
@@ -252,11 +252,7 @@ function HistoryRow({
         <div className="flex flex-wrap items-center gap-2">
           <span className="num font-semibold text-ink">#{shift.id}</span>
           {isOpen ? (
-            <Badge tone="success">
-              <span
-                className="size-1.5 animate-pulse rounded-full bg-current"
-                aria-hidden="true"
-              />
+            <Badge tone="success" dot>
               {s.statusOpen}
             </Badge>
           ) : (
@@ -265,20 +261,20 @@ function HistoryRow({
             </Badge>
           )}
         </div>
-        <p className="mt-0.5 text-[10.5px] text-muted">
+        <p className="mt-1 text-xs text-muted">
           {s.businessDateLabel}:{' '}
           <span className="num">{formatBusinessDate(shift.businessDate, lang)}</span>
         </p>
       </td>
       <td className="border-b border-line/70 px-2 py-3">
         <p className="text-ink">{formatDateTime(shift.openedAt, lang)}</p>
-        <p className="mt-0.5 text-[10.5px] text-muted">{shift.openedBy ?? s.dash}</p>
+        <p className="mt-1 text-xs text-muted">{shift.openedBy ?? s.dash}</p>
       </td>
       <td className="border-b border-line/70 px-2 py-3">
         {shift.closedAt ? (
           <>
             <p className="text-ink">{formatDateTime(shift.closedAt, lang)}</p>
-            <p className="mt-0.5 text-[10.5px] text-muted">{shift.closedBy ?? s.dash}</p>
+            <p className="mt-1 text-xs text-muted">{shift.closedBy ?? s.dash}</p>
           </>
         ) : (
           <span className="text-muted">{s.dash}</span>
@@ -292,7 +288,7 @@ function HistoryRow({
             {formatMoney(entry.salesTotalUsdCents, 'USD', lang)}
           </span>
         </p>
-        <p className="mt-0.5 text-[10.5px] leading-5 text-muted">
+        <p className="mt-1 text-xs text-muted">
           {s.refundsLabel}:{' '}
           <span className="num">{formatNumber(entry.refundsCount, 0, 0, lang)}</span> (
           <span className="num">{formatMoney(entry.refundsTotalUsdCents, 'USD', lang)}</span>) ·{' '}
@@ -301,14 +297,14 @@ function HistoryRow({
         </p>
       </td>
       <td className="border-b border-line/70 px-2 py-3">
-        <div className="min-w-[280px] space-y-1.5">
+        <div className="min-w-[280px] space-y-2">
           {CURRENCIES.map((code) => {
             const match = currencyMatch(entry, code)
             const meta = CURRENCY_META[code]
             return (
               <div
                 key={code}
-                className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
               >
                 <span
                   className="inline-flex w-10 shrink-0 items-center gap-1 font-semibold text-ink"
@@ -336,7 +332,7 @@ function HistoryRow({
               </div>
             )
           })}
-          {isOpen ? <p className="text-[10.5px] text-success">{s.openInProgress}</p> : null}
+          {isOpen ? <p className="text-xs text-success">{s.openInProgress}</p> : null}
         </div>
       </td>
     </tr>
@@ -508,28 +504,28 @@ export default function ShiftsPage() {
     {
       label: s.heroTileInvoices,
       value: formatNumber(salesCount, 0, 0, lang),
-      icon: <ReceiptText className="size-3.5" />,
+      icon: <ReceiptText className="size-4" />,
     },
     {
       label: s.heroTileSales,
       value: formatMoney(salesTotalUsdCents, 'USD', lang),
-      icon: <Banknote className="size-3.5" />,
+      icon: <Banknote className="size-4" />,
     },
     {
       label: s.heroTileRefunds,
       value: formatMoney(refundsTotalUsdCents, 'USD', lang),
-      icon: <History className="size-3.5" />,
+      icon: <History className="size-4" />,
     },
     {
       label: s.heroTileExpenses,
       value: formatMoney(expensesTotalUsdCents, 'USD', lang),
-      icon: <HandCoins className="size-3.5" />,
+      icon: <HandCoins className="size-4" />,
     },
   ]
 
   return (
     <>
-      <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+      <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto w-full max-w-[1500px] view-enter">
           <PageHeader
             title={s.title}
@@ -548,17 +544,17 @@ export default function ShiftsPage() {
 
           {loading && !data ? (
             <div className="space-y-4">
-              <Skeleton className="h-52 rounded-[24px]" />
+              <Skeleton className="h-52 rounded-card" />
               <div className="grid gap-4 xl:grid-cols-3">
-                <Skeleton className="h-72 rounded-[20px] xl:col-span-2" />
-                <Skeleton className="h-72 rounded-[20px]" />
+                <Skeleton className="h-72 rounded-card xl:col-span-2" />
+                <Skeleton className="h-72 rounded-card" />
               </div>
-              <Skeleton className="h-80 rounded-[20px]" />
+              <Skeleton className="h-80 rounded-card" />
             </div>
           ) : error && !data ? (
             <Card>
               <EmptyState
-                icon={<TriangleAlert className="size-6" />}
+                icon={<TriangleAlert className="size-4" />}
                 title={s.loadErrorTitle}
                 description={error}
                 action={
@@ -573,10 +569,10 @@ export default function ShiftsPage() {
               {error && data ? (
                 <div
                   role="alert"
-                  className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-[12.5px] leading-5 text-danger"
+                  className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/25 bg-danger-soft px-4 py-3 text-xs text-danger"
                 >
                   <span className="flex min-w-0 items-start gap-2">
-                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                    <TriangleAlert className="mt-1 size-4 shrink-0" />
                     <span className="min-w-0">
                       <strong className="font-semibold">{s.refreshErrorTitle}</strong>{' '}
                       <span className="opacity-80">— {error}</span>{' '}
@@ -587,7 +583,7 @@ export default function ShiftsPage() {
                     variant="secondary"
                     size="sm"
                     onClick={() => void reload()}
-                    icon={<RefreshCw className="size-3.5" />}
+                    icon={<RefreshCw className="size-4" />}
                   >
                     {s.retry}
                   </Button>
@@ -596,29 +592,29 @@ export default function ShiftsPage() {
 
               {open ? (
                 <>
-                  <div className="hero-pattern relative overflow-hidden rounded-[24px] p-5 text-white shadow-lift sm:p-6">
-                    <div className="relative z-10 flex flex-wrap items-start justify-between gap-5">
+                  <div className="hero-pattern relative overflow-hidden rounded-card p-4 text-sidebar-ink sm:p-6">
+                    <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium">
+                          <span className="inline-flex items-center gap-2 rounded-control bg-sidebar-ink/10 px-3 py-1 text-xs font-medium">
                             <span
-                              className="size-1.5 animate-pulse rounded-full bg-[#7de0b7]"
+                              className="size-1.5 rounded-full bg-sidebar-ink"
                               aria-hidden="true"
                             />
                             {s.heroOpenBadge}
                           </span>
-                          <span className="text-[11.5px] text-white/70">
+                          <span className="text-xs text-sidebar-muted">
                             {fill(s.heroStartedBy, {
                               relative: formatRelativeTime(open.openedAt, lang),
                               by: open.openedBy ?? s.unknownUser,
                             })}
                           </span>
                         </div>
-                        <p className="mt-4 text-[11.5px] text-white/70">{s.heroSalesLabel}</p>
-                        <p className="num mt-1 font-display text-[34px] font-semibold leading-[1.2] sm:text-[40px]">
+                        <p className="mt-4 text-xs text-sidebar-muted">{s.heroSalesLabel}</p>
+                        <p className="num mt-1 font-display text-2xl font-semibold">
                           {formatMoney(salesTotalUsdCents, 'USD', lang)}
                         </p>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-white/65">
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-sidebar-muted">
                           <span>{invoiceCountLabel(salesCount, lang, s)}</span>
                           <span aria-hidden="true">·</span>
                           <span>
@@ -640,25 +636,26 @@ export default function ShiftsPage() {
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
+                          variant="secondary"
                           onClick={startClose}
-                          className="border-0 bg-[#eef3f9] text-[#001b2e] shadow-md hover:bg-white dark:bg-[#eef3f9] dark:text-[#001b2e]"
+                          className="border-sidebar-ink/15 bg-sidebar-ink text-sidebar hover:border-sidebar-ink hover:bg-sidebar-ink/90 focus-visible:ring-sidebar-ink focus-visible:ring-offset-sidebar"
                           icon={<Wallet className="size-4" />}
                         >
                           {s.closeShiftButton}
                         </Button>
                       </div>
                     </div>
-                    <div className="relative z-0 mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <div className="relative z-0 mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                       {heroTiles.map((tile) => (
                         <div
                           key={tile.label}
-                          className="rounded-2xl border border-white/10 bg-white/[0.08] px-3.5 py-3 backdrop-blur-sm"
+                          className="rounded-card border border-sidebar-ink/15 bg-sidebar-ink/10 px-4 py-3"
                         >
-                          <div className="flex items-center gap-1.5 text-[10.5px] text-white/70">
+                          <div className="flex items-center gap-2 text-xs text-sidebar-muted">
                             {tile.icon}
                             {tile.label}
                           </div>
-                          <p className="num mt-1 truncate font-display text-[16px] font-semibold">
+                          <p className="num mt-1 truncate font-display text-base font-semibold">
                             {tile.value}
                           </p>
                         </div>
@@ -666,16 +663,16 @@ export default function ShiftsPage() {
                     </div>
                   </div>
 
-                  <Card className="mt-4 border-brand/25 p-5">
+                  <Card className="mt-4 border-accent/25 p-4">
                     <div className="flex min-w-0 items-start gap-3">
-                      <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                        <Banknote className="size-5" />
+                      <div className="flex size-10 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
+                        <Banknote className="size-4" />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="font-display text-[16px] font-semibold leading-6 text-ink">
+                        <h3 className="font-display text-base font-semibold text-ink">
                           {s.drawerNowTitle}
                         </h3>
-                        <p className="mt-0.5 text-[12.5px] leading-5 text-muted">
+                        <p className="mt-1 text-xs text-muted">
                           {s.drawerNowSubtitle}
                         </p>
                       </div>
@@ -686,7 +683,7 @@ export default function ShiftsPage() {
                         return (
                           <div
                             key={row.currency}
-                            className="rounded-2xl border border-line bg-surface-2/50 p-4"
+                            className="rounded-card border border-line bg-surface-2/50 p-4"
                           >
                             <div className="flex items-center gap-2">
                               <span
@@ -695,36 +692,36 @@ export default function ShiftsPage() {
                                 aria-hidden="true"
                               />
                               <div className="min-w-0">
-                                <p className="truncate text-[12.5px] font-semibold text-ink">
+                                <p className="truncate text-xs font-semibold text-ink">
                                   {tr(meta.name, lang)}
                                 </p>
-                                <p className="text-[10.5px] text-muted">
+                                <p className="text-xs text-muted">
                                   {row.currency} ·{' '}
                                   <span className="bidi-ltr">{meta.symbol}</span>
                                 </p>
                               </div>
                             </div>
-                            <p className="num mt-2 font-display text-[20px] font-semibold text-ink">
+                            <p className="num mt-2 font-display text-2xl font-semibold text-ink">
                               {formatMoney(row.expectedCashMinor, row.currency, lang)}
                             </p>
-                            <p className="mt-0.5 text-[11px] text-muted">
+                            <p className="mt-1 text-xs text-muted">
                               {s.drawerNowCashLabel}
                             </p>
                           </div>
                         )
                       })}
-                      <div className="rounded-2xl border border-brand/20 bg-brand-soft/60 p-4">
-                        <p className="text-[12px] font-medium text-brand">{s.drawerNowTotal}</p>
+                      <div className="rounded-card border border-line bg-surface-2 p-4">
+                        <p className="text-xs font-medium text-accent">{s.drawerNowTotal}</p>
                         {drawerNow.totalUsdCents !== null ? (
                           <>
-                            <p className="num mt-2 font-display text-[20px] font-semibold text-ink">
+                            <p className="num mt-2 font-display text-2xl font-semibold text-ink">
                               {drawerNow.sypCashMinor !== 0 ? '≈ ' : ''}
                               {formatMoney(drawerNow.totalUsdCents, 'USD', lang)}
                             </p>
-                            <p className="mt-0.5 text-[11px] text-muted">{s.drawerNowRateHint}</p>
+                            <p className="mt-1 text-xs text-muted">{s.drawerNowRateHint}</p>
                           </>
                         ) : (
-                          <p className="mt-2 text-[11.5px] leading-5 text-warning">
+                          <p className="mt-2 text-xs text-warning">
                             {s.drawerNowMissingRate}
                           </p>
                         )}
@@ -733,11 +730,11 @@ export default function ShiftsPage() {
                   </Card>
 
                   <div className="mt-4 grid gap-4 xl:grid-cols-3">
-                    <Card className="p-5 xl:col-span-2">
+                    <Card className="p-4 xl:col-span-2">
                       <CardHeader
                         title={s.expectedTitle}
                         subtitle={s.expectedSubtitle}
-                        icon={<Wallet className="size-5" />}
+                        icon={<Wallet className="size-4" />}
                       />
                       <div className="mt-4 grid gap-3 sm:grid-cols-2">
                         {CURRENCIES.map((code) => {
@@ -746,7 +743,7 @@ export default function ShiftsPage() {
                           return (
                             <div
                               key={code}
-                              className="rounded-2xl border border-line bg-surface-2/50 p-4"
+                              className="rounded-card border border-line bg-surface-2/50 p-4"
                             >
                               <div className="flex items-center gap-2">
                                 <span
@@ -755,15 +752,15 @@ export default function ShiftsPage() {
                                   aria-hidden="true"
                                 />
                                 <div className="min-w-0">
-                                  <p className="truncate text-[12.5px] font-semibold text-ink">
+                                  <p className="truncate text-xs font-semibold text-ink">
                                     {tr(meta.name, lang)}
                                   </p>
-                                  <p className="text-[10.5px] text-muted">
+                                  <p className="text-xs text-muted">
                                     {code} · <span className="bidi-ltr">{meta.symbol}</span>
                                   </p>
                                 </div>
                               </div>
-                              <dl className="mt-3 space-y-2 text-[12px]">
+                              <dl className="mt-3 space-y-2 text-xs">
                                 <div className="flex items-center justify-between gap-2">
                                   <dt className="text-muted">{s.openingFloat}</dt>
                                   <dd className="num font-medium text-ink">
@@ -831,18 +828,18 @@ export default function ShiftsPage() {
                       </div>
                     </Card>
 
-                    <Card className="p-5">
+                    <Card className="p-4">
                       <CardHeader
                         title={s.explainTitle}
                         subtitle={s.explainSubtitle}
-                        icon={<Info className="size-5" />}
+                        icon={<Info className="size-4" />}
                       />
-                      <ul className="mt-3 space-y-2.5 text-[12px] leading-6 text-muted">
+                      <ul className="mt-3 space-y-3 text-xs text-muted">
                         {[s.explainCash, s.explainShamCash, s.explainBuckets, s.explainClosed].map(
                           (text) => (
                             <li key={text} className="flex gap-2">
                               <span
-                                className="mt-2 size-1.5 shrink-0 rounded-full bg-brand"
+                                className="mt-2 size-1.5 shrink-0 rounded-full bg-accent"
                                 aria-hidden="true"
                               />
                               <span>{text}</span>
@@ -854,17 +851,17 @@ export default function ShiftsPage() {
                   </div>
                 </>
               ) : (
-                <Card className="p-5 sm:p-6">
-                  <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+                <Card className="p-4 sm:p-6">
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="flex min-w-0 items-start gap-4">
-                      <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent">
-                        <Wallet className="size-6" />
+                      <div className="flex size-12 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
+                        <Wallet className="size-4" />
                       </div>
                       <div className="min-w-0">
-                        <h2 className="font-display text-[18px] font-semibold text-ink">
+                        <h2 className="font-display text-base font-semibold text-ink">
                           {s.noOpenTitle}
                         </h2>
-                        <p className="mt-1 max-w-xl text-[12.5px] leading-6 text-muted">
+                        <p className="mt-1 max-w-xl text-xs text-muted">
                           {s.noOpenDescription}
                         </p>
                       </div>
@@ -886,7 +883,7 @@ export default function ShiftsPage() {
                               label={
                                 <>
                                   {tr(meta.name, lang)}{' '}
-                                  <span className="text-[11px] font-normal text-muted">
+                                  <span className="text-xs font-normal text-muted">
                                     ({code})
                                   </span>
                                 </>
@@ -911,10 +908,10 @@ export default function ShiftsPage() {
                                   })
                                 }}
                                 leading={
-                                  <span className="text-[12px] text-muted">{meta.symbol}</span>
+                                  <span className="text-xs text-muted">{meta.symbol}</span>
                                 }
                                 invalid={Boolean(openFieldErrors[code])}
-                                className="num h-11 text-[15px] font-semibold"
+                                className="num h-12 text-base font-semibold"
                               />
                             </Field>
                           )
@@ -923,9 +920,9 @@ export default function ShiftsPage() {
                       {openError ? (
                         <div
                           role="alert"
-                          className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger"
+                          className="flex items-start gap-2 rounded-control border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger"
                         >
-                          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                          <TriangleAlert className="mt-1 size-4 shrink-0" />
                           <span>{openError}</span>
                         </div>
                       ) : null}
@@ -942,24 +939,24 @@ export default function ShiftsPage() {
                 </Card>
               )}
 
-              <Card className="mt-4 p-5">
+              <Card className="mt-4 p-4">
                 <CardHeader
                   title={s.historyTitle}
                   subtitle={s.historySubtitle}
-                  icon={<History className="size-5" />}
+                  icon={<History className="size-4" />}
                 />
                 <div className="mt-4 overflow-x-auto">
                   {history.length === 0 ? (
                     <EmptyState
                       compact
-                      icon={<History className="size-5" />}
+                      icon={<History className="size-4" />}
                       title={s.historyEmptyTitle}
                       description={s.historyEmptyDescription}
                     />
                   ) : (
-                    <table className="w-full min-w-[1080px] border-separate border-spacing-0 text-[12px]">
+                    <table className="w-full min-w-[1080px]">
                       <thead>
-                        <tr className="text-[11px] text-muted">
+                        <tr className="text-xs text-muted">
                           <th
                             scope="col"
                             className="border-b border-line px-2 py-2 text-start font-medium"
@@ -1021,7 +1018,7 @@ export default function ShiftsPage() {
         }}
         title={s.closeModalTitle}
         description={s.closeModalDescription}
-        icon={<Wallet className="size-5" />}
+        icon={<Wallet className="size-4" />}
         size="lg"
         dismissible={!closeSaving}
         closeLabel={s.closeDismiss}
@@ -1055,9 +1052,9 @@ export default function ShiftsPage() {
           {closeError ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger"
+              className="flex items-start gap-2 rounded-control border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger"
             >
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+              <TriangleAlert className="mt-1 size-4 shrink-0" />
               <span>{closeError}</span>
             </div>
           ) : null}
@@ -1068,7 +1065,7 @@ export default function ShiftsPage() {
             return (
               <section
                 key={row.code}
-                className="rounded-2xl border border-line bg-surface-2/50 p-4"
+                className="rounded-card border border-line bg-surface-2/50 p-4"
                 aria-label={tr(meta.name, lang)}
               >
                 <div className="flex flex-wrap items-center gap-2">
@@ -1077,10 +1074,10 @@ export default function ShiftsPage() {
                     style={{ backgroundColor: meta.color }}
                     aria-hidden="true"
                   />
-                  <h3 className="text-[13px] font-semibold text-ink">
+                  <h3 className="text-sm font-semibold text-ink">
                     {tr(meta.name, lang)}
                   </h3>
-                  <span className="num rounded-md border border-line bg-surface px-1.5 py-0.5 text-[10.5px] font-medium text-muted">
+                  <span className="num rounded-control border border-line bg-surface px-2 py-1 text-xs font-medium text-muted">
                     {row.code}
                   </span>
                 </div>
@@ -1105,9 +1102,9 @@ export default function ShiftsPage() {
                         setCloseCash((prev) => ({ ...prev, [row.code]: value }))
                         setCloseError(null)
                       }}
-                      leading={<span className="text-[12px] text-muted">{meta.symbol}</span>}
+                      leading={<span className="text-xs text-muted">{meta.symbol}</span>}
                       invalid={!row.cashValid}
-                      className="num h-11 text-[15px] font-semibold"
+                      className="num h-12 text-base font-semibold"
                     />
                   </Field>
                   <Field
@@ -1128,9 +1125,9 @@ export default function ShiftsPage() {
                         setCloseSham((prev) => ({ ...prev, [row.code]: value }))
                         setCloseError(null)
                       }}
-                      leading={<span className="text-[12px] text-muted">{meta.symbol}</span>}
+                      leading={<span className="text-xs text-muted">{meta.symbol}</span>}
                       invalid={!row.shamValid}
-                      className="num h-11 text-[15px] font-semibold"
+                      className="num h-12 text-base font-semibold"
                     />
                   </Field>
                 </div>

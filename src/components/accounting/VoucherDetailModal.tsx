@@ -145,7 +145,7 @@ export function VoucherDetailModal({
       size="xl"
       title={s.vouchers.detailTitle}
       description={fill(s.vouchers.detailDescription, { no: voucher.voucherNo })}
-      icon={<ReceiptText className="size-5" />}
+      icon={<ReceiptText className="size-4" />}
       closeLabel={s.common.close}
       footer={
         <>
@@ -184,12 +184,12 @@ export function VoucherDetailModal({
             <div
               key={`${tile.label}-${index}`}
               className={
-                'rounded-xl border border-line bg-surface-2/40 px-3 py-2' +
+                'rounded-control border border-line bg-surface-2/40 px-3 py-2' +
                 (tile.span ? ' sm:col-span-2 lg:col-span-3' : '')
               }
             >
-              <dt className="text-[11px] text-muted">{tile.label}</dt>
-              <dd className="mt-0.5 whitespace-pre-wrap text-[12.5px] font-medium text-ink">
+              <dt className="text-xs text-muted">{tile.label}</dt>
+              <dd className="mt-1 whitespace-pre-wrap text-xs font-medium text-ink">
                 {tile.value}
               </dd>
             </div>
@@ -197,11 +197,11 @@ export function VoucherDetailModal({
         </dl>
 
         {voucher.status === 'reversed' ? (
-          <section className="rounded-2xl border border-line bg-surface-2/40 p-3.5">
-            <h3 className="mb-2 font-display text-[13px] font-semibold text-ink">
+          <section className="rounded-card border border-line bg-surface-2/40 p-4">
+            <h3 className="mb-2 font-display text-sm font-semibold text-ink">
               {s.vouchers.reversalTitle}
             </h3>
-            <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px] text-ink">
+            <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-ink">
               {voucher.reversalEntryId !== null ? (
                 <span>{fill(s.vouchers.reversalEntry, { id: String(voucher.reversalEntryId) })}</span>
               ) : null}
@@ -220,66 +220,66 @@ export function VoucherDetailModal({
         ) : null}
 
         <section>
-          <h3 className="mb-2 font-display text-[13px] font-semibold text-ink">
+          <h3 className="mb-2 font-display text-sm font-semibold text-ink">
             {s.vouchers.detailLines}
           </h3>
-          <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
+          <div className="thin-scroll overflow-x-auto rounded-card border border-line">
             <table className="w-full min-w-[620px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thAccount}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thMemo}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.vouchers.thDebit}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.vouchers.thCredit}
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="border-t border-line/70">
-                  <td className="px-3 py-2.5 text-[12.5px] text-ink">{debitAccount}</td>
-                  <td className="px-3 py-2.5 text-[12px] text-muted">
+                  <td className="px-3 py-3 text-xs text-ink">{debitAccount}</td>
+                  <td className="px-3 py-3 text-xs text-muted">
                     {voucher.currency !== 'USD'
                       ? formatMoney(voucher.amountMinor, currencyCode, lang)
                       : '—'}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                     {formatUsd(voucher.amountUsdCents, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-muted">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-muted">
                     —
                   </td>
                 </tr>
                 <tr className="border-t border-line/70">
-                  <td className="px-3 py-2.5 text-[12.5px] text-ink">{creditAccount}</td>
-                  <td className="px-3 py-2.5 text-[12px] text-muted">
+                  <td className="px-3 py-3 text-xs text-ink">{creditAccount}</td>
+                  <td className="px-3 py-3 text-xs text-muted">
                     {voucher.currency !== 'USD'
                       ? formatMoney(voucher.amountMinor, currencyCode, lang)
                       : '—'}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-muted">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-muted">
                     —
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                     {formatUsd(voucher.amountUsdCents, lang)}
                   </td>
                 </tr>
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-line bg-surface-2/60">
-                  <td colSpan={2} className="px-3 py-2.5 text-[12px] font-semibold text-ink">
+                  <td colSpan={2} className="px-3 py-3 text-xs font-semibold text-ink">
                     {s.common.totals}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                     {formatUsd(voucher.amountUsdCents, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                     {formatUsd(voucher.amountUsdCents, lang)}
                   </td>
                 </tr>

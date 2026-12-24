@@ -255,8 +255,8 @@ function TotalRow({
 function MetaItem({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
-      <p className="text-[11px] leading-4 text-muted">{label}</p>
-      <div className="mt-0.5 break-words text-[12.5px] font-medium leading-5 text-ink">
+      <p className="text-xs text-muted">{label}</p>
+      <div className="mt-1 break-words text-xs font-medium text-ink">
         {value}
       </div>
     </div>
@@ -274,14 +274,14 @@ function SectionTitle({
 }) {
   return (
     <div className="flex items-center justify-between gap-2 px-1">
-      <h3 className="flex items-center gap-2 font-display text-[13.5px] font-semibold text-ink">
+      <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
         <span className="text-brand" aria-hidden="true">
           {icon}
         </span>
         {title}
       </h3>
       {count ? (
-        <span className="num rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium leading-5 text-muted">
+        <span className="num rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-medium text-muted">
           {count}
         </span>
       ) : null}
@@ -313,17 +313,17 @@ function SummaryCount({
   return (
     <div
       title={title}
-      className="flex items-center gap-3 rounded-[18px] border border-line bg-surface px-4 py-3.5 shadow-soft"
+      className="flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-4"
     >
       <span
-        className={cn('flex size-10 shrink-0 items-center justify-center rounded-2xl', toneClass)}
+        className={cn('flex size-10 shrink-0 items-center justify-center rounded-card', toneClass)}
         aria-hidden="true"
       >
         {icon}
       </span>
       <div className="min-w-0">
-        <p className="text-[11.5px] font-medium leading-4 text-muted">{label}</p>
-        <p className="num font-display text-[20px] font-semibold leading-7 text-ink">
+        <p className="text-xs font-medium text-muted">{label}</p>
+        <p className="num font-display text-2xl font-semibold text-ink">
           {formatNumber(value, 0, 0, lang)}
         </p>
       </div>
@@ -335,12 +335,12 @@ function SalesTableSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-label={label} className="divide-y divide-line">
       {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-        <div key={i} className="flex items-center gap-5 px-5 py-4">
+        <div key={i} className="flex items-center gap-4 px-4 py-4">
           <Skeleton className="h-3.5 w-24 shrink-0" />
           <Skeleton className="hidden h-3.5 w-28 shrink-0 sm:block" />
           <Skeleton className="hidden h-3.5 w-16 shrink-0 lg:block" />
-          <Skeleton className="hidden h-6 w-24 shrink-0 rounded-full xl:block" />
-          <Skeleton className="hidden h-6 w-20 shrink-0 rounded-full sm:block" />
+          <Skeleton className="hidden h-6 w-24 shrink-0 rounded-control xl:block" />
+          <Skeleton className="hidden h-6 w-20 shrink-0 rounded-control sm:block" />
           <Skeleton className="ms-auto h-3.5 w-16 shrink-0" />
           <Skeleton className="h-8 w-24 shrink-0" />
         </div>
@@ -352,16 +352,16 @@ function SalesTableSkeleton({ label }: { label: string }) {
 function DetailSkeleton({ label }: { label: string }) {
   return (
     <div className="space-y-4" role="status" aria-label={label}>
-      <Skeleton className="h-[148px] rounded-[20px]" />
+      <Skeleton className="h-[148px] rounded-card" />
       <div className="space-y-2">
         <Skeleton className="h-3.5 w-24" />
-        <Skeleton className="h-[76px] rounded-[18px]" />
-        <Skeleton className="h-[76px] rounded-[18px]" />
+        <Skeleton className="h-[76px] rounded-card" />
+        <Skeleton className="h-[76px] rounded-card" />
       </div>
-      <Skeleton className="h-[190px] rounded-[20px]" />
+      <Skeleton className="h-[190px] rounded-card" />
       <div className="space-y-2">
         <Skeleton className="h-3.5 w-24" />
-        <Skeleton className="h-[58px] rounded-[18px]" />
+        <Skeleton className="h-[58px] rounded-card" />
       </div>
     </div>
   )
@@ -442,21 +442,21 @@ function SaleDetailContent({
   }, [refunds])
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Invoice meta & status */}
-      <div className="rounded-[20px] border border-line bg-surface-2 p-4">
+      <div className="rounded-card border border-line bg-surface-2 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Badge tone={SALE_STATE_TONES[state]} dot>
             {localizedBi(SALE_STATE_LABELS[state], state, lang)}
           </Badge>
           {state !== 'completed' ? (
-            <span className="text-[11px] leading-5 text-muted">
+            <span className="text-xs text-muted">
               {state === 'refunded' ? s.fullRefundNote : s.partialRefundNote}
             </span>
           ) : null}
         </div>
 
-        <div className="mt-3.5 grid grid-cols-1 gap-x-4 gap-y-3 border-t border-line pt-3.5 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-3 border-t border-line pt-4 sm:grid-cols-2">
           <MetaItem
             label={s.metaDate}
             value={<span className="num">{formatDateTime(sale.createdAt, lang)}</span>}
@@ -498,11 +498,11 @@ function SaleDetailContent({
           count={formatItemCount(lines.length, lang)}
         />
         {lines.length === 0 ? (
-          <p className="mt-2 rounded-2xl border border-dashed border-line bg-surface-2 px-4 py-4 text-center text-[12px] text-muted">
+          <p className="mt-2 rounded-card border border-dashed border-line bg-surface-2 px-4 py-4 text-center text-xs text-muted">
             {s.noItems}
           </p>
         ) : (
-          <div className="mt-2 divide-y divide-line overflow-hidden rounded-[18px] border border-line bg-surface">
+          <div className="mt-2 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
             {lines.map((line) => {
               const returnedQty = returnedQtyByItem.get(line.id) ?? 0
               const remaining = Math.max(line.baseQty - returnedQty, 0)
@@ -514,8 +514,8 @@ function SaleDetailContent({
                 <div key={line.id} className="px-4 py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="text-[13px] font-medium leading-6 text-ink">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium text-ink">
                           {localizedName(line.nameAr, line.nameEn, line.sku, lang)}
                         </p>
                         {returnedQty > 0 ? (
@@ -524,7 +524,7 @@ function SaleDetailContent({
                           </Badge>
                         ) : null}
                       </div>
-                      <p className="num mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11.5px] leading-5 text-muted">
+                      <p className="num mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                         <span>{formatMoney(line.unitPriceMinor, code, lang)}</span>
                         <span aria-hidden="true">×</span>
                         <span>
@@ -559,7 +559,7 @@ function SaleDetailContent({
                         ) : null}
                       </p>
                       {returnedQty > 0 ? (
-                        <p className="mt-0.5 text-[11px] leading-5 text-danger">
+                        <p className="mt-1 text-xs text-danger">
                           {remaining > 0 ? (
                             fill(s.remainingReturnable, {
                               qty: formatQty(remaining, lang),
@@ -571,7 +571,7 @@ function SaleDetailContent({
                         </p>
                       ) : null}
                     </div>
-                    <span className="num shrink-0 text-[13px] font-semibold leading-6 text-ink">
+                    <span className="num shrink-0 text-sm font-semibold text-ink">
                       {formatMoney(line.netLineTotalMinor, code, lang)}
                     </span>
                   </div>
@@ -583,8 +583,8 @@ function SaleDetailContent({
       </section>
 
       {/* Totals */}
-      <section className="rounded-[20px] border border-line bg-surface-2 p-4">
-        <div className="space-y-1.5 text-[12.5px]">
+      <section className="rounded-card border border-line bg-surface-2 p-4">
+        <div className="space-y-2 text-xs">
           <TotalRow
             label={s.totalsSubtotalExTax}
             value={formatMoney(subtotalExTaxMinor, code, lang)}
@@ -599,7 +599,7 @@ function SaleDetailContent({
             mutedValue={discountPaymentMinor === 0}
           />
           {hasPromoDiscount ? (
-            <div className="space-y-1 rounded-xl bg-brand-soft px-2.5 py-1.5 text-[11.5px] leading-5">
+            <div className="space-y-1 rounded-control bg-brand-soft px-3 py-2 text-xs">
               <div className="flex items-center justify-between gap-3">
                 <span className="font-medium text-brand">{s.promoDiscountLabel}</span>
                 <span className="num font-medium text-brand">
@@ -609,7 +609,7 @@ function SaleDetailContent({
                 </span>
               </div>
               {appliedPromotions.length > 0 ? (
-                <ul className="space-y-0.5 text-[10.5px] leading-4 text-muted">
+                <ul className="space-y-1 text-xs text-muted">
                   {appliedPromotions.map((promo, index) => (
                     <li
                       key={`${promo.promotionId}-${index}`}
@@ -636,19 +636,19 @@ function SaleDetailContent({
             value={formatMoney(taxPaymentMinor, code, lang)}
           />
         </div>
-        <div className="mt-2.5 flex items-end justify-between gap-3 border-t border-line pt-3">
-          <span className="font-display text-[14px] font-semibold text-ink">{s.totalsTotal}</span>
-          <span className="num font-display text-[22px] font-semibold leading-8 text-ink">
+        <div className="mt-3 flex items-end justify-between gap-3 border-t border-line pt-3">
+          <span className="font-display text-sm font-semibold text-ink">{s.totalsTotal}</span>
+          <span className="num font-display text-2xl font-semibold text-ink">
             {formatMoney(sale.totalDueMinor, code, lang)}
           </span>
         </div>
         {code !== 'USD' ? (
-          <p className="mt-1 flex items-center justify-between gap-3 text-[11.5px] text-muted">
+          <p className="mt-1 flex items-center justify-between gap-3 text-xs text-muted">
             <span>{s.usdEquivalent}</span>
             <span className="num">{formatMoney(sale.netUsdCents, 'USD', lang)}</span>
           </p>
         ) : null}
-        <div className="mt-3 space-y-1.5 border-t border-dashed border-line pt-3 text-[12.5px]">
+        <div className="mt-3 space-y-2 border-t border-dashed border-line pt-3 text-xs">
           <TotalRow label={s.paid} value={formatMoney(paidTotalMinor, code, lang)} />
           <TotalRow
             label={s.changeDue}
@@ -666,11 +666,11 @@ function SaleDetailContent({
           count={payments.length > 0 ? formatNumber(payments.length, 0, 0, lang) : undefined}
         />
         {payments.length === 0 ? (
-          <p className="mt-2 rounded-2xl border border-dashed border-line bg-surface-2 px-4 py-4 text-center text-[12px] text-muted">
+          <p className="mt-2 rounded-card border border-dashed border-line bg-surface-2 px-4 py-4 text-center text-xs text-muted">
             {s.noPayments}
           </p>
         ) : (
-          <div className="mt-2 divide-y divide-line overflow-hidden rounded-[18px] border border-line bg-surface">
+          <div className="mt-2 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
             {payments.map((payment, index) => {
               const Icon = PAYMENT_ICONS[payment.method]
               const rowCurrency = payment.currency ?? code
@@ -698,14 +698,14 @@ function SaleDetailContent({
                 <div key={`${payment.id}-${index}`} className="px-4 py-3">
                   <div className="flex items-center gap-3">
                     <span
-                      className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand"
                       aria-hidden="true"
                     >
                       <Icon className="size-4" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="text-[12.5px] font-medium leading-5 text-ink">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-medium text-ink">
                           {localizedBi(
                             SALE_PAYMENT_METHOD_LABELS[payment.method],
                             payment.method,
@@ -718,14 +718,14 @@ function SaleDetailContent({
                               (CURRENCY_META[rowCurrency] ?? CURRENCY_META.USD).name,
                               lang,
                             )}
-                            className="bidi-ltr num inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 text-[10px] font-medium leading-4 text-muted"
+                            className="bidi-ltr num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 text-xs font-medium text-muted"
                           >
                             {rowCurrency}
                           </span>
                         ) : null}
                       </div>
                       {reference ? (
-                        <p className="mt-0.5 truncate text-[11px] text-muted">
+                        <p className="mt-1 truncate text-xs text-muted">
                           {reference.startsWith(s.shamcashReceipt) ? (
                             <span className="bidi-ltr num">{reference}</span>
                           ) : (
@@ -736,12 +736,12 @@ function SaleDetailContent({
                         </p>
                       ) : null}
                     </div>
-                    <span className="num shrink-0 text-[13px] font-semibold text-ink">
+                    <span className="num shrink-0 text-sm font-semibold text-ink">
                       {formatMoney(payment.amountMinor, rowCurrency, lang)}
                     </span>
                   </div>
                   {showApprox || showTendered || changeMinor > 0 ? (
-                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 ps-11 text-[10.5px] leading-4 text-muted">
+                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 ps-8 text-xs text-muted">
                       {showApprox ? (
                         <span>
                           {s.equivalentLabel}:{' '}
@@ -783,7 +783,7 @@ function SaleDetailContent({
             title={s.sectionReturns}
             count={formatNumber(refunds.length, 0, 0, lang)}
           />
-          <div className="mt-2 space-y-2.5">
+          <div className="mt-2 space-y-3">
             {refunds.map((refund) => {
               const method = refundMethodOf(refund)
               const methodLabel = localizedBi(REFUND_METHOD_LABELS[method], method, lang)
@@ -812,34 +812,34 @@ function SaleDetailContent({
                     : 'bg-muted'
               const refundCode = refund.paymentCurrency
               return (
-                <div key={refund.id} className="rounded-[18px] border border-line bg-surface p-4">
+                <div key={refund.id} className="rounded-card border border-line bg-surface p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="num text-[12px] font-medium leading-5 text-ink">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="num text-xs font-medium text-ink">
                           {formatDateTime(refund.createdAt, lang)}
                         </span>
                         <Badge tone="neutral">{methodLabel}</Badge>
                       </div>
                       {reasonText ? (
-                        <p className="mt-1 text-[12px] leading-5 text-muted">
+                        <p className="mt-1 text-xs text-muted">
                           {s.reasonLine}: <span className="text-ink">{reasonText}</span>
                         </p>
                       ) : null}
                     </div>
-                    <span className="num shrink-0 text-[13.5px] font-semibold text-danger">
+                    <span className="num shrink-0 text-sm font-semibold text-danger">
                       {formatMoney(-refund.totalDueMinor, refundCode, lang)}
                     </span>
                   </div>
 
                   {refund.items.length > 0 ? (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    <div className="mt-3 flex flex-wrap gap-2">
                       {refund.items.map((item, index) => {
                         const saleLine = lines.find((line) => line.id === item.saleItemId)
                         return (
                           <span
                             key={`${item.saleItemId}-${index}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-2 px-2 py-0.5 text-[11px] leading-5 text-muted"
+                            className="inline-flex items-center gap-1 rounded-control border border-line bg-surface-2 px-2 py-1 text-xs text-muted"
                           >
                             {localizedName(item.nameAr, item.nameEn, item.sku, lang)}
                             <span className="num text-ink">
@@ -852,8 +852,8 @@ function SaleDetailContent({
                     </div>
                   ) : null}
 
-                  <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-muted">
-                    <span className="inline-flex items-center gap-1.5">
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted">
+                    <span className="inline-flex items-center gap-2">
                       <span className={cn('size-1.5 rounded-full', restockDot)} aria-hidden="true" />
                       {restockLabel}
                     </span>
@@ -865,7 +865,7 @@ function SaleDetailContent({
                   </div>
 
                   {refund.note ? (
-                    <p className="mt-2 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[11.5px] leading-5 text-muted">
+                    <p className="mt-2 rounded-control bg-surface-2 px-3 py-2 text-xs text-muted">
                       {s.noteLabel}: {refund.note}
                     </p>
                   ) : null}
@@ -877,11 +877,11 @@ function SaleDetailContent({
       ) : null}
 
       {sale.note ? (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-surface-2 px-4 py-3">
-          <MessageSquare className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
+        <div className="flex items-start gap-3 rounded-card border border-line bg-surface-2 px-4 py-3">
+          <MessageSquare className="mt-1 size-4 shrink-0 text-brand" aria-hidden="true" />
           <div className="min-w-0">
-            <p className="text-[11px] leading-4 text-muted">{s.invoiceNote}</p>
-            <p className="mt-0.5 whitespace-pre-line text-[12.5px] leading-6 text-ink">
+            <p className="text-xs text-muted">{s.invoiceNote}</p>
+            <p className="mt-1 whitespace-pre-line text-xs text-ink">
               {sale.note}
             </p>
           </div>
@@ -1142,14 +1142,14 @@ function ReturnSaleModal({
             <InvoiceNoText template={s.returnDescription} value={sale.receiptNo} />
           </span>
         }
-        icon={<RotateCcw className="size-5" />}
+        icon={<RotateCcw className="size-4" />}
         dismissible={!saving && !approvalOpen}
         closeLabel={s.cancel}
         footer={
           <>
-            <div className="me-auto flex items-baseline gap-2 text-[11.5px] text-muted">
+            <div className="me-auto flex items-baseline gap-2 text-xs text-muted">
               <span>{s.summaryTotal}</span>
-              <span className="num font-display text-[17px] font-semibold text-ink">
+              <span className="num font-display text-base font-semibold text-ink">
                 {formatMoney(preview.refundPaymentMinor, code, lang)}
               </span>
             </div>
@@ -1172,22 +1172,22 @@ function ReturnSaleModal({
           </>
         }
       >
-      <form id={RETURN_FORM_ID} noValidate onSubmit={handleSubmit} className="space-y-5">
+      <form id={RETURN_FORM_ID} noValidate onSubmit={handleSubmit} className="space-y-4">
         {/* Returnable items */}
         <section>
-          <div className="mb-2.5 flex flex-wrap items-end justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h3 className="font-display text-[14px] font-semibold text-ink">
+              <h3 className="font-display text-sm font-semibold text-ink">
                 {s.returnableTitle}
               </h3>
-              <p className="mt-0.5 text-[11.5px] leading-5 text-muted">{s.returnableHint}</p>
+              <p className="mt-1 text-xs text-muted">{s.returnableHint}</p>
             </div>
             {returnable.length > 0 ? (
               <Button
                 type="button"
                 variant="soft"
                 size="sm"
-                icon={<Check className="size-3.5" />}
+                icon={<Check className="size-4" />}
                 onClick={fillAll}
               >
                 {s.returnAll}
@@ -1196,12 +1196,12 @@ function ReturnSaleModal({
           </div>
 
           {returnable.length === 0 ? (
-            <div className="rounded-[18px] border border-dashed border-line bg-surface-2 px-4 py-8 text-center text-[12.5px] text-muted">
+            <div className="rounded-card border border-dashed border-line bg-surface-2 px-4 py-8 text-center text-xs text-muted">
               {s.nothingReturnable}
             </div>
           ) : (
             <>
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 {returnable.map((entry, index) => {
                   const line: SaleLineDto = entry.line
                   const remaining = entry.remainingQty
@@ -1210,25 +1210,25 @@ function ReturnSaleModal({
                   const lineAmount = previewByItem.get(line.id)?.refundPaymentMinor ?? 0
                   const name = localizedName(line.nameAr, line.nameEn, line.sku, lang)
                   return (
-                    <div key={line.id} className="rounded-[18px] border border-line bg-surface p-3.5">
+                    <div key={line.id} className="rounded-card border border-line bg-surface p-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-[13px] font-medium leading-6 text-ink">{name}</p>
-                          <p className="num mt-0.5 text-[11px] leading-5 text-muted">
+                          <p className="text-sm font-medium text-ink">{name}</p>
+                          <p className="num mt-1 text-xs text-muted">
                             {formatMoney(line.unitPriceMinor, code, lang)} ×{' '}
                             {formatQty(line.qty, lang)} {tr(UNIT_LABELS[line.unit], lang)}
                           </p>
                         </div>
                         <div className="shrink-0 text-end">
-                          <p className="text-[10.5px] leading-4 text-muted">{s.remainingLabel}</p>
-                          <p className="num font-display text-[16px] font-semibold leading-6 text-brand">
+                          <p className="text-xs text-muted">{s.remainingLabel}</p>
+                          <p className="num font-display text-base font-semibold text-brand">
                             {formatQty(remaining, lang)}{' '}
-                            <span className="font-sans text-[11px] font-medium">{unitText}</span>
+                            <span className="font-sans text-xs font-medium">{unitText}</span>
                           </p>
                         </div>
                       </div>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-5 text-muted">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                         <span>
                           {s.soldLabel}:{' '}
                           <span className="num font-medium text-ink">
@@ -1271,7 +1271,7 @@ function ReturnSaleModal({
                             aria-label={fill(s.returnQtyAria, { name })}
                           />
                         </Field>
-                        <div className="flex min-w-0 flex-1 items-center justify-end pt-7 text-[11.5px] leading-5 text-muted">
+                        <div className="flex min-w-0 flex-1 items-center justify-end pt-8 text-xs text-muted">
                           {lineAmount > 0 ? (
                             <span>
                               {s.lineRefundPreview}:{' '}
@@ -1289,7 +1289,7 @@ function ReturnSaleModal({
                 })}
               </div>
               {showErrors && itemsError ? (
-                <p role="alert" className="mt-2 text-[11.5px] leading-5 text-danger">
+                <p role="alert" className="mt-2 text-xs text-danger">
                   {itemsError}
                 </p>
               ) : null}
@@ -1320,7 +1320,7 @@ function ReturnSaleModal({
                 maxLength={200}
               />
             </Field>
-            <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={s.reasonLabel}>
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={s.reasonLabel}>
               {reasonChips.map((chip) => {
                 const active = reasonChip === chip.value
                 return (
@@ -1334,7 +1334,7 @@ function ReturnSaleModal({
                       resetApproval()
                     }}
                     className={cn(
-                      'rounded-full border px-3 py-1 text-[11.5px] font-medium leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'rounded-control border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       active
                         ? 'border-brand bg-brand-soft text-brand'
                         : 'border-line bg-surface text-muted hover:bg-surface-2 hover:text-ink',
@@ -1370,10 +1370,10 @@ function ReturnSaleModal({
               </Select>
             </Field>
 
-            <div className="flex items-start justify-between gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5">
+            <div className="flex items-start justify-between gap-3 rounded-control border border-line bg-surface px-4 py-3">
               <div className="min-w-0">
-                <p className="text-[12.5px] font-medium leading-5 text-ink">{s.restockTitle}</p>
-                <p className="mt-0.5 text-[11px] leading-5 text-muted">{s.restockHint}</p>
+                <p className="text-xs font-medium text-ink">{s.restockTitle}</p>
+                <p className="mt-1 text-xs text-muted">{s.restockHint}</p>
               </div>
               <Switch
                 checked={restock}
@@ -1390,7 +1390,7 @@ function ReturnSaleModal({
           {refundMethod === 'shamcash' ? (
             <div
               className={cn(
-                'rounded-xl border px-3.5 py-2.5',
+                'rounded-control border px-4 py-3',
                 showErrors && shamcashError !== null && !shamcashConfirmed
                   ? 'border-danger/40 bg-danger-soft'
                   : 'border-line bg-surface',
@@ -1398,7 +1398,7 @@ function ReturnSaleModal({
             >
               <label
                 htmlFor="return-shamcash-confirm"
-                className="flex cursor-pointer items-start gap-2.5 text-[12.5px] leading-5 text-ink"
+                className="flex cursor-pointer items-start gap-3 text-xs text-ink"
               >
                 <input
                   id="return-shamcash-confirm"
@@ -1414,7 +1414,7 @@ function ReturnSaleModal({
                 <span>{s.shamcashConfirm}</span>
               </label>
               {showErrors && shamcashError !== null ? (
-                <p role="alert" className="mt-1.5 text-[11.5px] leading-5 text-danger">
+                <p role="alert" className="mt-2 text-xs text-danger">
                   {shamcashError}
                 </p>
               ) : null}
@@ -1437,29 +1437,29 @@ function ReturnSaleModal({
         </section>
 
         {/* Live refund preview */}
-        <div className="rounded-[20px] border border-line bg-surface-2 p-4">
+        <div className="rounded-card border border-line bg-surface-2 p-4">
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <h3 className="font-display text-[13.5px] font-semibold text-ink">{s.summaryTitle}</h3>
-            <span className="text-[11px] text-muted">{s.summaryHint}</span>
+            <h3 className="font-display text-sm font-semibold text-ink">{s.summaryTitle}</h3>
+            <span className="text-xs text-muted">{s.summaryHint}</span>
           </div>
           {!hasSelected && !hasLineErrors ? (
-            <p className="mt-1.5 text-[11.5px] leading-5 text-muted">{s.summaryEmptyHint}</p>
+            <p className="mt-2 text-xs text-muted">{s.summaryEmptyHint}</p>
           ) : null}
-          <div className="mt-3 space-y-1.5 text-[12.5px]">
+          <div className="mt-3 space-y-2 text-xs">
             <TotalRow
               label={s.totalsSubtotalExTax}
               value={formatMoney(summarySubtotalMinor, code, lang)}
             />
             <TotalRow label={s.taxLabel} value={formatMoney(preview.taxPaymentMinor, code, lang)} />
           </div>
-          <div className="mt-2 flex items-end justify-between gap-3 border-t border-line pt-2.5">
-            <span className="text-[13px] font-semibold text-ink">{s.summaryTotal}</span>
-            <span className="num font-display text-[21px] font-semibold leading-8 text-ink">
+          <div className="mt-2 flex items-end justify-between gap-3 border-t border-line pt-3">
+            <span className="text-sm font-semibold text-ink">{s.summaryTotal}</span>
+            <span className="num font-display text-2xl font-semibold text-ink">
               {formatMoney(preview.refundPaymentMinor, code, lang)}
             </span>
           </div>
           {code !== 'USD' ? (
-            <p className="mt-1 flex items-center justify-between gap-3 text-[11.5px] text-muted">
+            <p className="mt-1 flex items-center justify-between gap-3 text-xs text-muted">
               <span>{s.usdEquivalent}</span>
               <span className="num">{formatMoney(preview.refundUsdCents, 'USD', lang)}</span>
             </p>
@@ -1469,9 +1469,9 @@ function ReturnSaleModal({
         {formError ? (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-[12px] leading-5 text-danger"
+            className="flex items-start gap-2 rounded-control border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger"
           >
-            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <TriangleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
             <span>{formError}</span>
           </div>
         ) : null}
@@ -1706,7 +1706,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
   }
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1500px]">
         <PageHeader
           title={s.pageTitle}
@@ -1741,15 +1741,15 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                         onClick={() => setQuery('')}
                         aria-label={s.clearSearch}
                         title={s.clearSearch}
-                        className="flex size-6 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                        className="flex size-6 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <X className="size-3.5" />
+                        <X className="size-4" />
                       </button>
                     ) : undefined
                   }
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-3">
                 <div className="w-[165px]">
                   <Select
                     value={status}
@@ -1776,7 +1776,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
           {error && !salesData ? (
             <Card>
               <EmptyState
-                icon={<TriangleAlert className="size-6" />}
+                icon={<TriangleAlert className="size-4" />}
                 title={s.loadErrorTitle}
                 description={error}
                 action={
@@ -1795,7 +1795,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
               {error ? (
                 <div
                   role="alert"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-[12.5px] leading-5 text-danger"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger"
                 >
                   <p className="flex items-center gap-2">
                     <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
@@ -1816,7 +1816,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
               {loading ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {[0, 1, 2].map((i) => (
-                    <Skeleton key={i} className="h-[68px] rounded-[18px]" />
+                    <Skeleton key={i} className="h-[68px] rounded-card" />
                   ))}
                 </div>
               ) : (
@@ -1824,21 +1824,21 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                   <SummaryCount
                     label={s.summaryInvoices}
                     value={summary.total}
-                    icon={<ReceiptText className="size-5" />}
+                    icon={<ReceiptText className="size-4" />}
                     tone="brand"
                     lang={lang}
                   />
                   <SummaryCount
                     label={s.summaryCompleted}
                     value={summary.completed}
-                    icon={<CircleCheck className="size-5" />}
+                    icon={<CircleCheck className="size-4" />}
                     tone="success"
                     lang={lang}
                   />
                   <SummaryCount
                     label={s.summaryWithReturns}
                     value={summary.withReturns}
-                    icon={<RotateCcw className="size-5" />}
+                    icon={<RotateCcw className="size-4" />}
                     tone="warning"
                     lang={lang}
                     title={fill(s.summaryBreakdown, {
@@ -1855,7 +1855,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                 ) : sales.length === 0 ? (
                   filtersActive ? (
                     <EmptyState
-                      icon={<Search className="size-6" />}
+                      icon={<Search className="size-4" />}
                       title={s.noMatchTitle}
                       description={s.noMatchDescription}
                       action={
@@ -1870,7 +1870,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                     />
                   ) : (
                     <EmptyState
-                      icon={<ReceiptText className="size-6" />}
+                      icon={<ReceiptText className="size-4" />}
                       title={s.noSalesTitle}
                       description={s.noSalesDescription}
                       action={
@@ -1887,46 +1887,46 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                   <div className="thin-scroll overflow-x-auto">
                     <table className="w-full min-w-[960px] border-collapse text-start">
                       <thead>
-                        <tr className="border-b border-line bg-surface-2 text-[11.5px] font-medium text-muted">
+                        <tr className="border-b border-line bg-surface-2 text-xs font-medium text-muted">
                           <th
                             scope="col"
-                            className="whitespace-nowrap px-5 py-3 text-start font-medium"
+                            className="whitespace-nowrap px-4 py-3 text-start font-medium"
                           >
                             {s.colInvoice}
                           </th>
                           <th
                             scope="col"
-                            className="whitespace-nowrap px-3.5 py-3 text-start font-medium"
+                            className="whitespace-nowrap px-4 py-3 text-start font-medium"
                           >
                             {s.colDate}
                           </th>
                           <th
                             scope="col"
-                            className="whitespace-nowrap px-3.5 py-3 text-start font-medium"
+                            className="whitespace-nowrap px-4 py-3 text-start font-medium"
                           >
                             {s.colCashier}
                           </th>
                           <th
                             scope="col"
-                            className="whitespace-nowrap px-3.5 py-3 text-start font-medium"
+                            className="whitespace-nowrap px-4 py-3 text-start font-medium"
                           >
                             {s.colPayments}
                           </th>
                           <th
                             scope="col"
-                            className="whitespace-nowrap px-3.5 py-3 text-start font-medium"
+                            className="whitespace-nowrap px-4 py-3 text-start font-medium"
                           >
                             {s.colStatus}
                           </th>
                           <th
                             scope="col"
-                            className="whitespace-nowrap px-3.5 py-3 text-start font-medium"
+                            className="whitespace-nowrap px-4 py-3 text-start font-medium"
                           >
                             {s.colTotal}
                           </th>
                           <th
                             scope="col"
-                            className="whitespace-nowrap px-5 py-3 text-end font-medium"
+                            className="whitespace-nowrap px-4 py-3 text-end font-medium"
                           >
                             {s.colActions}
                           </th>
@@ -1953,7 +1953,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                               onClick={() => openDetail(sale.id)}
                               className="cursor-pointer align-middle transition-colors hover:bg-surface-2"
                             >
-                              <td className="whitespace-nowrap px-5 py-3.5">
+                              <td className="whitespace-nowrap px-4 py-3">
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1961,25 +1961,25 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                                     openDetail(sale.id)
                                   }}
                                   title={fill(s.viewDetailsAria, { no: sale.receiptNo })}
-                                  className="bidi-ltr num rounded-md text-start text-[12.5px] font-medium text-ink underline-offset-4 transition-colors hover:text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="bidi-ltr num rounded-control text-start text-xs font-medium text-ink underline-offset-4 transition-colors hover:text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   {sale.receiptNo}
                                 </button>
                               </td>
-                              <td className="whitespace-nowrap px-3.5 py-3.5">
-                                <span className="num text-[12px] leading-5 text-muted">
+                              <td className="whitespace-nowrap px-4 py-3">
+                                <span className="num text-xs text-muted">
                                   {formatDateTime(sale.createdAt, lang)}
                                 </span>
                               </td>
-                              <td className="whitespace-nowrap px-3.5 py-3.5">
+                              <td className="whitespace-nowrap px-4 py-3">
                                 <span
                                   title={rowCashier}
-                                  className="block max-w-[120px] truncate text-[12px] leading-5 text-muted"
+                                  className="block max-w-[120px] truncate text-xs text-muted"
                                 >
                                   {rowCashier}
                                 </span>
                               </td>
-                              <td className="px-3.5 py-3.5">
+                              <td className="px-4 py-3">
                                 {paymentChips.length === 0 ? (
                                   <span className="text-muted">—</span>
                                 ) : (
@@ -1996,15 +1996,15 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                                             method,
                                             lang,
                                           )} · ${tr(currencyMeta.name, lang)}`}
-                                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium leading-5 text-muted"
+                                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-medium text-muted"
                                         >
-                                          <Icon className="size-3" aria-hidden="true" />
+                                          <Icon className="size-4" aria-hidden="true" />
                                           {localizedBi(
                                             PAYMENT_METHOD_SHORT_LABELS[method],
                                             method,
                                             lang,
                                           )}
-                                          <span className="bidi-ltr num text-[10px] opacity-80">
+                                          <span className="bidi-ltr num text-xs opacity-80">
                                             {currencyMeta.symbol}
                                           </span>
                                         </span>
@@ -2013,25 +2013,25 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                                   </div>
                                 )}
                               </td>
-                              <td className="whitespace-nowrap px-3.5 py-3.5">
+                              <td className="whitespace-nowrap px-4 py-3">
                                 <Badge tone={SALE_STATE_TONES[state]} dot>
                                   {localizedBi(SALE_STATE_LABELS[state], state, lang)}
                                 </Badge>
                               </td>
-                              <td className="whitespace-nowrap px-3.5 py-3.5">
-                                <span className="num text-[13px] font-semibold text-ink">
+                              <td className="whitespace-nowrap px-4 py-3">
+                                <span className="num text-sm font-semibold text-ink">
                                   {formatMoney(sale.totalDueMinor, code, lang)}
                                 </span>
                               </td>
                               <td
-                                className="whitespace-nowrap px-5 py-3.5"
+                                className="whitespace-nowrap px-4 py-3"
                                 onClick={(e) => e.stopPropagation()}
                               >
-                                <div className="flex items-center justify-end gap-0.5">
+                                <div className="flex items-center justify-end gap-1">
                                   <Button
                                     variant="ghost"
                                     size="icon-sm"
-                                    className="size-9 text-muted hover:text-brand"
+                                    className="text-muted hover:text-brand"
                                     title={s.viewDetailsTitle}
                                     aria-label={fill(s.viewDetailsAria, { no: sale.receiptNo })}
                                     icon={<Eye className="size-4" />}
@@ -2040,7 +2040,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                                   <Button
                                     variant="ghost"
                                     size="icon-sm"
-                                    className="size-9 text-muted hover:text-brand"
+                                    className="text-muted hover:text-brand"
                                     title={s.reprintTitle}
                                     aria-label={fill(s.reprintAria, { no: sale.receiptNo })}
                                     icon={<Printer className="size-4" />}
@@ -2052,7 +2052,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
                                     <Button
                                       variant="ghost"
                                       size="icon-sm"
-                                      className="size-9 text-muted hover:bg-warning-soft hover:text-warning"
+                                      className="text-muted hover:bg-warning-soft hover:text-warning"
                                       title={s.returnTitleShort}
                                       aria-label={fill(s.returnAria, { no: sale.receiptNo })}
                                       icon={<RotateCcw className="size-4" />}
@@ -2085,7 +2085,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
           <span className="flex flex-wrap items-center gap-2">
             <span>{s.drawerTitle}</span>
             {detailInvoiceNo ? (
-              <span className="bidi-ltr num rounded-lg border border-line bg-surface-2 px-2 py-0.5 font-sans text-[12px] font-medium leading-5 text-muted">
+              <span className="bidi-ltr num rounded-control border border-line bg-surface-2 px-2 py-1 font-sans text-xs font-medium text-muted">
                 {detailInvoiceNo}
               </span>
             ) : null}
@@ -2120,7 +2120,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
             {detailError ? (
               <div
                 role="alert"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-[12px] leading-5 text-danger"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger"
               >
                 <p className="flex items-center gap-2">
                   <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
@@ -2142,14 +2142,14 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
         ) : detailLoading ? (
           <DetailSkeleton label={s.loadingDetail} />
         ) : detailError ? (
-          <div className="flex flex-col items-center justify-center rounded-[20px] border border-dashed border-line bg-surface-2 px-6 py-10 text-center">
-            <div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-danger-soft text-danger">
-              <TriangleAlert className="size-5" aria-hidden="true" />
+          <div className="flex flex-col items-center justify-center rounded-card border border-dashed border-line bg-surface-2 px-6 py-8 text-center">
+            <div className="mb-3 flex size-12 items-center justify-center rounded-card bg-danger-soft text-danger">
+              <TriangleAlert className="size-4" aria-hidden="true" />
             </div>
-            <p className="font-display text-[14px] font-semibold text-ink">
+            <p className="font-display text-sm font-semibold text-ink">
               {s.detailLoadErrorTitle}
             </p>
-            <p className="mt-1 max-w-xs text-[12px] leading-5 text-muted">{detailError}</p>
+            <p className="mt-1 max-w-xs text-xs text-muted">{detailError}</p>
             <Button className="mt-4" variant="secondary" onClick={retryDetail}>
               {s.retry}
             </Button>

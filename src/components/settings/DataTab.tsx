@@ -7,7 +7,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import {
   Archive,
   Database,
+  Download,
   FileSpreadsheet,
+  FileText,
   FolderOpen,
   HardDrive,
   RefreshCw,
@@ -24,6 +26,8 @@ import {
   Field,
   Input,
   Modal,
+  Segmented,
+  Select,
   Skeleton,
 } from '../kit'
 import { BackupCard } from '../BackupCard'
@@ -36,9 +40,17 @@ import {
   fetchSettings,
   saveSettings,
   systemApi,
+  type ReportExportType,
   type SystemResetMode,
 } from '../../lib/api'
 import { isDesktop, revealPath, saveUrl } from '../../lib/download'
+import {
+  fetchCsvTable,
+  saveTablePdf,
+  saveTablesPdf,
+  saveXlsxTable,
+  saveXlsxWorkbook,
+} from '../../lib/exporting'
 import {
   formatDateTime,
   formatFileSize,
@@ -51,8 +63,22 @@ import {
   type SettingsStrings,
 } from './shared'
 
-const CSV_KINDS = ['products', 'sales', 'inventory', 'purchases'] as const
-type CsvKind = (typeof CSV_KINDS)[number]
+const EXPORT_KINDS = [
+  'products',
+  'sales',
+  'customers',
+  'inventory',
+  'purchases',
+  'returns',
+  'expenses',
+  'stock',
+  'low-stock',
+  'reorder',
+  'dead-stock',
+  'inventory-age',
+] as const satisfies readonly ReportExportType[]
+type ExportKind = (typeof EXPORT_KINDS)[number]
+type ExportFormat = 'csv' | 'xlsx' | 'pdf'
 
 type Lang = 'ar' | 'en'
 
@@ -88,11 +114,11 @@ function DbInfoCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
     : []
 
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="p-4 sm:p-6">
       <CardHeader
         title={s.data.dbTitle}
         subtitle={s.data.dbSubtitle}
-        icon={<Database className="size-5" />}
+        icon={<Database className="size-4" />}
         action={
           <Button
             variant="ghost"
@@ -116,7 +142,7 @@ function DbInfoCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
       ) : info.error && !info.data ? (
         <div
           role="alert"
-          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12.5px] text-danger"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
         >
           <span>{s.data.dbLoadError}</span>
           <Button size="sm" variant="secondary" onClick={() => void info.reload()}>
@@ -125,16 +151,16 @@ function DbInfoCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
         </div>
       ) : info.data ? (
         <>
-          <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3">
+          <div className="mt-4 flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface-2 px-4 py-3">
             <HardDrive className="size-4 shrink-0 text-muted" />
-            <span className="bidi-ltr min-w-0 flex-1 break-all font-mono text-[11px] text-muted">
+            <span className="bidi-ltr min-w-0 flex-1 break-all font-mono text-xs text-muted">
               {info.data.path || '—'}
             </span>
             <Button
               size="sm"
               variant="secondary"
               loading={revealing}
-              icon={<FolderOpen className="size-3.5" />}
+              icon={<FolderOpen className="size-4" />}
               disabled={!info.data.path}
               onClick={() => void handleReveal(info.data?.path ?? '')}
             >
@@ -145,10 +171,10 @@ function DbInfoCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
             {tiles.map((tile) => (
               <div
                 key={tile.label}
-                className="rounded-xl border border-line bg-surface-2/60 px-3 py-2.5"
+                className="rounded-control border border-line bg-surface-2/60 px-3 py-3"
               >
-                <p className="text-[10.5px] text-muted">{tile.label}</p>
-                <p className="num mt-0.5 text-[14px] font-semibold text-ink">{tile.value}</p>
+                <p className="text-xs text-muted">{tile.label}</p>
+                <p className="num mt-1 text-sm font-semibold text-ink">{tile.value}</p>
               </div>
             ))}
           </div>
@@ -164,11 +190,11 @@ function DbInfoCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
 
 function BackupSection({ s }: { s: SettingsStrings }) {
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="p-4 sm:p-6">
       <CardHeader
         title={s.data.backupTitle}
         subtitle={s.data.backupSubtitle}
-        icon={<Archive className="size-5" />}
+        icon={<Archive className="size-4" />}
       />
       {/* BackupCard renders its own section + header; strip that chrome and
           keep its create button aligned with the v2 card header. */}
@@ -265,11 +291,11 @@ function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
     : s.data.autoLastNever
 
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="p-4 sm:p-6">
       <CardHeader
         title={s.data.autoTitle}
         subtitle={s.data.autoSubtitle}
-        icon={<RefreshCw className="size-5" />}
+        icon={<RefreshCw className="size-4" />}
       />
 
       {settings.loading && !settings.data ? (
@@ -280,7 +306,7 @@ function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
       ) : settings.error && !settings.data ? (
         <div
           role="alert"
-          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12.5px] text-danger"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
         >
           <span>{s.data.autoLoadError}</span>
           <Button size="sm" variant="secondary" onClick={() => void settings.reload()}>
@@ -291,7 +317,7 @@ function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
         <form
           onSubmit={(event) => void handleSubmit(event)}
           noValidate
-          className="mt-5 space-y-4"
+          className="mt-4 space-y-4"
         >
           <ToggleRow
             label={s.data.autoEnabled}
@@ -354,7 +380,7 @@ function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
               id="auto-backup-extra-dir"
               dir="ltr"
               autoComplete="off"
-              className="text-start font-mono text-[12.5px]"
+              className="text-start font-mono text-xs"
               placeholder={s.data.autoExtraDirPlaceholder}
               value={extraDir}
               disabled={saving}
@@ -365,7 +391,7 @@ function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
               invalid={Boolean(errors.extraDir)}
             />
           </Field>
-          <p className="text-[11.5px] leading-6 text-muted">
+          <p className="text-xs text-muted">
             {s.data.autoLastRun}{' '}
             <span className="num font-medium text-ink">{lastAtLabel}</span>
           </p>
@@ -385,48 +411,172 @@ function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
 /* ------------------------------------------------------------------ */
 
 function CsvExportCard({ s }: { s: SettingsStrings }) {
-  const [exportingKind, setExportingKind] = useState<CsvKind | null>(null)
+  const { lang } = useI18n()
+  const rtl = lang === 'ar'
+  const stamp = localDateStamp()
+  const [kind, setKind] = useState<ExportKind>('products')
+  const [format, setFormat] = useState<ExportFormat>('csv')
+  const [busy, setBusy] = useState<string | null>(null)
 
-  async function handleExport(kind: CsvKind) {
-    if (exportingKind) return
-    setExportingKind(kind)
-    const label = s.data.csvKinds[kind]
+  const kindLabel = (k: ExportKind): string => s.data.exportKinds[k]
+
+  async function handleExportKind(target: ExportKind, fmt: ExportFormat) {
+    if (busy) return
+    setBusy('kind')
+    const label = kindLabel(target)
+    const base = `barhomnz-${target}-${stamp}`
     try {
-      const saved = await saveUrl(
-        exportCsvUrl(kind),
-        `barhomnz-${kind}-${localDateStamp()}.csv`,
-      )
-      if (saved) toast.success(fill(s.data.csvExported, { label }))
+      let saved = false
+      if (fmt === 'csv') {
+        saved = await saveUrl(exportCsvUrl(target), `${base}.csv`)
+      } else {
+        const table = await fetchCsvTable(exportCsvUrl(target))
+        if (fmt === 'xlsx') {
+          saved = await saveXlsxTable(`${base}.xlsx`, {
+            sheetName: label,
+            headers: table.headers,
+            rows: table.rows,
+            rtl,
+          })
+        } else {
+          saved = await saveTablePdf(`${base}.pdf`, table, {
+            title: label,
+            rtl,
+            maxRows: 600,
+            moreNote: s.data.exportMoreNote,
+          })
+        }
+      }
+      if (saved) toast.success(fill(s.data.exported, { label }))
     } catch {
       toast.error(s.data.csvError)
     } finally {
-      setExportingKind(null)
+      setBusy(null)
+    }
+  }
+
+  async function handleExportAll(fmt: 'xlsx' | 'pdf') {
+    if (busy) return
+    setBusy(`all-${fmt}`)
+    const base = `barhomnz-all-data-${stamp}`
+    try {
+      const tables = await Promise.all(
+        EXPORT_KINDS.map(async (k) => ({
+          kind: k,
+          label: kindLabel(k),
+          table: await fetchCsvTable(exportCsvUrl(k)),
+        })),
+      )
+      let saved = false
+      if (fmt === 'xlsx') {
+        saved = await saveXlsxWorkbook(
+          `${base}.xlsx`,
+          tables.map((entry) => ({
+            name: entry.label,
+            headers: entry.table.headers,
+            rows: entry.table.rows,
+            rtl,
+          })),
+        )
+      } else {
+        saved = await saveTablesPdf(
+          `${base}.pdf`,
+          tables.map((entry) => ({
+            title: entry.label,
+            headers: entry.table.headers,
+            rows: entry.table.rows,
+          })),
+          {
+            title: s.data.exportAllTitle,
+            subtitle: s.data.exportAllSubtitle,
+            rtl,
+            maxRows: 250,
+            moreNote: s.data.exportMoreNote,
+          },
+        )
+      }
+      if (saved) toast.success(s.data.exportAllDone)
+    } catch {
+      toast.error(s.data.csvError)
+    } finally {
+      setBusy(null)
     }
   }
 
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="p-4 sm:p-6">
       <CardHeader
         title={s.data.csvTitle}
         subtitle={s.data.csvSubtitle}
-        icon={<FileSpreadsheet className="size-5" />}
+        icon={<FileSpreadsheet className="size-4" />}
       />
-      <div className="mt-4 flex flex-wrap gap-2">
-        {CSV_KINDS.map((kind) => (
-          <Button
-            key={kind}
-            variant="secondary"
-            size="sm"
-            icon={<FileSpreadsheet className="size-3.5" />}
-            loading={exportingKind === kind}
-            disabled={exportingKind !== null}
-            onClick={() => void handleExport(kind)}
-          >
-            {fill(s.data.csvButton, { label: s.data.csvKinds[kind] })}
-          </Button>
-        ))}
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button
+          icon={<FileSpreadsheet className="size-4" />}
+          loading={busy === 'all-xlsx'}
+          disabled={busy !== null}
+          onClick={() => void handleExportAll('xlsx')}
+        >
+          {s.data.exportAllExcel}
+        </Button>
+        <Button
+          variant="secondary"
+          icon={<FileText className="size-4" />}
+          loading={busy === 'all-pdf'}
+          disabled={busy !== null}
+          onClick={() => void handleExportAll('pdf')}
+        >
+          {s.data.exportAllPdf}
+        </Button>
       </div>
-      <p className="mt-3 text-[11.5px] leading-6 text-muted">{s.data.csvNote}</p>
+      <p className="mt-2 text-xs text-muted">{s.data.exportAllNote}</p>
+
+      <div className="mt-5 border-t border-line pt-4">
+        <p className="text-xs font-medium text-ink">{s.data.exportSingleTitle}</p>
+        <div className="mt-2 flex flex-wrap items-end gap-3">
+          <div className="w-full sm:w-56">
+            <label className="mb-2 block text-xs font-medium text-ink" htmlFor="export-kind">
+              {s.data.exportKindLabel}
+            </label>
+            <Select
+              id="export-kind"
+              value={kind}
+              onChange={(event) => setKind(event.target.value as ExportKind)}
+              disabled={busy !== null}
+            >
+              {EXPORT_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {kindLabel(k)}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <p className="mb-2 text-xs font-medium text-ink">{s.data.exportFormatLabel}</p>
+            <Segmented
+              size="sm"
+              value={format}
+              onChange={(value) => setFormat(value as ExportFormat)}
+              options={[
+                { value: 'csv', label: s.data.exportFormatCsv },
+                { value: 'xlsx', label: s.data.exportFormatXlsx },
+                { value: 'pdf', label: s.data.exportFormatPdf },
+              ]}
+            />
+          </div>
+          <Button
+            variant="secondary"
+            icon={<Download className="size-4" />}
+            loading={busy === 'kind'}
+            disabled={busy !== null}
+            onClick={() => void handleExportKind(kind, format)}
+          >
+            {s.data.exportButton}
+          </Button>
+        </div>
+      </div>
+      <p className="mt-3 text-xs text-muted">{s.data.csvNote}</p>
     </Card>
   )
 }
@@ -506,17 +656,17 @@ function ResetDataCard({
 
   return (
     <>
-      <Card className="border-danger/25 p-5 sm:p-6">
+      <Card className="border-danger/25 p-4 sm:p-6">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-danger-soft text-danger">
-              <TriangleAlert className="size-5" />
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-control bg-danger-soft text-danger">
+              <TriangleAlert className="size-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-display text-[16px] font-semibold leading-6 text-ink">
+              <h3 className="font-display text-base font-semibold text-ink">
                 {s.data.resetTitle}
               </h3>
-              <p className="mt-0.5 text-[12.5px] leading-5 text-muted">{s.data.resetSubtitle}</p>
+              <p className="mt-1 text-xs text-muted">{s.data.resetSubtitle}</p>
             </div>
           </div>
         </div>
@@ -529,7 +679,7 @@ function ResetDataCard({
             {s.data.resetClear}
           </Button>
         </div>
-        <p className="mt-3 text-[11.5px] leading-6 text-muted">{s.data.resetCardNote}</p>
+        <p className="mt-3 text-xs text-muted">{s.data.resetCardNote}</p>
       </Card>
 
       <Modal
@@ -539,7 +689,7 @@ function ResetDataCard({
         description={s.data.resetModalDesc}
         size="sm"
         dismissible={!submitting}
-        icon={<TriangleAlert className="size-5" />}
+        icon={<TriangleAlert className="size-4" />}
         closeLabel={s.common.cancel}
         footer={
           <>
@@ -561,11 +711,11 @@ function ResetDataCard({
           id="reset-data-form"
           onSubmit={(event) => void handleConfirm(event)}
           noValidate
-          className="space-y-3 text-[13px] leading-6 text-ink"
+          className="space-y-3 text-sm text-ink"
         >
           <p>{mode === 'demo' ? s.data.resetDemoBody : s.data.resetClearBody}</p>
           <p className="font-medium text-danger">{s.data.resetIrreversible}</p>
-          <p className="rounded-xl border border-line bg-surface-2 px-3 py-2 text-[12px] leading-5 text-muted">
+          <p className="rounded-control border border-line bg-surface-2 px-3 py-2 text-xs text-muted">
             {s.data.resetBackupNotice}
           </p>
           <Field

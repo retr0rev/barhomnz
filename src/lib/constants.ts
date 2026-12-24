@@ -35,7 +35,7 @@ export const CURRENCY_META: Record<
     nameAr: 'دولار أمريكي',
     nameEn: 'US Dollar',
     name: { ar: 'دولار أمريكي', en: 'US Dollar' },
-    color: '#001b2e',
+    color: 'var(--accent)',
   },
   // Legacy-only entry: historical TL rows still format/display defensively;
   // Turkish Lira is not selectable for any new operation.
@@ -44,14 +44,14 @@ export const CURRENCY_META: Record<
     nameAr: 'ليرة تركية',
     nameEn: 'Turkish Lira',
     name: { ar: 'ليرة تركية', en: 'Turkish Lira' },
-    color: '#1d3f58',
+    color: 'var(--line-strong)',
   },
   SYP: {
     symbol: 'ل.س',
     nameAr: 'ليرة سورية',
     nameEn: 'Syrian Pound',
     name: { ar: 'ليرة سورية', en: 'Syrian Pound' },
-    color: '#537692',
+    color: 'var(--muted)',
   },
 }
 
@@ -114,12 +114,12 @@ export const PAYMENT_ICONS: Record<SalePaymentMethod, LucideIcon> = {
 }
 
 export const PAYMENT_COLORS: Record<SalePaymentMethod, string> = {
-  cash: '#059669',
-  shamcash: '#1d3f58',
-  card: '#537692',
-  wallet: '#b3cde4',
-  credit: '#D97706',
-  points: '#E11D48',
+  cash: 'var(--accent)',
+  shamcash: 'var(--brand-strong)',
+  card: 'var(--muted)',
+  wallet: 'var(--line-strong)',
+  credit: 'var(--sidebar-active)',
+  points: 'var(--info)',
 }
 
 export const REFUND_METHODS: readonly RefundMethod[] = [
@@ -310,18 +310,13 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, Bi> = EXPENSE_CATE
 
 /** 12 category swatches led by the FOREST MIST navy palette. */
 export const CATEGORY_COLORS: readonly string[] = [
+  '#001b2e',
+  '#0a2a42',
   '#1d3f58',
   '#537692',
-  '#b3cde4',
-  '#001b2e',
-  '#059669',
-  '#D97706',
-  '#E11D48',
-  '#14B8A6',
-  '#2563EB',
-  '#EC4899',
-  '#64748B',
-  '#0EA5E9',
+  '#5f6a77',
+  '#95a1ae',
+  '#c9d2dc',
 ]
 
 /** The 30 lucide category icon names (see `src/lib/icons.tsx`). */
@@ -386,12 +381,10 @@ export const UNIT_FACTOR_SETTING_KEYS: Partial<Record<ProductUnit, string>> = {
 }
 
 export const PIE_COLORS: readonly string[] = [
-  '#001b2e',
-  '#1d3f58',
-  '#537692',
-  '#b3cde4',
-  '#059669',
-  '#D97706',
-  '#E11D48',
-  '#64748B',
+  'var(--accent)',
+  'var(--brand-strong)',
+  'var(--muted)',
+  'var(--line-strong)',
+  'var(--sidebar-active)',
+  'var(--info)',
 ]

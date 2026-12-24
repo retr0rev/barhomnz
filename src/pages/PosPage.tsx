@@ -20,6 +20,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import {
+  ChevronDown,
   CircleCheck,
   History,
   Minus,
@@ -102,6 +103,7 @@ import { Input } from '../components/kit/Input'
 import { Modal } from '../components/kit/Modal'
 import { PageHeader } from '../components/kit/PageHeader'
 import { Segmented } from '../components/kit/Segmented'
+import { Select } from '../components/kit/Select'
 import { Skeleton } from '../components/kit/Skeleton'
 import { CustomerPickerModal } from '../components/pos/CustomerPickerModal'
 import { DiscountModal } from '../components/pos/DiscountModal'
@@ -109,7 +111,6 @@ import { HeldCartsModal } from '../components/pos/HeldCartsModal'
 import { PaymentModal } from '../components/pos/PaymentModal'
 import { ReceiptModal } from '../components/ReceiptView'
 
-const FALLBACK_COLOR = '#1d3f58'
 const PRICING_MODE_STORAGE_KEY = 'barhomnz-pricing-mode'
 const PAID_DISPLAY_HOLD_MS = 3000
 
@@ -233,23 +234,23 @@ function QtyStepper({
         }}
         inputMode="numeric"
         aria-label={ariaLabel}
-        className="num h-7 w-[58px] rounded-lg border border-brand/50 bg-surface text-center text-[12px] font-semibold text-ink outline-none focus:ring-2 focus:ring-ring/25"
+        className="num h-8 w-16 rounded-control border border-accent bg-surface text-center text-xs font-semibold text-ink outline-none focus:ring-2 focus:ring-accent/20"
       />
     )
   }
 
   const safeMax = Math.max(1, max)
   return (
-    <div className="inline-flex items-center rounded-lg border border-line bg-surface-2">
+    <div className="inline-flex h-8 items-stretch overflow-hidden rounded-control border border-line bg-surface">
       <button
         type="button"
         onClick={() => onChange(Math.max(1, value - 1))}
         disabled={value <= 1}
         aria-label={s.cart.qtyDecrease}
         title={s.cart.qtyDecrease}
-        className="flex size-7 items-center justify-center rounded-s-lg text-muted transition hover:bg-surface hover:text-ink disabled:opacity-30"
+        className="flex w-8 items-center justify-center text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
       >
-        <Minus className="size-3.5" />
+        <Minus className="size-4" />
       </button>
       <button
         type="button"
@@ -259,7 +260,7 @@ function QtyStepper({
         }}
         title={s.cart.qtyEditTitle}
         aria-label={ariaLabel}
-        className="num h-7 min-w-[36px] px-1.5 text-center text-[12px] font-semibold text-ink transition hover:bg-surface"
+        className="num min-w-8 border-x border-line px-2 text-center text-xs font-semibold text-ink transition-colors duration-150 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {formatQty(value, lang)}
       </button>
@@ -269,9 +270,9 @@ function QtyStepper({
         disabled={value >= safeMax}
         aria-label={s.cart.qtyIncrease}
         title={s.cart.qtyIncrease}
-        className="flex size-7 items-center justify-center rounded-e-lg text-muted transition hover:bg-surface hover:text-ink disabled:opacity-30"
+        className="flex w-8 items-center justify-center text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
       >
-        <Plus className="size-3.5" />
+        <Plus className="size-4" />
       </button>
     </div>
   )
@@ -307,7 +308,6 @@ function CartLineRow({
   const { lang } = useI18n()
   const s = tr(posStrings, lang)
   const name = biName(product, lang, product.sku || '—')
-  const color = product.categoryColor ?? FALLBACK_COLOR
   const maxQty = maxQtyInUnit(product, line.unit)
   const options = unitOptionsForLine(product, line.unit)
   const unitLabel = UNIT_LABELS[line.unit][lang]
@@ -316,81 +316,65 @@ function CartLineRow({
   const symbol = CURRENCY_META[currency].symbol
 
   return (
-    <div className="flex gap-2.5 border-b border-line/70 py-3 last:border-b-0">
+    <div className="flex gap-3 border-b border-line py-4 last:border-b-0">
       {product.hasImage ? (
         <img
           src={productImageUrl(product.id, product.imageUpdatedAt)}
           alt=""
           loading="lazy"
-          className="size-10 shrink-0 rounded-xl object-cover"
+          className="size-10 shrink-0 rounded-control object-cover"
         />
       ) : (
-        <div
-          className="flex size-10 shrink-0 items-center justify-center rounded-xl"
-          style={{
-            backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
-            color,
-          }}
-        >
-          <CategoryIcon name={product.categoryIcon} className="size-5" />
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-control bg-surface-2 text-muted">
+          <CategoryIcon name={product.categoryIcon} className="size-4" />
         </div>
       )}
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
-          <p className="line-clamp-2 text-[12.5px] font-medium leading-5 text-ink">{name}</p>
+          <p className="line-clamp-2 text-sm font-medium text-ink">{name}</p>
           <button
             type="button"
             onClick={onRemove}
             aria-label={fill(s.cart.removeAria, { name })}
             title={s.cart.removeTitle}
-            className="-me-1 -mt-1 flex size-6 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-danger-soft hover:text-danger"
+            className="-me-2 -mt-2 flex size-8 shrink-0 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-danger-soft hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <X className="size-3.5" />
+            <X className="size-4" />
           </button>
         </div>
 
-        <div className="mt-1.5 flex items-center gap-1.5">
-          <select
+        <div className="mt-2 flex items-center gap-2">
+          <Select
             value={line.unit}
             onChange={(e) => onUnitChange(e.target.value as ProductUnit)}
             aria-label={fill(s.cart.unitAria, { name })}
-            className="h-8 shrink-0 rounded-lg border border-line bg-surface px-2 text-[11.5px] font-medium text-ink outline-none transition focus:border-brand/60 focus:ring-2 focus:ring-ring/25"
+            wrapperClassName="shrink-0"
+            className="h-8 w-auto ps-3 pe-8 text-xs font-medium"
           >
             {options.map((option) => (
               <option key={option.unit} value={option.unit}>
                 {UNIT_LABELS[option.unit][lang]}
               </option>
             ))}
-          </select>
-          <div className="relative min-w-0 flex-1">
-            <input
-              type="text"
-              inputMode="decimal"
-              dir="ltr"
-              autoComplete="off"
-              aria-label={fill(s.cart.priceAria, { name })}
-              aria-invalid={issue !== null}
-              value={priceText}
-              onChange={(e) => onPriceChange(e.target.value)}
-              placeholder={s.cart.pricePlaceholder}
-              className={cn(
-                'num h-8 w-full rounded-lg border bg-surface px-2 pe-8 text-end text-[12.5px] font-medium text-ink outline-none transition focus:ring-2',
-                issue !== null
-                  ? 'border-danger/60 focus:border-danger focus:ring-danger/20'
-                  : 'border-line focus:border-brand/60 focus:ring-ring/25',
-              )}
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-[10px] font-semibold text-muted"
-            >
-              {symbol}
-            </span>
-          </div>
+          </Select>
+          <Input
+            type="text"
+            inputMode="decimal"
+            dir="ltr"
+            autoComplete="off"
+            aria-label={fill(s.cart.priceAria, { name })}
+            invalid={issue !== null}
+            value={priceText}
+            onChange={(e) => onPriceChange(e.target.value)}
+            placeholder={s.cart.pricePlaceholder}
+            trailing={<span className="text-xs font-medium text-muted">{symbol}</span>}
+            wrapperClassName="min-w-0 flex-1"
+            className="num h-8 pe-8 text-end text-xs font-medium"
+          />
         </div>
 
         {floorMinor !== null ? (
-          <p className="mt-1 text-[10px] text-muted">
+          <p className="mt-2 text-xs text-muted">
             {fill(s.cart.floorHint, {
               price: formatMoney(floorMinor, currency, lang),
               unit: unitLabel,
@@ -398,7 +382,7 @@ function CartLineRow({
           </p>
         ) : null}
         {issue !== null ? (
-          <p className="mt-0.5 text-[10.5px] font-medium text-danger">
+          <p className="mt-1 text-xs font-medium text-danger">
             {issue === 'PRICE_REQUIRED'
               ? s.cart.issuePriceRequired
               : s.cart.issuePriceNotAboveCost}
@@ -406,7 +390,7 @@ function CartLineRow({
         ) : null}
         {promoDiscountMinor > 0 ? (
           <p
-            className="mt-1 truncate text-[10px] font-medium text-accent"
+            className="mt-1 truncate text-xs font-medium text-accent"
             title={promoName ?? undefined}
           >
             {fill(s.cart.promoLine, {
@@ -422,7 +406,7 @@ function CartLineRow({
             ariaLabel={fill(s.cart.qtyAria, { name })}
             onChange={onQtyChange}
           />
-          <span className="num text-[13px] font-semibold text-ink">
+          <span className="num text-sm font-semibold text-ink">
             {lineTotal !== null ? formatMoney(lineTotal, currency, lang) : '—'}
           </span>
         </div>
@@ -481,7 +465,9 @@ export default function PosPage() {
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [receiptSale, setReceiptSale] = useState<SaleDtoV2 | null>(null)
   const [clearOpen, setClearOpen] = useState(false)
+  const [cartHasMore, setCartHasMore] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
+  const cartScrollRef = useRef<HTMLDivElement>(null)
 
   /* --------------------------- promotions --------------------------- */
 
@@ -755,6 +741,31 @@ export default function PosPage() {
     const raf = requestAnimationFrame(() => searchRef.current?.focus())
     return () => cancelAnimationFrame(raf)
   }, [])
+
+  // Visual scroll affordance for the cart list when more lines sit below the fold.
+  useEffect(() => {
+    const el = cartScrollRef.current
+    if (!el) return
+    const update = () => {
+      const more = el.scrollHeight - el.scrollTop - el.clientHeight > 8
+      setCartHasMore((previous) => (previous === more ? previous : more))
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => {
+      el.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [lines, discount, currency, hasDiscount, promoDiscountMinor, settings.taxInclusive])
+
+  const scrollCartMore = () => {
+    const el = cartScrollRef.current
+    if (!el) return
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollBy({ top: Math.round(el.clientHeight * 0.7), behavior: reduceMotion ? 'auto' : 'smooth' })
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1237,10 +1248,9 @@ export default function PosPage() {
       : s.cart.discountAdd
 
   return (
-    <div className="flex h-full min-h-0 gap-4 p-4 xl:gap-5 xl:p-5">
+    <div className="flex h-full min-h-0 gap-4 p-4 sm:p-6">
       <section className="flex min-w-0 flex-1 flex-col">
         <PageHeader
-          className="mb-3"
           title={s.pos.title}
           description={s.pos.description}
           actions={
@@ -1262,13 +1272,13 @@ export default function PosPage() {
               >
                 {s.pos.heldButton}
                 {held.length > 0 ? (
-                  <Badge tone="accent" className="ms-1 px-2">
+                  <Badge tone="neutral" className="ms-1">
                     {held.length}
                   </Badge>
                 ) : null}
               </Button>
-              <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-1.5 shadow-sm">
-                <span className="ps-2 text-[11px] font-medium text-muted">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-muted">
                   {s.pos.currencyLabel}
                 </span>
                 <Segmented
@@ -1302,7 +1312,7 @@ export default function PosPage() {
         {productsLoad.error && productsReady ? (
           <div
             role="alert"
-            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/25 bg-danger-soft px-3.5 py-2 text-[12px] text-danger"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-control border border-danger/25 bg-danger-soft px-4 py-2 text-xs text-danger"
           >
             <span>
               {fill(s.pos.refreshErrorBanner, { message: productsLoad.error })}
@@ -1322,7 +1332,7 @@ export default function PosPage() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onSearchKeyDown}
-          leading={<ScanBarcode className="size-[18px]" />}
+          leading={<ScanBarcode className="size-4" />}
           trailing={
             query ? (
               <button
@@ -1332,44 +1342,33 @@ export default function PosPage() {
                   searchRef.current?.focus()
                 }}
                 aria-label={s.pos.clearSearchAria}
-                className="flex size-6 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+                className="flex size-8 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <X className="size-3.5" />
+                <X className="size-4" />
               </button>
-            ) : (
-              <kbd className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
-                {s.pos.enterKey}
-              </kbd>
-            )
+            ) : undefined
           }
           placeholder={s.pos.searchPlaceholder}
           aria-label={s.pos.searchAria}
-          className="h-12 rounded-2xl bg-surface pe-12 text-[13.5px] shadow-soft"
+          className={cn('h-12 text-sm', query && 'pe-10')}
           autoComplete="off"
         />
 
-        <div className="mt-3 flex items-center gap-2">
-          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="mt-4 flex items-center gap-2">
+          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
             <button
               type="button"
               onClick={() => setCategoryId('all')}
               aria-pressed={categoryId === 'all'}
               className={cn(
-                'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition',
+                'inline-flex h-8 shrink-0 items-center gap-2 rounded-control border px-3 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
                 categoryId === 'all'
-                  ? 'bg-brand text-[color:var(--brand-ink)] shadow-sm'
-                  : 'border border-line bg-surface text-muted hover:border-brand/30 hover:text-ink',
+                  ? 'border-accent bg-accent text-accent-ink'
+                  : 'border-line bg-surface text-muted hover:border-line-strong hover:bg-surface-2 hover:text-ink',
               )}
             >
               {s.pos.categoryAll}
-              <span
-                className={cn(
-                  'num text-[10px]',
-                  categoryId === 'all' ? 'opacity-75' : 'opacity-60',
-                )}
-              >
-                {products.length}
-              </span>
+              <span className="num opacity-70">{products.length}</span>
             </button>
             {categories.map((category) => {
               const count = categoryCounts.get(category.id) ?? 0
@@ -1381,22 +1380,15 @@ export default function PosPage() {
                   onClick={() => setCategoryId(category.id)}
                   aria-pressed={active}
                   className={cn(
-                    'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition',
+                    'inline-flex h-8 shrink-0 items-center gap-2 rounded-control border px-3 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
                     active
-                      ? 'bg-brand text-[color:var(--brand-ink)] shadow-sm'
-                      : 'border border-line bg-surface text-muted hover:border-brand/30 hover:text-ink',
+                      ? 'border-accent bg-accent text-accent-ink'
+                      : 'border-line bg-surface text-muted hover:border-line-strong hover:bg-surface-2 hover:text-ink',
                   )}
                 >
-                  <span
-                    className="size-1.5 rounded-full"
-                    style={{
-                      backgroundColor: active ? 'currentColor' : category.color,
-                      opacity: active ? 0.8 : 1,
-                    }}
-                  />
-                  <CategoryIcon name={category.icon} className="size-3.5" />
+                  <CategoryIcon name={category.icon} className="size-4" />
                   {biName(category, lang, String(category.id))}
-                  <span className="num text-[10px] opacity-60">{count}</span>
+                  <span className="num opacity-70">{count}</span>
                 </button>
               )
             })}
@@ -1408,25 +1400,25 @@ export default function PosPage() {
             aria-pressed={favoritesOnly}
             title={s.pos.favoritesOnlyAria}
             className={cn(
-              'flex size-8 shrink-0 items-center justify-center rounded-full border transition',
+              'flex size-8 shrink-0 items-center justify-center rounded-control border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
               favoritesOnly
-                ? 'border-accent/40 bg-accent-soft text-accent'
-                : 'border-line bg-surface text-muted hover:border-brand/30 hover:text-ink',
+                ? 'border-accent bg-accent-soft text-accent'
+                : 'border-line bg-surface text-muted hover:border-line-strong hover:bg-surface-2 hover:text-ink',
             )}
           >
-            <Star className={cn('size-4', favoritesOnly && 'fill-accent')} />
+            <Star className={cn('size-4', favoritesOnly && 'fill-current')} />
           </button>
         </div>
 
-        <div className="thin-scroll mt-3 grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(156px,1fr))] content-start gap-3 overflow-y-auto pb-2 pe-1">
+        <div className="thin-scroll mt-4 grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(156px,1fr))] content-start gap-4 overflow-y-auto pb-2 pe-1">
           {productsLoad.loading && !productsReady ? (
             Array.from({ length: 10 }).map((_, index) => (
-              <Skeleton key={index} className="h-[172px] rounded-[18px]" />
+              <Skeleton key={index} className="h-44 rounded-card" />
             ))
           ) : productsLoad.error && !productsReady ? (
             <div className="col-span-full">
               <EmptyState
-                icon={<ScanBarcode className="size-6" />}
+                icon={<ScanBarcode className="size-4" />}
                 title={s.pos.loadErrorTitle}
                 description={productsLoad.error}
                 action={
@@ -1439,7 +1431,7 @@ export default function PosPage() {
           ) : products.length === 0 ? (
             <div className="col-span-full">
               <EmptyState
-                icon={<ShoppingCart className="size-6" />}
+                icon={<ShoppingCart className="size-4" />}
                 title={s.pos.noProductsTitle}
                 description={s.pos.noProductsDesc}
                 action={
@@ -1455,7 +1447,7 @@ export default function PosPage() {
           ) : filteredProducts.length === 0 ? (
             <div className="col-span-full">
               <EmptyState
-                icon={<ScanBarcode className="size-6" />}
+                icon={<ScanBarcode className="size-4" />}
                 title={s.pos.noMatchTitle}
                 description={s.pos.noMatchDesc}
                 action={
@@ -1469,7 +1461,6 @@ export default function PosPage() {
             filteredProducts.map((product) => {
               const category =
                 product.categoryId !== null ? categoryMap.get(product.categoryId) : undefined
-              const color = product.categoryColor ?? category?.color ?? FALLBACK_COLOR
               const iconName = product.categoryIcon ?? category?.icon ?? 'package'
               const categoryLabel = biName(
                 {
@@ -1532,7 +1523,7 @@ export default function PosPage() {
                   onClick={() => addProduct(product)}
                   disabled={out}
                   aria-label={fill(s.pos.addAria, { name })}
-                  className="group relative flex flex-col rounded-[18px] border border-line bg-surface p-3 text-start shadow-soft transition-all duration-150 hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-lift active:translate-y-0 active:scale-[0.985] disabled:pointer-events-none disabled:opacity-55"
+                  className="group relative flex flex-col rounded-card border border-line bg-surface p-4 text-start transition-colors duration-150 hover:border-line-strong hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                 >
                   <div className="flex items-start justify-between gap-2">
                     {product.hasImage ? (
@@ -1540,27 +1531,21 @@ export default function PosPage() {
                         src={productImageUrl(product.id, product.imageUpdatedAt)}
                         alt=""
                         loading="lazy"
-                        className="size-11 shrink-0 rounded-2xl object-cover"
+                        className="size-10 shrink-0 rounded-control object-cover"
                       />
                     ) : (
-                      <div
-                        className="flex size-11 items-center justify-center rounded-2xl"
-                        style={{
-                          backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
-                          color,
-                        }}
-                      >
-                        <CategoryIcon name={iconName} className="size-[22px]" />
+                      <div className="flex size-10 items-center justify-center rounded-control bg-surface-2 text-muted">
+                        <CategoryIcon name={iconName} className="size-4" />
                       </div>
                     )}
-                    <div className="flex flex-col items-end gap-1">
+                    <div className="flex flex-col items-end gap-2">
                       {product.isFavorite ? (
-                        <Star className="size-3.5 fill-accent text-accent" />
+                        <Star className="size-4 fill-accent text-accent" />
                       ) : null}
                       {out ? (
                         <Badge tone="danger">{s.pos.outOfStockBadge}</Badge>
                       ) : inCartQty > 0 ? (
-                        <Badge tone={full ? 'warning' : 'brand'}>
+                        <Badge tone={full ? 'warning' : 'accent'}>
                           {fill(s.pos.inCartBadge, {
                             qty: formatQty(inCartQty, lang),
                           })}
@@ -1574,38 +1559,36 @@ export default function PosPage() {
                       ) : null}
                     </div>
                   </div>
-                  <div className="mt-2.5 text-start">
-                    <p className="line-clamp-2 min-h-[42px] text-[13px] font-medium leading-[21px] text-ink">
-                      {name}
-                    </p>
-                    <p className="mt-0.5 truncate text-[10.5px] text-muted">
+                  <div className="mt-3 flex-1 text-start">
+                    <p className="line-clamp-2 text-pretty text-sm font-medium text-ink">{name}</p>
+                    <p className="mt-1 truncate text-xs text-muted">
                       {categoryLabel} · {UNIT_LABELS[product.unit][lang]}
                     </p>
                   </div>
-                  <div className="mt-2 flex items-end justify-between gap-2">
+                  <div className="mt-3 flex items-end justify-between gap-2">
                     <div className="min-w-0">
                       {hasSalePrice ? (
                         <>
-                          <p className="num truncate font-display text-[15px] font-semibold leading-6 text-ink">
+                          <p className="num truncate font-display text-base font-semibold text-ink">
                             {activePrice !== null
                               ? formatMoney(activePrice, currency, lang)
                               : formatMoney(fallbackUsdPrice as number, 'USD', lang)}
                           </p>
                           {equivalentsText ? (
-                            <p className="num truncate text-[10px] text-muted" title={equivalentsText}>
+                            <p className="num truncate text-xs text-muted" title={equivalentsText}>
                               {equivalentsText}
                             </p>
                           ) : null}
-                          <p className="num truncate text-[10px] text-muted">
+                          <p className="num truncate text-xs text-muted">
                             {s.pos.capitalLabel}: {costFormatted}
                           </p>
                         </>
                       ) : (
                         <>
-                          <p className="truncate text-[10px] leading-4 text-muted">
+                          <p className="truncate text-xs text-muted">
                             {s.pos.capitalLabel}
                           </p>
-                          <p className="num truncate font-display text-[15px] font-semibold leading-5 text-ink">
+                          <p className="num truncate font-display text-base font-semibold text-ink">
                             {costFormatted}
                           </p>
                         </>
@@ -1613,10 +1596,10 @@ export default function PosPage() {
                     </div>
                     <span
                       className={cn(
-                        'flex size-8 shrink-0 items-center justify-center rounded-full transition-all',
+                        'flex size-8 shrink-0 items-center justify-center rounded-control border transition-colors duration-150',
                         inCartQty > 0
-                          ? 'bg-brand text-[color:var(--brand-ink)]'
-                          : 'bg-brand-soft text-brand group-hover:bg-brand group-hover:text-[color:var(--brand-ink)]',
+                          ? 'border-accent bg-accent text-accent-ink'
+                          : 'border-line bg-surface text-muted group-hover:border-accent group-hover:text-accent',
                       )}
                     >
                       <Plus className="size-4" />
@@ -1630,20 +1613,20 @@ export default function PosPage() {
       </section>
 
       <aside className="flex w-[348px] shrink-0 flex-col xl:w-[380px]">
-        <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-line bg-surface shadow-soft">
-          <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
-            <div className="flex items-center gap-2">
-              <span className="flex size-8 items-center justify-center rounded-xl bg-brand-soft text-brand">
+        <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-card border border-line bg-surface">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
                 <ShoppingCart className="size-4" />
               </span>
-              <h2 className="font-display text-[16px] font-semibold text-ink">
+              <h2 className="truncate font-display text-base font-semibold text-ink">
                 {s.cart.title}
               </h2>
-              <Badge tone="brand">{formatItemCount(totals.itemCount, lang)}</Badge>
+              <Badge tone="neutral">{formatItemCount(totals.itemCount, lang)}</Badge>
             </div>
-            <div className="flex items-center gap-0.5">
+            <div className="flex shrink-0 items-center gap-2">
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="icon-sm"
                 aria-label={s.cart.holdAria}
                 title={s.cart.holdTitle}
@@ -1654,13 +1637,13 @@ export default function PosPage() {
                 <PauseCircle className="size-4" />
               </Button>
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="icon-sm"
                 aria-label={s.cart.clearAria}
                 title={s.cart.clearTitle}
                 disabled={lines.length === 0}
                 onClick={() => setClearOpen(true)}
-                className="text-muted hover:bg-danger-soft hover:text-danger"
+                className="text-muted hover:border-danger/30 hover:bg-danger-soft hover:text-danger"
               >
                 <Trash2 className="size-4" />
               </Button>
@@ -1669,8 +1652,8 @@ export default function PosPage() {
 
           <div
             className={cn(
-              'flex items-center gap-1 border-b border-line px-4 py-1.5 text-[12px] transition',
-              selectedCustomer ? 'bg-brand-soft/60' : 'bg-surface',
+              'flex items-center gap-2 border-b border-line px-4 py-2',
+              selectedCustomer ? 'bg-accent-soft' : 'bg-surface',
             )}
           >
             <button
@@ -1687,14 +1670,14 @@ export default function PosPage() {
                   : s.cart.customerNone
               }
               className={cn(
-                'flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-start text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 selectedCustomer
-                  ? 'text-brand hover:bg-brand/10'
+                  ? 'text-accent hover:bg-accent/10'
                   : 'text-muted hover:bg-surface-2 hover:text-ink',
               )}
             >
-              <Users className="size-3.5 shrink-0" />
-              <span className="truncate font-medium">
+              <Users className="size-4 shrink-0" />
+              <span className="truncate">
                 {selectedCustomer ? selectedCustomer.name : s.cart.customerNone}
               </span>
             </button>
@@ -1704,15 +1687,15 @@ export default function PosPage() {
                 onClick={() => setSelectedCustomer(null)}
                 aria-label={s.cart.clearCustomerAria}
                 title={s.cart.clearCustomerTitle}
-                className="flex size-6 shrink-0 items-center justify-center rounded-lg text-brand/80 transition hover:bg-brand/10 hover:text-brand"
+                className="flex size-8 shrink-0 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <X className="size-3.5" />
+                <X className="size-4" />
               </button>
             ) : null}
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-b border-line bg-surface-2/40 px-4 py-2">
-            <span className="text-[11px] font-medium text-muted">{s.pos.pricingModeLabel}</span>
+          <div className="flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-3">
+            <span className="text-xs font-medium text-muted">{s.pos.pricingModeLabel}</span>
             <Segmented
               size="sm"
               value={pricingMode}
@@ -1732,29 +1715,35 @@ export default function PosPage() {
             />
           </div>
 
-          <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4">
-            {lines.length === 0 ? (
-              <EmptyState
-                compact
-                icon={<ShoppingCart className="size-6" />}
-                title={s.cart.emptyTitle}
-                description={s.cart.emptyDesc}
-                className="py-10"
-              />
-            ) : (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div
+              ref={cartScrollRef}
+              className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-4"
+            >
+              {lines.length === 0 ? (
+                <div className="flex h-full items-center justify-center">
+                  <EmptyState
+                    compact
+                    icon={<ShoppingCart className="size-4" />}
+                    title={s.cart.emptyTitle}
+                    description={s.cart.emptyDesc}
+                    className="py-8"
+                  />
+                </div>
+              ) : (
               lines.map((line, index) => {
                 const product = productsById.get(line.productId)
                 if (!product) {
                   return (
-                    <div key={line.productId} className="flex items-center justify-between gap-2 border-b border-line/70 py-3 text-[12px] text-muted last:border-b-0">
+                    <div key={line.productId} className="flex items-center justify-between gap-2 border-b border-line py-4 text-xs text-muted last:border-b-0">
                       <span>{s.errors.productNotFound}</span>
                       <button
                         type="button"
                         onClick={() => removeLine(line.productId)}
                         aria-label={s.cart.removeTitle}
-                        className="flex size-6 items-center justify-center rounded-lg text-muted transition hover:bg-danger-soft hover:text-danger"
+                        className="flex size-8 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-danger-soft hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <X className="size-3.5" />
+                        <X className="size-4" />
                       </button>
                     </div>
                   )
@@ -1787,34 +1776,51 @@ export default function PosPage() {
                 )
               })
             )}
+            </div>
+            {cartHasMore ? (
+              <button
+                type="button"
+                onClick={scrollCartMore}
+                aria-label={s.cart.scrollMoreAria}
+                title={s.cart.scrollMoreAria}
+                className="flex h-6 w-full shrink-0 items-center justify-center border-t border-line bg-surface text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <ChevronDown className="size-4" />
+              </button>
+            ) : null}
           </div>
 
-          <div className="border-t border-line px-4 pb-4 pt-3">
+          <div
+            className={cn(
+              'px-4 pb-4 pt-4',
+              !cartHasMore && 'border-t border-line',
+            )}
+          >
             <button
               type="button"
               onClick={() => setDiscountOpen(true)}
               disabled={lines.length === 0}
               className={cn(
-                'flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[12px] transition disabled:cursor-not-allowed disabled:opacity-50',
+                'flex h-10 w-full items-center justify-between gap-2 rounded-control border px-3 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:cursor-not-allowed disabled:opacity-50',
                 hasDiscount
-                  ? 'border-accent/30 bg-accent-soft text-accent'
-                  : 'border-dashed border-line text-muted hover:border-brand/30 hover:bg-surface-2 hover:text-ink',
+                  ? 'border-accent/20 bg-accent-soft text-accent'
+                  : 'border-line bg-surface text-muted hover:border-line-strong hover:bg-surface-2 hover:text-ink',
               )}
             >
-              <span className="flex items-center gap-1.5">
-                <Tag className="size-3.5" />
+              <span className="flex items-center gap-2">
+                <Tag className="size-4" />
                 {discountButtonLabel}
               </span>
               {hasDiscount ? (
-                <span className="num font-medium">
+                <span dir="ltr" className="num font-medium">
                   {formatMoney(-totals.discountPaymentMinor, currency, lang)}
                 </span>
               ) : (
-                <Plus className="size-3.5" />
+                <Plus className="size-4" />
               )}
             </button>
 
-            <div className="mt-2.5 space-y-1 text-[12.5px]">
+            <div className="mt-4 space-y-2 text-xs">
               <div className="flex items-center justify-between text-muted">
                 <span>{s.cart.subtotal}</span>
                 <span className="num">
@@ -1830,7 +1836,7 @@ export default function PosPage() {
                 </div>
               ) : null}
               {promoDiscountMinor > 0 ? (
-                <div className="flex items-center justify-between ps-3 text-[11px] text-accent">
+                <div className="flex items-center justify-between ps-4 text-accent">
                   <span>{s.cart.promoDiscountRow}</span>
                   <span className="num">
                     {formatMoney(-promoDiscountMinor, currency, lang)}
@@ -1841,7 +1847,7 @@ export default function PosPage() {
                 <span>
                   {s.cart.tax}
                   {settings.taxInclusive ? (
-                    <span className="ms-1 text-[10.5px] opacity-70">
+                    <span className="ms-1 text-muted">
                       {s.cart.taxInclusiveTag}
                     </span>
                   ) : null}
@@ -1850,16 +1856,16 @@ export default function PosPage() {
               </div>
             </div>
 
-            <div className="mt-2 flex items-end justify-between border-t border-line pt-2.5">
-              <span className="font-display text-[14px] font-semibold text-ink">
+            <div className="mt-4 flex items-end justify-between gap-2 border-t border-line pt-4">
+              <span className="font-display text-sm font-semibold text-ink">
                 {s.cart.total}
               </span>
               <div className="text-end">
-                <span className="num font-display text-[24px] font-bold leading-8 text-ink">
+                <span className="num font-display text-2xl font-semibold text-ink">
                   {formatMoney(totals.totalDueMinor, currency, lang)}
                 </span>
                 {currency !== 'USD' && ratePresent ? (
-                  <span className="num block text-[10.5px] text-muted">
+                  <span className="num block text-xs text-muted">
                     {fill(s.cart.usdApprox, {
                       amount: formatMoney(totals.netUsdCents, 'USD', lang),
                     })}
@@ -1873,16 +1879,16 @@ export default function PosPage() {
               disabled={lines.length === 0}
               onClick={openPayment}
               aria-label={s.cart.checkoutAria}
-              className="mt-3 h-[52px] w-full justify-between rounded-2xl px-4 text-[14px]"
+              className="mt-4 w-full justify-between"
             >
               <span className="flex items-center gap-2 font-display font-semibold">
-                <CircleCheck className="size-[18px]" />
+                <CircleCheck className="size-4" />
                 {s.cart.checkout}
-                <kbd className="rounded-md border border-white/20 bg-white/10 px-1.5 py-0.5 text-[10px] font-medium">
+                <kbd className="rounded-control border border-accent-ink/25 bg-accent-ink/10 px-2 text-xs font-medium">
                   F9
                 </kbd>
               </span>
-              <span className="num font-display text-[15px] font-semibold">
+              <span className="num font-display text-base font-semibold">
                 {formatMoney(totals.totalDueMinor, currency, lang)}
               </span>
             </Button>
@@ -1891,7 +1897,7 @@ export default function PosPage() {
               ratePresent && rate ? (
                 <p
                   className={cn(
-                    'mt-2 text-center text-[10.5px] leading-5',
+                    'mt-3 text-center text-xs',
                     rateStale ? 'text-warning' : 'text-muted',
                   )}
                 >
@@ -1903,12 +1909,12 @@ export default function PosPage() {
                   {rateStale ? s.cart.rateStaleWarning : ''}
                 </p>
               ) : (
-                <p className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-center text-[10.5px] leading-5 text-warning">
+                <p className="mt-3 flex flex-wrap items-center justify-center gap-2 text-center text-xs text-warning">
                   {s.cart.rateMissingWarning}
                   <button
                     type="button"
                     onClick={() => void refreshRates()}
-                    className="font-medium underline"
+                    className="rounded-control font-medium underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {s.common.retry}
                   </button>
@@ -1946,7 +1952,7 @@ export default function PosPage() {
         onClose={() => setHoldOpen(false)}
         title={s.held.holdTitle}
         description={s.held.holdDescription}
-        icon={<PauseCircle className="size-5" />}
+        icon={<PauseCircle className="size-4" />}
         size="sm"
         dismissible={!holdSaving}
         footer={
@@ -1979,7 +1985,7 @@ export default function PosPage() {
               aria-label={s.held.labelLabel}
             />
           </Field>
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[12.5px]">
+          <div className="flex items-center justify-between gap-2 rounded-control bg-surface-2 px-4 py-3 text-xs">
             <span className="min-w-0 truncate text-muted">
               {formatItemCount(lines.length, lang)}
             </span>
@@ -2044,3 +2050,4 @@ export default function PosPage() {
     </div>
   )
 }
+

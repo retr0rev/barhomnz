@@ -129,7 +129,7 @@ export default function ExpensesPage({
         : null
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1500px]">
         <PageHeader
           title={s.title}
@@ -159,7 +159,7 @@ export default function ExpensesPage({
         {errorMessage && !rangeInvalid ? (
           <div
             role="alert"
-            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-[12.5px] text-danger"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/25 bg-danger-soft px-4 py-3 text-xs text-danger"
           >
             <span>{state.error}</span>
             <Button size="sm" variant="secondary" onClick={() => void handleChanged()}>
@@ -168,11 +168,11 @@ export default function ExpensesPage({
           </div>
         ) : null}
 
-        <div className="stagger-children mt-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <div className="stagger-children mt-4 grid grid-cols-2 gap-4 xl:grid-cols-4">
           <StatCard
             label={s.stats.total}
             value={formatMoney(totals.total, 'USD', lang)}
-            icon={<ReceiptText className="size-5" />}
+            icon={<ReceiptText className="size-4" />}
             tone="brand"
             hint={
               voidedCount > 0
@@ -186,7 +186,7 @@ export default function ExpensesPage({
           <StatCard
             label={s.stats.count}
             value={formatNumber(active.length, 0, 0, lang)}
-            icon={<CalendarDays className="size-5" />}
+            icon={<CalendarDays className="size-4" />}
             tone="info"
             hint={
               voidedCount > 0
@@ -200,7 +200,7 @@ export default function ExpensesPage({
           <StatCard
             label={s.stats.cash}
             value={formatMoney(totals.cash, 'USD', lang)}
-            icon={<Banknote className="size-5" />}
+            icon={<Banknote className="size-4" />}
             tone="success"
             hint={s.stats.cashHint}
             loading={loading}
@@ -208,37 +208,37 @@ export default function ExpensesPage({
           <StatCard
             label={s.stats.shamcash}
             value={formatMoney(totals.shamcash, 'USD', lang)}
-            icon={<Smartphone className="size-5" />}
+            icon={<Smartphone className="size-4" />}
             tone="accent"
             hint={s.stats.shamcashHint}
             loading={loading}
           />
         </div>
 
-        <Card className="mt-5 p-5">
+        <Card className="mt-4 p-4">
           <CardHeader
             title={s.listTitle}
             subtitle={s.listSubtitle}
-            icon={<ReceiptText className="size-5" />}
+            icon={<ReceiptText className="size-4" />}
             action={
               <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1.5 text-[11.5px] text-muted">
+                <label className="flex items-center gap-2 text-xs text-muted">
                   <span>{s.from}</span>
                   <Input
                     type="date"
                     value={from}
                     onChange={(event) => setFrom(event.target.value)}
-                    className="h-9 w-[142px]"
+                    className="h-10 w-[142px]"
                     aria-label={s.from}
                   />
                 </label>
-                <label className="flex items-center gap-1.5 text-[11.5px] text-muted">
+                <label className="flex items-center gap-2 text-xs text-muted">
                   <span>{s.to}</span>
                   <Input
                     type="date"
                     value={to}
                     onChange={(event) => setTo(event.target.value)}
-                    className="h-9 w-[142px]"
+                    className="h-10 w-[142px]"
                     aria-label={s.to}
                   />
                 </label>
@@ -249,20 +249,20 @@ export default function ExpensesPage({
           {rangeInvalid ? (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2.5 rounded-xl border border-warning/25 bg-warning-soft px-3.5 py-2.5 text-[12px] text-warning"
+              className="mt-4 flex items-start gap-3 rounded-control border border-warning/25 bg-warning-soft px-4 py-3 text-xs text-warning"
             >
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+              <TriangleAlert className="mt-1 size-4 shrink-0" />
               <span>{s.rangeError}</span>
             </div>
           ) : loading ? (
             <div className="mt-4 space-y-2">
               {[0, 1, 2, 3, 4].map((index) => (
-                <Skeleton key={index} className="h-[52px] w-full rounded-xl" />
+                <Skeleton key={index} className="h-[52px] w-full rounded-control" />
               ))}
             </div>
           ) : state.error && state.data === null ? (
             <EmptyState
-              icon={<TriangleAlert className="size-5" />}
+              icon={<TriangleAlert className="size-4" />}
               title={s.loadError}
               description={state.error}
               action={
@@ -273,7 +273,7 @@ export default function ExpensesPage({
             />
           ) : rows.length === 0 ? (
             <EmptyState
-              icon={<ReceiptText className="size-5" />}
+              icon={<ReceiptText className="size-4" />}
               title={s.empty}
               description={s.emptyDesc}
               action={
@@ -283,18 +283,18 @@ export default function ExpensesPage({
               }
             />
           ) : (
-            <div className="thin-scroll mt-4 overflow-x-auto rounded-2xl border border-line">
-              <table className="w-full min-w-[900px] border-collapse text-[12.5px]">
+            <div className="thin-scroll mt-4 overflow-x-auto rounded-card border border-line">
+              <table className="w-full min-w-[900px] border-collapse text-xs">
                 <thead>
-                  <tr className="bg-surface-2/70 text-[11.5px] text-muted">
-                    <th className="px-3.5 py-2.5 text-start font-medium">{s.table.date}</th>
-                    <th className="px-3.5 py-2.5 text-start font-medium">{s.table.category}</th>
-                    <th className="px-3.5 py-2.5 text-start font-medium">{s.table.note}</th>
-                    <th className="px-3.5 py-2.5 text-start font-medium">{s.table.method}</th>
-                    <th className="px-3.5 py-2.5 text-end font-medium">{s.table.amount}</th>
-                    <th className="px-3.5 py-2.5 text-end font-medium">{s.table.usd}</th>
-                    <th className="px-3.5 py-2.5 text-start font-medium">{s.table.status}</th>
-                    <th className="px-3.5 py-2.5 text-end font-medium" aria-hidden="true" />
+                  <tr className="bg-surface-2/70 text-xs text-muted">
+                    <th className="px-4 py-3 text-start font-medium">{s.table.date}</th>
+                    <th className="px-4 py-3 text-start font-medium">{s.table.category}</th>
+                    <th className="px-4 py-3 text-start font-medium">{s.table.note}</th>
+                    <th className="px-4 py-3 text-start font-medium">{s.table.method}</th>
+                    <th className="px-4 py-3 text-end font-medium">{s.table.amount}</th>
+                    <th className="px-4 py-3 text-end font-medium">{s.table.usd}</th>
+                    <th className="px-4 py-3 text-start font-medium">{s.table.status}</th>
+                    <th className="px-4 py-3 text-end font-medium" aria-hidden="true" />
                   </tr>
                 </thead>
                 <tbody>
@@ -313,52 +313,52 @@ export default function ExpensesPage({
                       <tr
                         key={expense.id}
                         className={`border-t border-line transition-colors hover:bg-surface-2/40 ${
-                          isVoid ? 'opacity-70' : ''
-                        }`}
+ isVoid ? 'opacity-70' : ''
+ }`}
                       >
-                        <td className="px-3.5 py-3 align-top">
+                        <td className="px-4 py-3 align-top">
                           <div className="num whitespace-nowrap font-medium text-ink">
                             {formatBusinessDate(expense.businessDate, lang)}
                           </div>
-                          <div className="mt-0.5 whitespace-nowrap text-[10.5px] text-muted">
+                          <div className="mt-1 whitespace-nowrap text-xs text-muted">
                             {when}
                           </div>
                         </td>
-                        <td className="px-3.5 py-3 align-top">
+                        <td className="px-4 py-3 align-top">
                           <Badge tone={isVoid ? 'neutral' : 'brand'}>{cat}</Badge>
-                          <div className="mt-1 whitespace-nowrap text-[10.5px] text-muted">
+                          <div className="mt-1 whitespace-nowrap text-xs text-muted">
                             {fill(s.table.rowShift, { id: expense.shiftId })}
                           </div>
                         </td>
-                        <td className="max-w-[260px] px-3.5 py-3 align-top">
+                        <td className="max-w-[260px] px-4 py-3 align-top">
                           <div className="truncate font-medium text-ink" title={label}>
                             {expense.note?.trim() ? expense.note : s.table.noNote}
                           </div>
                           {expense.actor ? (
-                            <div className="mt-0.5 truncate text-[10.5px] text-muted">
+                            <div className="mt-1 truncate text-xs text-muted">
                               {fill(s.table.actor, { actor: expense.actor })}
                             </div>
                           ) : null}
                         </td>
-                        <td className="px-3.5 py-3 align-top">
+                        <td className="px-4 py-3 align-top">
                           <Badge tone={expense.paymentMethod === 'shamcash' ? 'info' : 'neutral'}>
                             {methodLabel}
                           </Badge>
                         </td>
-                        <td className="num whitespace-nowrap px-3.5 py-3 text-end align-top font-semibold text-ink">
+                        <td className="num whitespace-nowrap px-4 py-3 text-end align-top font-semibold text-ink">
                           {formatMoney(expense.amountMinor, expense.currency, lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3.5 py-3 text-end align-top text-muted">
+                        <td className="num whitespace-nowrap px-4 py-3 text-end align-top text-muted">
                           {formatMoney(expense.amountUsdCents, 'USD', lang)}
                         </td>
-                        <td className="px-3.5 py-3 align-top">
+                        <td className="px-4 py-3 align-top">
                           {isVoid ? (
                             <>
                               <Badge tone="danger" dot>
                                 {s.table.voided}
                               </Badge>
                               {expense.voidReason ? (
-                                <div className="mt-1 max-w-[180px] truncate text-[10.5px] text-muted">
+                                <div className="mt-1 max-w-[180px] truncate text-xs text-muted">
                                   {fill(s.table.voidedReason, { reason: expense.voidReason })}
                                 </div>
                               ) : null}
@@ -369,7 +369,7 @@ export default function ExpensesPage({
                             </Badge>
                           )}
                         </td>
-                        <td className="px-3.5 py-3 text-end align-top">
+                        <td className="px-4 py-3 text-end align-top">
                           {!isVoid ? (
                             <Button
                               variant="ghost"
@@ -392,7 +392,7 @@ export default function ExpensesPage({
           )}
 
           {rows.length > 0 && !rangeInvalid ? (
-            <p className="mt-3 text-[11px] text-muted">{s.loadMoreNote}</p>
+            <p className="mt-3 text-xs text-muted">{s.loadMoreNote}</p>
           ) : null}
         </Card>
       </div>

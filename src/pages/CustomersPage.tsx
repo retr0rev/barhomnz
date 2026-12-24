@@ -187,7 +187,7 @@ export default function CustomersPage() {
   }
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1500px]">
         <PageHeader
           title={s.title}
@@ -221,7 +221,7 @@ export default function CustomersPage() {
         {load.error && load.data !== null ? (
           <div
             role="alert"
-            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-[12.5px] text-danger"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/25 bg-danger-soft px-4 py-3 text-xs text-danger"
           >
             <span>{load.error}</span>
             <Button size="sm" variant="secondary" onClick={() => void load.reload()}>
@@ -234,15 +234,15 @@ export default function CustomersPage() {
           <StatCard
             label={s.stats.total}
             value={formatNumber(summary.total, 0, 0, lang)}
-            icon={<Users className="size-5" />}
-            tone="brand"
+            icon={<Users className="size-4" />}
+            tone="accent"
             hint={s.stats.totalHint}
             loading={loading}
           />
           <StatCard
             label={s.stats.withBalance}
             value={formatNumber(summary.withBalance, 0, 0, lang)}
-            icon={<UserRound className="size-5" />}
+            icon={<UserRound className="size-4" />}
             tone="warning"
             hint={s.stats.withBalanceHint}
             loading={loading}
@@ -250,7 +250,7 @@ export default function CustomersPage() {
           <StatCard
             label={s.stats.receivable}
             value={formatMoney(summary.receivable, 'USD', lang)}
-            icon={<Wallet className="size-5" />}
+            icon={<Wallet className="size-4" />}
             tone="info"
             hint={s.stats.receivableHint}
             loading={loading}
@@ -258,18 +258,18 @@ export default function CustomersPage() {
           <StatCard
             label={s.stats.totalSpent}
             value={formatMoney(summary.totalSpent, 'USD', lang)}
-            icon={<ReceiptText className="size-5" />}
+            icon={<ReceiptText className="size-4" />}
             tone="success"
             hint={s.stats.totalSpentHint}
             loading={loading}
           />
         </div>
 
-        <Card className="mt-5 p-5">
+        <Card className="mt-4 p-4">
           <CardHeader
             title={s.listTitle}
             subtitle={s.listSubtitle}
-            icon={<Users className="size-5" />}
+            icon={<Users className="size-4" />}
             action={
               <div className="relative">
                 <Input
@@ -285,13 +285,13 @@ export default function CustomersPage() {
                         aria-label={s.clearSearch}
                         title={s.clearSearch}
                         onClick={() => setSearch('')}
-                        className="flex size-5 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+                        className="flex size-5 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <X className="size-3.5" />
+                        <X className="size-4" />
                       </button>
                     ) : null
                   }
-                  className="h-9 w-[220px] sm:w-[280px]"
+                  className="h-10 w-[220px] sm:w-[280px]"
                 />
               </div>
             }
@@ -300,12 +300,12 @@ export default function CustomersPage() {
           {loading ? (
             <div className="mt-4 space-y-2">
               {[0, 1, 2, 3, 4].map((index) => (
-                <Skeleton key={index} className="h-[58px] w-full rounded-xl" />
+                <Skeleton key={index} className="h-[58px] w-full rounded-control" />
               ))}
             </div>
           ) : load.error && load.data === null ? (
             <EmptyState
-              icon={<TriangleAlert className="size-5" />}
+              icon={<TriangleAlert className="size-4" />}
               title={s.loadError}
               description={load.error}
               action={
@@ -316,7 +316,7 @@ export default function CustomersPage() {
             />
           ) : rows.length === 0 ? (
             <EmptyState
-              icon={<Users className="size-5" />}
+              icon={<Users className="size-4" />}
               title={s.empty}
               description={s.emptyDesc}
               action={
@@ -327,7 +327,7 @@ export default function CustomersPage() {
             />
           ) : filtered.length === 0 ? (
             <EmptyState
-              icon={<Search className="size-5" />}
+              icon={<Search className="size-4" />}
               title={s.emptySearch}
               description={s.emptySearchDesc}
               action={
@@ -337,23 +337,23 @@ export default function CustomersPage() {
               }
             />
           ) : (
-            <div className="thin-scroll mt-4 overflow-x-auto rounded-2xl border border-line">
-              <table className="w-full min-w-[920px] border-collapse text-[12.5px]">
+            <div className="thin-scroll mt-4 overflow-x-auto rounded-card border border-line">
+              <table className="w-full min-w-[920px]">
                 <thead>
-                  <tr className="bg-surface-2/70 text-[11.5px] text-muted">
-                    <th className="px-3.5 py-2.5 text-start font-medium">
+                  <tr>
+                    <th className="px-4 py-3 text-start font-medium">
                       {s.table.customer}
                     </th>
-                    <th className="px-3.5 py-2.5 text-end font-medium">
+                    <th className="px-4 py-3 text-end font-medium">
                       {s.table.totalSpent}
                     </th>
-                    <th className="px-3.5 py-2.5 text-end font-medium">
+                    <th className="px-4 py-3 text-end font-medium">
                       {s.table.visits}
                     </th>
-                    <th className="px-3.5 py-2.5 text-end font-medium">
+                    <th className="px-4 py-3 text-end font-medium">
                       {s.table.balance}
                     </th>
-                    <th className="px-3.5 py-2.5 text-end font-medium">
+                    <th className="px-4 py-3 text-end font-medium">
                       {s.table.actions}
                     </th>
                   </tr>
@@ -394,11 +394,11 @@ export default function CustomersPage() {
                     return (
                       <tr
                         key={customer.id}
-                        className="border-t border-line transition-colors hover:bg-surface-2/40"
+                        className="transition-colors"
                       >
-                        <td className="px-3.5 py-3 align-top">
+                        <td className="px-4 py-3 align-top">
                           <div className="font-semibold text-ink">{customer.name}</div>
-                          <div className="mt-1 space-y-0.5 text-[11px] text-muted">
+                          <div className="mt-1 space-y-1 text-xs text-muted">
                             {contactLines.length > 0 ? (
                               contactLines.map((line, index) => (
                                 <div
@@ -418,20 +418,20 @@ export default function CustomersPage() {
                             )}
                           </div>
                         </td>
-                        <td className="num whitespace-nowrap px-3.5 py-3 text-end align-top font-medium text-ink">
+                        <td className="num whitespace-nowrap px-4 py-3 text-end align-top font-medium text-ink">
                           {formatMoney(customer.totalSpentUsdCents, 'USD', lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3.5 py-3 text-end align-top text-muted">
+                        <td className="num whitespace-nowrap px-4 py-3 text-end align-top text-muted">
                           {formatNumber(customer.visits, 0, 0, lang)}
                         </td>
-                        <td className="px-3.5 py-3 text-end align-top">
-                          <div className="flex items-center justify-end gap-1.5">
+                        <td className="px-4 py-3 text-end align-top">
+                          <div className="flex items-center justify-end gap-2">
                             {display.legacyMismatch ? (
                               <span
                                 title={s.table.legacyMismatch}
                                 className="inline-flex text-warning"
                               >
-                                <TriangleAlert className="size-3.5" aria-hidden="true" />
+                                <TriangleAlert className="size-4" aria-hidden="true" />
                               </span>
                             ) : null}
                             <span
@@ -449,7 +449,7 @@ export default function CustomersPage() {
                           </div>
                           {display.legacyMismatch ? (
                             <div
-                              className="num mt-0.5 whitespace-nowrap text-[10px] text-warning"
+                              className="num mt-1 whitespace-nowrap text-xs text-warning"
                               title={s.table.ledgerNote}
                             >
                               {fill(s.table.ledgerNote, {
@@ -458,7 +458,7 @@ export default function CustomersPage() {
                               })}
                             </div>
                           ) : (
-                            <div className="mt-0.5 text-[10px] text-muted">
+                            <div className="mt-1 text-xs text-muted">
                               {display.hasLedgerActivity
                                 ? s.table.ledgerBadge
                                 : s.table.legacyBadge}
@@ -467,7 +467,7 @@ export default function CustomersPage() {
                           <div className="mt-1 flex flex-wrap items-center justify-end gap-1">
                             <span
                               className={cn(
-                                'num whitespace-nowrap text-[10px]',
+                                'num whitespace-nowrap text-xs',
                                 overLimit ? 'font-semibold text-danger' : 'text-muted',
                               )}
                             >
@@ -477,23 +477,16 @@ export default function CustomersPage() {
                                   })
                                 : s.table.noLimit}
                             </span>
-                            {overLimit ? (
-                              <Badge
-                                tone="danger"
-                                className="px-1.5 py-0 text-[10px] leading-4"
-                              >
-                                {s.table.overLimit}
-                              </Badge>
-                            ) : null}
+                            {overLimit ? <Badge tone="danger">{s.table.overLimit}</Badge> : null}
                           </div>
-                          <div className="mt-0.5 text-[10px] text-muted">
+                          <div className="mt-1 text-xs text-muted">
                             {termDays > 0
                               ? fill(s.table.termDays, { days: termDays })
                               : s.table.termNone}
                           </div>
                         </td>
-                        <td className="px-3.5 py-3 align-top">
-                          <div className="flex items-center justify-end gap-0.5">
+                        <td className="px-4 py-3 align-top">
+                          <div className="flex items-center justify-end gap-1">
                             <Button
                               variant="ghost"
                               size="icon-sm"
@@ -502,7 +495,7 @@ export default function CustomersPage() {
                               })}
                               title={s.actions.statement}
                               onClick={() => setStatementCustomer(customer)}
-                              className="text-muted hover:text-brand"
+                              className="text-muted hover:text-accent"
                             >
                               <ScrollText className="size-4" />
                             </Button>
@@ -514,7 +507,7 @@ export default function CustomersPage() {
                               })}
                               title={s.actions.collect}
                               onClick={() => setCollectCustomer(customer)}
-                              className="text-muted hover:text-brand"
+                              className="text-muted hover:text-accent"
                             >
                               <HandCoins className="size-4" />
                             </Button>
@@ -531,7 +524,7 @@ export default function CustomersPage() {
                                   window.open(whatsappLink, '_blank', 'noopener,noreferrer')
                                 }
                               }}
-                              className="text-muted hover:text-brand"
+                              className="text-muted hover:text-accent"
                             >
                               <MessageCircle className="size-4" />
                             </Button>
@@ -543,7 +536,7 @@ export default function CustomersPage() {
                               })}
                               title={s.actions.edit}
                               onClick={() => openEdit(customer)}
-                              className="text-muted hover:text-brand"
+                              className="text-muted hover:text-accent"
                             >
                               <Pencil className="size-4" />
                             </Button>
@@ -571,7 +564,7 @@ export default function CustomersPage() {
           )}
 
           {!loading && rows.length > 0 && filtered.length > 0 ? (
-            <p className="mt-3 text-[11px] text-muted">
+            <p className="mt-3 text-xs text-muted">
               {fill(s.listCount, {
                 shown: formatNumber(filtered.length, 0, 0, lang),
                 total: formatNumber(rows.length, 0, 0, lang),

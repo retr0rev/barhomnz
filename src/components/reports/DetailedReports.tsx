@@ -11,6 +11,7 @@ import {
   BadgeDollarSign,
   Check,
   Download,
+  FileSpreadsheet,
   History,
   Hourglass,
   Package,
@@ -62,6 +63,13 @@ import {
   generateProfitPdf,
 } from '../../lib/reportPdf'
 import { saveBlob, saveUrl } from '../../lib/download'
+import {
+  fetchCsvTable,
+  saveCsvTable,
+  saveTablePdf,
+  saveXlsxTable,
+  type TableData,
+} from '../../lib/exporting'
 import { printDocumentHtml } from '../../lib/printHtml'
 import { navigate } from '../../lib/router'
 import { useAppStore } from '../../store/useAppStore'
@@ -130,7 +138,7 @@ const EXPORT_TYPES: Partial<Record<DetailedTab, ReportExportType>> = {
 const AGE_BUCKETS: readonly InventoryAgeBucketKey[] = ['0_30', '31_60', '61_90', '90_plus']
 
 const AGE_BUCKET_TONES: Record<InventoryAgeBucketKey, BadgeTone> = {
-  '0_30': 'brand',
+  '0_30': 'accent',
   '31_60': 'info',
   '61_90': 'warning',
   '90_plus': 'danger',
@@ -273,13 +281,13 @@ function formatTimestamp(value: string | null, lang: 'ar' | 'en'): string {
   return formatDateTime(value, lang) || value
 }
 
-const TH = 'whitespace-nowrap px-4 py-2.5 text-start text-[11px] font-medium text-muted'
-const TH_END = 'whitespace-nowrap px-4 py-2.5 text-end text-[11px] font-medium text-muted'
-const TD_MUTED = 'num whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted'
-const TD_END = 'num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] text-ink'
-const TD_END_MUTED = 'num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] text-muted'
+const TH = 'whitespace-nowrap px-4 py-3 text-start text-xs font-medium text-muted'
+const TH_END = 'whitespace-nowrap px-4 py-3 text-end text-xs font-medium text-muted'
+const TD_MUTED = 'num whitespace-nowrap px-4 py-3 text-xs text-muted'
+const TD_END = 'num whitespace-nowrap px-4 py-3 text-end text-xs text-ink'
+const TD_END_MUTED = 'num whitespace-nowrap px-4 py-3 text-end text-xs text-muted'
 const TD_END_STRONG =
-  'num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] font-semibold text-ink'
+  'num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink'
 
 function ReportTable({
   minWidthClass,
@@ -290,7 +298,7 @@ function ReportTable({
 }) {
   return (
     <div className="thin-scroll overflow-x-auto">
-      <table className={`w-full ${minWidthClass} text-start text-[12.5px]`}>{children}</table>
+      <table className={`w-full ${minWidthClass} text-start text-xs`}>{children}</table>
     </div>
   )
 }
@@ -309,6 +317,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
   const [error, setError] = useState<string | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [csvBusy, setCsvBusy] = useState(false)
+  const [xlsxBusy, setXlsxBusy] = useState(false)
   const [pdfBusy, setPdfBusy] = useState(false)
   const [printBusy, setPrintBusy] = useState(false)
 
@@ -480,21 +489,109 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
     ? exportCsvUrl(exportType, csvParams(tab, applied, deadDays))
     : null
 
+  const tabLabel = tab === 'inventory-statement' ? s.tabs.inventoryStatement : s.tabs[tab]
+  const stamp = new Date().toISOString().slice(0, 10)
+
+  function inventoryTable(report: InventoryStatementDto): TableData {
+    const c = s.inventory.columns
+    const headers = [
+      c.sku,
+      c.product,
+      c.category,
+      c.unit,
+      c.openingQty,
+      c.inQty,
+      c.outQty,
+      c.closingQty,
+      c.unitCost,
+      c.openingValue,
+      c.closingValue,
+    ]
+    const rows = report.rows.map((row) => {
+      const name = lang === 'ar' ? row.nameAr || row.nameEn || row.sku : row.nameEn || row.nameAr || row.sku
+      const category =
+        lang === 'ar'
+          ? row.categoryNameAr || row.categoryNameEn || ''
+          : row.categoryNameEn || row.categoryNameAr || ''
+      return [
+        row.sku,
+        name,
+        category,
+        UNIT_LABELS[row.unit as ProductUnit]?.[lang] ?? row.unit,
+        formatQty(row.openingQty, lang),
+        formatQty(row.inQty, lang),
+        formatQty(row.outQty, lang),
+        formatQty(row.closingQty, lang),
+        formatMoney(row.costUsdCents, 'USD', lang),
+        formatMoney(row.openingValueUsdCents, 'USD', lang),
+        formatMoney(row.closingValueUsdCents, 'USD', lang),
+      ]
+    })
+    rows.push([
+      s.inventory.totals,
+      '',
+      '',
+      '',
+      formatQty(report.totals.openingQty, lang),
+      formatQty(report.totals.inQty, lang),
+      formatQty(report.totals.outQty, lang),
+      formatQty(report.totals.closingQty, lang),
+      '',
+      formatMoney(report.totals.openingValueUsdCents, 'USD', lang),
+      formatMoney(report.totals.closingValueUsdCents, 'USD', lang),
+    ])
+    return { headers, rows }
+  }
+
+  async function currentTable(): Promise<TableData | null> {
+    if (tab === 'inventory-statement') {
+      return data?.tab === 'inventory-statement' ? inventoryTable(data.inventoryStatement) : null
+    }
+    if (!csvHref) return null
+    const table = await fetchCsvTable(csvHref)
+    return { headers: table.headers, rows: table.rows }
+  }
+
   async function handleDownloadCsv(): Promise<void> {
-    if (csvBusy || !csvHref) return
+    if (csvBusy) return
     setCsvBusy(true)
     setFileError(null)
     try {
-      const saved = await saveUrl(
-        csvHref,
-        `report-${tab}-${new Date().toISOString().slice(0, 10)}.csv`,
-      )
+      let saved = false
+      if (tab === 'inventory-statement') {
+        const table = await currentTable()
+        if (table) saved = await saveCsvTable(`report-${tab}-${stamp}.csv`, table)
+      } else if (csvHref) {
+        saved = await saveUrl(csvHref, `report-${tab}-${stamp}.csv`)
+      }
       if (saved) toast.success(s.csvSaved)
     } catch {
       setFileError(s.errDownload)
       toast.error(s.errDownload)
     } finally {
       setCsvBusy(false)
+    }
+  }
+
+  async function handleDownloadXlsx(): Promise<void> {
+    if (xlsxBusy) return
+    setXlsxBusy(true)
+    setFileError(null)
+    try {
+      const table = await currentTable()
+      if (!table) return
+      const saved = await saveXlsxTable(`report-${tab}-${stamp}.xlsx`, {
+        sheetName: tabLabel,
+        headers: table.headers,
+        rows: table.rows,
+        rtl: lang === 'ar',
+      })
+      if (saved) toast.success(s.xlsxSaved)
+    } catch {
+      setFileError(s.xlsxError)
+      toast.error(s.xlsxError)
+    } finally {
+      setXlsxBusy(false)
     }
   }
 
@@ -552,6 +649,23 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
             : { rtl: lang === 'ar' },
         )
         const saved = await saveBlob(blob, `report-profit-${data.profit.from}-${data.profit.to}.pdf`)
+        if (saved) toast.success(s.pdfSaved)
+      } else {
+        const table = await currentTable()
+        if (!table) return
+        const subtitle =
+          data.tab === 'inventory-statement'
+            ? `${data.inventoryStatement.from} — ${data.inventoryStatement.to}`
+            : applied.from || applied.to
+              ? `${applied.from ?? '…'} — ${applied.to ?? '…'}`
+              : undefined
+        const saved = await saveTablePdf(`report-${tab}-${stamp}.pdf`, table, {
+          title: tabLabel,
+          subtitle,
+          rtl: lang === 'ar',
+          maxRows: 600,
+          moreNote: s.pdfMoreRows,
+        })
         if (saved) toast.success(s.pdfSaved)
       }
     } catch {
@@ -625,7 +739,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
   }
 
   function EmptyReport() {
-    return <EmptyState compact icon={<ReceiptText className="size-5" />} title={s.noData} />
+    return <EmptyState compact icon={<ReceiptText className="size-4" />} title={s.noData} />
   }
 
   function LoadingBlock() {
@@ -634,10 +748,10 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
         <span className="sr-only">{s.loading}</span>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {[0, 1, 2, 3].map((index) => (
-            <Skeleton key={index} className="h-28 rounded-[20px]" />
+            <Skeleton key={index} className="h-28 rounded-card" />
           ))}
         </div>
-        <Card className="space-y-3 p-5">
+        <Card className="space-y-3 p-4">
           {[0, 1, 2, 3, 4].map((index) => (
             <Skeleton key={index} className="h-10" />
           ))}
@@ -786,14 +900,14 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
             </Field>
             <label
               htmlFor="report-include-zero"
-              className="inline-flex h-10 cursor-pointer select-none items-center gap-2 self-end text-[12.5px] text-ink"
+              className="inline-flex h-10 cursor-pointer select-none items-center gap-2 self-end text-xs text-ink"
             >
               <input
                 id="report-include-zero"
                 type="checkbox"
                 checked={filters.includeZero}
                 onChange={(event) => updateFilters({ includeZero: event.target.checked })}
-                className="size-4 accent-[var(--brand)]"
+                className="size-4 accent-[var(--accent)]"
               />
               {s.inventory.includeZero}
             </label>
@@ -855,25 +969,25 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
       {
         label: s.receipts,
         value: formatNumber(report.receiptCount, 0, 0, lang),
-        icon: <ReceiptText className="size-5" />,
-        tone: 'brand' as const,
+        icon: <ReceiptText className="size-4" />,
+        tone: 'accent' as const,
       },
       {
         label: s.gross,
         value: money(report.totalsUsd.grossUsdCents),
-        icon: <BadgeDollarSign className="size-5" />,
+        icon: <BadgeDollarSign className="size-4" />,
         tone: 'info' as const,
       },
       {
         label: s.refunds,
         value: money(report.totalsUsd.refundsUsdCents),
-        icon: <History className="size-5" />,
+        icon: <History className="size-4" />,
         tone: 'danger' as const,
       },
       {
         label: s.net,
         value: money(report.totalsUsd.netUsdCents),
-        icon: <Wallet className="size-5" />,
+        icon: <Wallet className="size-4" />,
         tone: 'success' as const,
       },
     ]
@@ -893,7 +1007,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
         </div>
 
         <Card className="overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12px] text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
             <span>
               {s.date}:{' '}
               <span className="num font-medium text-ink">
@@ -909,7 +1023,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
             <EmptyReport />
           ) : (
             <ReportTable minWidthClass="min-w-[840px]">
-              <thead className="border-b border-line bg-surface-2/60">
+              <thead>
                 <tr>
                   <th scope="col" className={TH}>
                     {s.method}
@@ -934,16 +1048,16 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {report.buckets.map((bucket) => (
                   <tr
                     key={`${bucket.paymentMethod}-${bucket.paymentCurrency}`}
-                    className="transition-colors hover:bg-surface-2/40"
+                   
                   >
-                    <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] font-medium text-ink">
+                    <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                       {bucket.paymentMethod === 'cash' ? s.methodCash : s.methodShamcash}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                       <span dir="ltr">{bucket.paymentCurrency}</span>
                     </td>
                     <td className={TD_END_MUTED}>
@@ -974,31 +1088,31 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
       {
         label: s.netRevenue,
         value: money(report.netRevenueUsdCents),
-        icon: <BadgeDollarSign className="size-5" />,
-        tone: 'brand' as const,
+        icon: <BadgeDollarSign className="size-4" />,
+        tone: 'accent' as const,
       },
       {
         label: s.cost,
         value: money(report.costUsdCents),
-        icon: <Package className="size-5" />,
+        icon: <Package className="size-4" />,
         tone: 'info' as const,
       },
       {
         label: s.expenses,
         value: money(report.expensesUsdCents),
-        icon: <ReceiptText className="size-5" />,
+        icon: <ReceiptText className="size-4" />,
         tone: 'warning' as const,
       },
       {
         label: s.profit,
         value: money(report.profitUsdCents),
-        icon: <TrendingUp className="size-5" />,
+        icon: <TrendingUp className="size-4" />,
         tone: 'success' as const,
       },
       {
         label: s.margin,
         value: formatPercentBp(report.marginBps, 2, lang),
-        icon: <Percent className="size-5" />,
+        icon: <Percent className="size-4" />,
         tone: 'accent' as const,
       },
     ]
@@ -1018,7 +1132,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
         </div>
 
         <Card className="overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12px] text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
             <span>
               {s.pdf.range}:{' '}
               <span className="num font-medium text-ink">
@@ -1032,7 +1146,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
             <EmptyReport />
           ) : (
             <ReportTable minWidthClass="min-w-[640px]">
-              <thead className="border-b border-line bg-surface-2/60">
+              <thead>
                 <tr>
                   <th scope="col" className={TH}>
                     {s.day}
@@ -1051,9 +1165,9 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {report.byDay.map((row) => (
-                  <tr key={row.date} className="transition-colors hover:bg-surface-2/40">
+                  <tr key={row.date}>
                     <td className={TD_MUTED}>{formatBusinessDate(row.date, lang)}</td>
                     <td className={TD_END_MUTED}>{money(row.netRevenueUsdCents)}</td>
                     <td className={TD_END_MUTED}>{money(row.costUsdCents)}</td>
@@ -1088,26 +1202,26 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
           <StatCard
             label={s.qtySold}
             value={formatQty(totalQty, lang)}
-            icon={<Package className="size-5" />}
-            tone="brand"
+            icon={<Package className="size-4" />}
+            tone="accent"
           />
           <StatCard
             label={s.netUsd}
             value={money(totalNet)}
-            icon={<BadgeDollarSign className="size-5" />}
+            icon={<BadgeDollarSign className="size-4" />}
             tone="info"
           />
           <StatCard
             label={s.profit}
             value={money(totalProfit)}
-            icon={<TrendingUp className="size-5" />}
+            icon={<TrendingUp className="size-4" />}
             tone="success"
           />
         </div>
 
         <Card className="overflow-hidden">
           <ReportTable minWidthClass="min-w-[720px]">
-            <thead className="border-b border-line bg-surface-2/60">
+            <thead>
               <tr>
                 <th scope="col" className={TH}>
                   {s.product}
@@ -1126,13 +1240,13 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {rows.map((row) => (
                 <tr
                   key={`${row.productId}-${row.sku}`}
-                  className="transition-colors hover:bg-surface-2/40"
+                 
                 >
-                  <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] font-medium text-ink">
+                  <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                     {displayName(row, lang, row.sku || DASH)}
                   </td>
                   <td className={TD_MUTED}>
@@ -1168,26 +1282,26 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
           <StatCard
             label={s.skuCount}
             value={formatNumber(rows.length, 0, 0, lang)}
-            icon={<Package className="size-5" />}
-            tone="brand"
+            icon={<Package className="size-4" />}
+            tone="accent"
           />
           <StatCard
             label={s.totalStockValue}
             value={money(totalValue)}
-            icon={<Wallet className="size-5" />}
+            icon={<Wallet className="size-4" />}
             tone="info"
           />
           <StatCard
             label={s.stockAlerts}
             value={formatNumber(alertCount, 0, 0, lang)}
-            icon={<TriangleAlert className="size-5" />}
+            icon={<TriangleAlert className="size-4" />}
             tone={alertCount > 0 ? 'warning' : 'success'}
           />
         </div>
 
         <Card className="overflow-hidden">
           <ReportTable minWidthClass="min-w-[920px]">
-            <thead className="border-b border-line bg-surface-2/60">
+            <thead>
               <tr>
                 <th scope="col" className={TH}>
                   {s.sku}
@@ -1212,16 +1326,16 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {rows.map((row) => (
-                <tr key={row.productId} className="transition-colors hover:bg-surface-2/40">
+                <tr key={row.productId}>
                   <td className={TD_MUTED}>
                     <span dir="ltr">{row.sku || DASH}</span>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] font-medium text-ink">
+                  <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                     {displayName(row, lang, row.sku || DASH)}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                  <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                     {row.binLabel ?? DASH}
                   </td>
                   <td className={TD_END}>
@@ -1229,7 +1343,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                   </td>
                   <td className={TD_END_MUTED}>{money(row.costUsdCents)}</td>
                   <td className={TD_END_MUTED}>{money(row.stockValueUsdCents)}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5">
+                  <td className="whitespace-nowrap px-4 py-3">
                     <Badge tone={STOCK_BADGE_TONES[row.status]}>
                       {row.status === 'in'
                         ? s.inStock
@@ -1269,26 +1383,26 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
           <StatCard
             label={s.lowCount}
             value={formatNumber(lowCount, 0, 0, lang)}
-            icon={<TriangleAlert className="size-5" />}
+            icon={<TriangleAlert className="size-4" />}
             tone="warning"
           />
           <StatCard
             label={s.outCount}
             value={formatNumber(outCount, 0, 0, lang)}
-            icon={<Package className="size-5" />}
+            icon={<Package className="size-4" />}
             tone={outCount > 0 ? 'danger' : 'success'}
           />
           <StatCard
             label={s.reorderTotal}
             value={formatQty(reorderTotal, lang)}
-            icon={<History className="size-5" />}
-            tone="brand"
+            icon={<History className="size-4" />}
+            tone="accent"
           />
         </div>
 
         <Card className="overflow-hidden">
           <ReportTable minWidthClass="min-w-[980px]">
-            <thead className="border-b border-line bg-surface-2/60">
+            <thead>
               <tr>
                 <th scope="col" className={TH}>
                   {s.sku}
@@ -1313,18 +1427,18 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {rows.map((row) => {
                 const qtyToReorder = Math.max(0, row.reorderPoint - row.onHand)
                 return (
-                  <tr key={row.productId} className="transition-colors hover:bg-surface-2/40">
+                  <tr key={row.productId}>
                     <td className={TD_MUTED}>
                       <span dir="ltr">{row.sku || DASH}</span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] font-medium text-ink">
+                    <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                       {displayName(row, lang, row.sku || DASH)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                       {row.binLabel ?? DASH}
                     </td>
                     <td className={TD_END}>
@@ -1334,7 +1448,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                       {formatQty(row.reorderPoint, lang)}
                     </td>
                     <td className={TD_END_STRONG}>{formatQty(qtyToReorder, lang)}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
+                    <td className="whitespace-nowrap px-4 py-3">
                       <Badge tone={STOCK_BADGE_TONES[row.status]}>
                         {row.status === 'in'
                           ? s.inStock
@@ -1356,35 +1470,35 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
   function renderRecon(report: ReconciliationReport) {
     return (
       <div className="space-y-4">
-        <Card className="p-4 sm:p-5">
+        <Card className="p-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             <div className="min-w-0">
-              <p className="text-[11px] text-muted">{s.shift}</p>
-              <p className="num mt-0.5 text-[13px] font-semibold text-ink">{report.shiftId}</p>
+              <p className="text-xs text-muted">{s.shift}</p>
+              <p className="num mt-1 text-sm font-semibold text-ink">{report.shiftId}</p>
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] text-muted">{s.businessDate}</p>
-              <p className="num mt-0.5 text-[13px] font-semibold text-ink">
+              <p className="text-xs text-muted">{s.businessDate}</p>
+              <p className="num mt-1 text-sm font-semibold text-ink">
                 {formatBusinessDate(report.businessDate, lang)}
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] text-muted">{s.status}</p>
-              <div className="mt-0.5">
+              <p className="text-xs text-muted">{s.status}</p>
+              <div className="mt-1">
                 <Badge tone={report.status === 'open' ? 'info' : 'neutral'}>
                   {report.status === 'open' ? s.statusOpen : s.statusClosed}
                 </Badge>
               </div>
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] text-muted">{s.openedAt}</p>
-              <p className="num mt-0.5 text-[12.5px] font-semibold text-ink">
+              <p className="text-xs text-muted">{s.openedAt}</p>
+              <p className="num mt-1 text-xs font-semibold text-ink">
                 {formatTimestamp(report.openedAt, lang)}
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] text-muted">{s.closedAt}</p>
-              <p className="num mt-0.5 text-[12.5px] font-semibold text-ink">
+              <p className="text-xs text-muted">{s.closedAt}</p>
+              <p className="num mt-1 text-xs font-semibold text-ink">
                 {formatTimestamp(report.closedAt, lang)}
               </p>
             </div>
@@ -1396,7 +1510,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
             <EmptyReport />
           ) : (
             <ReportTable minWidthClass="min-w-[1040px]">
-              <thead className="border-b border-line bg-surface-2/60">
+              <thead>
                 <tr>
                   <th scope="col" className={TH}>
                     {s.currency}
@@ -1424,10 +1538,10 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {report.currencyTotals.map((total) => (
-                  <tr key={total.currency} className="transition-colors hover:bg-surface-2/40">
-                    <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] font-medium text-ink">
+                  <tr key={total.currency}>
+                    <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                       <span dir="ltr">{total.currency}</span>
                     </td>
                     <td className={TD_END_MUTED}>
@@ -1479,26 +1593,26 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
           <StatCard
             label={s.invoicesCount}
             value={formatNumber(rows.length, 0, 0, lang)}
-            icon={<Truck className="size-5" />}
-            tone="brand"
+            icon={<Truck className="size-4" />}
+            tone="accent"
           />
           <StatCard
             label={s.totalQty}
             value={formatQty(totalQty, lang)}
-            icon={<Package className="size-5" />}
+            icon={<Package className="size-4" />}
             tone="info"
           />
           <StatCard
             label={s.totalCost}
             value={money(totalCost)}
-            icon={<BadgeDollarSign className="size-5" />}
+            icon={<BadgeDollarSign className="size-4" />}
             tone="success"
           />
         </div>
 
         <Card className="overflow-hidden">
           <ReportTable minWidthClass="min-w-[900px]">
-            <thead className="border-b border-line bg-surface-2/60">
+            <thead>
               <tr>
                 <th scope="col" className={TH}>
                   {s.receivedAt}
@@ -1523,22 +1637,22 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {rows.map((row) => (
-                <tr key={row.id} className="transition-colors hover:bg-surface-2/40">
+                <tr key={row.id}>
                   <td className={TD_MUTED}>
                     {formatBusinessDate(row.receivedAt.slice(0, 10), lang)}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] font-medium text-ink">
+                  <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                     {row.supplierName || DASH}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                  <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                     {row.invoiceRef ?? DASH}
                   </td>
                   <td className={TD_END_MUTED}>{formatNumber(row.lineCount, 0, 0, lang)}</td>
                   <td className={TD_END_MUTED}>{formatQty(row.totalQty, lang)}</td>
                   <td className={TD_END_STRONG}>{money(row.totalCostUsdCents)}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                  <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                     {row.actor ?? DASH}
                   </td>
                 </tr>
@@ -1556,11 +1670,11 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
     row: { nameEn: string | null; nameAr: string | null; sku: string }
   }) {
     return (
-      <td className="whitespace-nowrap px-4 py-2.5">
-        <p className="text-[12.5px] font-medium text-ink">
+      <td className="whitespace-nowrap px-4 py-3">
+        <p className="text-xs font-medium text-ink">
           {displayName(row, lang, row.sku || DASH)}
         </p>
-        <p className="num mt-0.5 text-[11px] text-muted">
+        <p className="num mt-1 text-xs text-muted">
           <span dir="ltr">{row.sku || DASH}</span>
         </p>
       </td>
@@ -1570,9 +1684,9 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
   function renderReorder(report: ReorderReportDto) {
     return (
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12px] text-muted">
-          <span className="flex items-center gap-1.5">
-            <ShoppingCart className="size-4 shrink-0 text-brand" aria-hidden="true" />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
+          <span className="flex items-center gap-2">
+            <ShoppingCart className="size-4 shrink-0 text-accent" aria-hidden="true" />
             {fill(s.reorder.summary, {
               lead: formatNumber(report.leadDays, 0, 0, lang),
               cover: formatNumber(report.coverDays, 0, 0, lang),
@@ -1588,13 +1702,13 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
         {report.rows.length === 0 ? (
           <EmptyState
             compact
-            icon={<ShoppingCart className="size-5" />}
+            icon={<ShoppingCart className="size-4" />}
             title={s.reorder.emptyTitle}
             description={s.reorder.emptyDesc}
           />
         ) : (
           <ReportTable minWidthClass="min-w-[1320px]">
-            <thead className="border-b border-line bg-surface-2/60">
+            <thead>
               <tr>
                 <th scope="col" className={TH}>
                   {s.product}
@@ -1631,9 +1745,9 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {report.rows.map((row) => (
-                <tr key={row.productId} className="transition-colors hover:bg-surface-2/40">
+                <tr key={row.productId}>
                   <ProductCell row={row} />
                   <td className={TD_END}>
                     {formatQty(row.onHand, lang)} {unitLabel(row.unit, lang)}
@@ -1646,17 +1760,17 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                     {row.daysLeft === null ? DASH : formatNumber(row.daysLeft, 1, 0, lang)}
                   </td>
                   <td className={TD_END_MUTED}>{formatQty(row.onOrder, lang)}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-end">
-                    <Badge tone="brand" className="num">
+                  <td className="whitespace-nowrap px-4 py-3 text-end">
+                    <Badge tone="accent" className="num">
                       {formatQty(row.suggestedQty, lang)}
                     </Badge>
                   </td>
                   <td className={TD_END_MUTED}>{money(row.unitCostUsdCents)}</td>
                   <td className={TD_END_STRONG}>{money(row.estimatedCostUsdCents)}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                  <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                     {row.supplierName || DASH}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-end">
+                  <td className="whitespace-nowrap px-4 py-3 text-end">
                     <Button
                       size="sm"
                       variant="secondary"
@@ -1685,19 +1799,19 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
       {
         label: s.dead.countLabel,
         value: formatNumber(report.totals.count, 0, 0, lang),
-        icon: <Archive className="size-5" />,
+        icon: <Archive className="size-4" />,
         tone: 'warning' as const,
       },
       {
         label: s.dead.stockValueLabel,
         value: money(report.totals.stockValueUsdCents),
-        icon: <Wallet className="size-5" />,
+        icon: <Wallet className="size-4" />,
         tone: 'info' as const,
       },
       {
         label: s.dead.retailValueLabel,
         value: money(report.totals.retailValueUsdCents),
-        icon: <BadgeDollarSign className="size-5" />,
+        icon: <BadgeDollarSign className="size-4" />,
         tone: 'success' as const,
       },
     ]
@@ -1717,9 +1831,9 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
         </div>
 
         <Card className="overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12px] text-muted">
-            <span className="flex items-center gap-1.5">
-              <Archive className="size-4 shrink-0 text-brand" aria-hidden="true" />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
+            <span className="flex items-center gap-2">
+              <Archive className="size-4 shrink-0 text-accent" aria-hidden="true" />
               {fill(s.dead.windowLabel, { days: formatNumber(report.days, 0, 0, lang) })}
             </span>
           </div>
@@ -1727,7 +1841,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
           {report.rows.length === 0 ? (
             <EmptyState
               compact
-              icon={<Archive className="size-5" />}
+              icon={<Archive className="size-4" />}
               title={s.dead.emptyTitle}
               description={fill(s.dead.emptyDesc, {
                 days: formatNumber(report.days, 0, 0, lang),
@@ -1735,7 +1849,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
             />
           ) : (
             <ReportTable minWidthClass="min-w-[1080px]">
-              <thead className="border-b border-line bg-surface-2/60">
+              <thead>
                 <tr>
                   <th scope="col" className={TH}>
                     {s.product}
@@ -1760,9 +1874,9 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {report.rows.map((row) => (
-                  <tr key={row.productId} className="transition-colors hover:bg-surface-2/40">
+                  <tr key={row.productId}>
                     <ProductCell row={row} />
                     <td className={TD_END}>
                       {formatQty(row.onHand, lang)} {unitLabel(row.unit, lang)}
@@ -1770,7 +1884,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                     <td className={TD_END_MUTED}>{money(row.unitCostUsdCents)}</td>
                     <td className={TD_END_STRONG}>{money(row.stockValueUsdCents)}</td>
                     <td className={TD_END_MUTED}>{money(row.retailValueUsdCents)}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                       {row.lastSoldDate
                         ? formatBusinessDate(row.lastSoldDate, lang)
                         : s.dead.neverSold}
@@ -1794,12 +1908,12 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
     const bucketCards = AGE_BUCKETS.map((key, index) => {
       const bucket = report.buckets.find((entry) => entry.key === key)
       const icons = [
-        <Package key="0" className="size-5" />,
-        <Hourglass key="1" className="size-5" />,
-        <Hourglass key="2" className="size-5" />,
-        <Archive key="3" className="size-5" />,
+        <Package key="0" className="size-4" />,
+        <Hourglass key="1" className="size-4" />,
+        <Hourglass key="2" className="size-4" />,
+        <Archive key="3" className="size-4" />,
       ]
-      const tones = ['brand', 'info', 'warning', 'danger'] as const
+      const tones = ['accent', 'info', 'warning', 'danger'] as const
       return {
         key,
         label: s.aging.buckets[key],
@@ -1830,9 +1944,9 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
         </div>
 
         <Card className="overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12px] text-muted">
-            <span className="flex items-center gap-1.5">
-              <Hourglass className="size-4 shrink-0 text-brand" aria-hidden="true" />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
+            <span className="flex items-center gap-2">
+              <Hourglass className="size-4 shrink-0 text-accent" aria-hidden="true" />
               {s.aging.heading}
             </span>
             <span className="num">
@@ -1845,13 +1959,13 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
           {report.rows.length === 0 ? (
             <EmptyState
               compact
-              icon={<Hourglass className="size-5" />}
+              icon={<Hourglass className="size-4" />}
               title={s.aging.emptyTitle}
               description={s.aging.emptyDesc}
             />
           ) : (
             <ReportTable minWidthClass="min-w-[1040px]">
-              <thead className="border-b border-line bg-surface-2/60">
+              <thead>
                 <tr>
                   <th scope="col" className={TH}>
                     {s.product}
@@ -1873,15 +1987,15 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {report.rows.map((row) => (
-                  <tr key={row.productId} className="transition-colors hover:bg-surface-2/40">
+                  <tr key={row.productId}>
                     <ProductCell row={row} />
                     <td className={TD_END}>
                       {formatQty(row.onHand, lang)} {unitLabel(row.unit, lang)}
                     </td>
                     <td className={TD_END_STRONG}>{money(row.stockValueUsdCents)}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                       {row.lastSoldDate
                         ? formatBusinessDate(row.lastSoldDate, lang)
                         : s.dead.neverSold}
@@ -1891,7 +2005,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                         days: formatNumber(row.ageDays, 0, 0, lang),
                       })}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
+                    <td className="whitespace-nowrap px-4 py-3">
                       <Badge tone={AGE_BUCKET_TONES[row.bucket]}>
                         {s.aging.buckets[row.bucket]}
                       </Badge>
@@ -1941,7 +2055,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
     }
   }
 
-  const pdfTab = tab === 'daily' || tab === 'profit'
+  const exportable = Boolean(exportType) || tab === 'inventory-statement'
   const pdfDisabled = loading || pdfBusy || !data || data.tab !== tab
 
   return (
@@ -1949,7 +2063,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
       <div
         role="tablist"
         aria-label={s.tabsAria}
-        className="no-scrollbar flex gap-2 overflow-x-auto pb-1"
+        className="flex flex-wrap gap-2"
       >
         {TABS.map((id) => {
           const active = id === tab
@@ -1961,9 +2075,9 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
               role="tab"
               aria-selected={active}
               onClick={() => selectTab(id)}
-              className={`h-9 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-[12.5px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] ${
+              className={`h-8 shrink-0 whitespace-nowrap rounded-control border px-4 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg ${
                 active
-                  ? 'border-brand bg-brand text-[color:var(--brand-ink)] shadow-sm'
+                  ? 'border-accent bg-accent text-accent-ink'
                   : 'border-line bg-surface text-muted hover:bg-surface-2 hover:text-ink'
               }`}
             >
@@ -2002,32 +2116,42 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
                 {printBusy ? s.inventory.printing : s.inventory.printButton}
               </Button>
             ) : null}
-            {pdfTab ? (
-              <Button
-                variant="secondary"
-                icon={<Download className="size-4" />}
-                onClick={() => void handleDownloadPdf()}
-                loading={pdfBusy}
-                disabled={pdfDisabled}
-              >
-                {s.downloadPdf}
-              </Button>
-            ) : null}
-            {exportType ? (
+            {exportable ? (
               <Button
                 variant="secondary"
                 icon={<Download className="size-4" />}
                 onClick={() => void handleDownloadCsv()}
                 loading={csvBusy}
+                disabled={loading}
               >
                 {s.downloadCsv}
               </Button>
             ) : null}
+            {exportable ? (
+              <Button
+                variant="secondary"
+                icon={<FileSpreadsheet className="size-4" />}
+                onClick={() => void handleDownloadXlsx()}
+                loading={xlsxBusy}
+                disabled={loading}
+              >
+                {s.downloadXlsx}
+              </Button>
+            ) : null}
+            <Button
+              variant="secondary"
+              icon={<Download className="size-4" />}
+              onClick={() => void handleDownloadPdf()}
+              loading={pdfBusy}
+              disabled={pdfDisabled}
+            >
+              {s.downloadPdf}
+            </Button>
           </div>
         </div>
-        {hint ? <p className="mt-2 text-[11.5px] text-muted">{hint}</p> : null}
+        {hint ? <p className="mt-2 text-xs text-muted">{hint}</p> : null}
         {fileError ? (
-          <p role="alert" className="mt-2 text-[11.5px] text-danger">
+          <p role="alert" className="mt-2 text-xs text-danger">
             {fileError}
           </p>
         ) : null}
@@ -2036,7 +2160,7 @@ export function DetailedReports({ initialTab }: { initialTab?: DetailedTab } = {
       {error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-[12.5px] leading-5 text-danger"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger"
         >
           <p className="flex items-center gap-2">
             <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />

@@ -1,4 +1,4 @@
-import {
+﻿import {
   Bell,
   ChevronDown,
   Globe,
@@ -21,7 +21,7 @@ import {
   type InventoryKpis,
 } from '../lib/api'
 import { useLoad } from '../lib/hooks'
-import { formatDate, formatMoney } from '../lib/format'
+import { formatMoney } from '../lib/format'
 import { summarizeDrawerCash } from '../lib/drawer'
 import { navigate, type Route } from '../lib/router'
 import { canAccessRoute } from '../lib/permissions'
@@ -35,6 +35,10 @@ export interface TopbarProps {
   username?: string
   onSignOut: () => void
 }
+
+const FOCUS =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg'
+const ICON_BUTTON = `${FOCUS} flex size-10 shrink-0 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink`
 
 export function Topbar({ route, username, onSignOut }: TopbarProps) {
   const { lang, toggleLang } = useI18n()
@@ -117,44 +121,44 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
   }
 
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line bg-bg/80 px-4 backdrop-blur-md sm:px-5">
-      <div className="flex min-w-0 items-center gap-2.5">
+    <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
+      <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
           onClick={toggleSidebar}
           aria-label={collapsed ? s.nav.expand : s.nav.collapse}
           title={collapsed ? s.nav.expand : s.nav.collapse}
-          className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
+          className={ICON_BUTTON}
         >
           {collapsed ? (
-            <PanelRightOpen className="size-[18px]" />
+            <PanelRightOpen className="size-4" strokeWidth={1.75} />
           ) : (
-            <PanelRightClose className="size-[18px]" />
+            <PanelRightClose className="size-4" strokeWidth={1.75} />
           )}
         </button>
-        <h1 className="hidden truncate font-display text-[17px] font-bold leading-6 text-ink sm:block">
+        <h1 className="hidden shrink-0 whitespace-nowrap font-display text-base font-semibold text-ink sm:block">
           {pageTitle}
         </h1>
-        <div className="hidden items-center gap-2 rounded-xl border border-line bg-surface/70 px-3 py-1.5 xl:flex">
-          <Store className="size-4 shrink-0 text-brand" />
-          <span className="max-w-[170px] truncate text-[12.5px] font-medium text-ink">
+        <div className="hidden h-8 items-center gap-2 rounded-control border border-line bg-surface px-3 2xl:flex">
+          <Store className="size-4 shrink-0 text-muted" strokeWidth={1.75} />
+          <span className="max-w-[170px] truncate text-xs font-medium text-ink">
             {storeName}
           </span>
         </div>
-        <span className="hidden text-[12px] text-muted 2xl:inline">
-          {formatDate(Date.now(), 'long', lang)}
-        </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
           onClick={() => setCommandOpen(true)}
-          className="hidden h-10 w-[250px] items-center gap-2 rounded-xl border border-line bg-surface/70 px-3 text-start text-[12.5px] text-muted transition hover:border-brand/30 hover:bg-surface lg:flex"
+          className={cn(
+            'hidden h-10 w-64 items-center gap-2 rounded-control border border-line bg-surface px-3 text-start text-sm text-muted transition-colors duration-150 hover:border-line-strong hover:bg-surface-2 xl:flex',
+            FOCUS,
+          )}
         >
-          <Search className="size-4 shrink-0" />
+          <Search className="size-4 shrink-0" strokeWidth={1.75} />
           <span className="flex-1 truncate">{s.topbar.searchPlaceholder}</span>
-          <kbd className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
+          <kbd className="rounded-control border border-line bg-surface-2 px-2 text-xs text-muted">
             Ctrl K
           </kbd>
         </button>
@@ -163,9 +167,12 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
           onClick={() => setCommandOpen(true)}
           aria-label={s.topbar.commandAria}
           title={s.topbar.commandAria}
-          className="flex size-10 items-center justify-center rounded-xl border border-line bg-surface/70 text-muted transition hover:bg-surface hover:text-ink lg:hidden"
+          className={cn(
+            'flex size-10 shrink-0 items-center justify-center rounded-control border border-line bg-surface text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink xl:hidden',
+            FOCUS,
+          )}
         >
-          <Search className="size-[18px]" />
+          <Search className="size-4" strokeWidth={1.75} />
         </button>
 
         {canViewShift ? (
@@ -174,10 +181,11 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
             onClick={() => navigate('shifts')}
             title={shiftButtonTitle}
             className={cn(
-              'hidden h-10 items-center gap-2 rounded-xl border px-3 text-[12px] font-medium transition md:flex',
+              'hidden h-10 items-center gap-2 rounded-control border px-3 text-xs font-medium transition-colors duration-150 md:flex',
+              FOCUS,
               shiftOpen
-                ? 'border-success/25 bg-success-soft text-success hover:brightness-95'
-                : 'border-line bg-surface/70 text-muted hover:bg-surface hover:text-ink',
+                ? 'border-line bg-surface text-ink hover:bg-surface-2'
+                : 'border-line bg-surface text-muted hover:bg-surface-2 hover:text-ink',
             )}
           >
             <span
@@ -186,25 +194,25 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
                 shiftOpen ? 'bg-success' : 'bg-muted/50',
               )}
             />
-            <Wallet className="size-4" />
+            <Wallet className="size-4" strokeWidth={1.75} />
             <span>{shiftLabel}</span>
             {drawerAmountText ? (
               <>
-                <span className="hidden opacity-60 xl:inline" aria-hidden="true">
+                <span className="hidden text-muted 2xl:inline" aria-hidden="true">
                   ·
                 </span>
-                <span className="num hidden font-semibold xl:inline">
+                <span className="num hidden font-medium 2xl:inline">
                   {drawerApprox ? '≈ ' : ''}
                   {drawerAmountText}
                 </span>
               </>
             ) : null}
             {shiftOpen && shiftSummary ? (
-              <span className="num hidden rounded-md bg-black/5 px-1.5 py-0.5 text-[10.5px] opacity-80 xl:inline">
+              <span className="num hidden rounded-control bg-surface-2 px-2 text-xs text-muted 2xl:inline">
                 {shiftSummary.salesCount}
               </span>
             ) : null}
-            <ChevronDown className="size-3.5 opacity-60" />
+            <ChevronDown className="size-4 text-muted" strokeWidth={1.75} />
           </button>
         ) : null}
 
@@ -214,27 +222,30 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
             onClick={() => navigate('inventory', { filter: 'low' })}
             aria-label={lowStockAria}
             title={s.topbar.lowStockTitle}
-            className="relative flex size-10 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
+            className={cn(ICON_BUTTON, 'relative')}
           >
-            <Bell className={cn('size-[18px]', lowStockCount > 0 && 'motion-safe:animate-pulse')} />
+            <Bell className="size-4" strokeWidth={1.75} />
             {lowStockCount > 0 ? (
-              <span className="absolute -end-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold leading-none text-white dark:text-[#2a0b08]">
+              <span className="absolute end-1 top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-xs font-semibold text-danger-ink">
                 {lowStockCount > 99 ? '99+' : lowStockCount}
               </span>
             ) : null}
           </button>
         ) : null}
 
-        <span className="mx-0.5 hidden h-7 w-px bg-line md:inline-block" aria-hidden="true" />
+        <span className="mx-1 hidden h-6 w-px bg-line md:inline-block" aria-hidden="true" />
 
         <button
           type="button"
           onClick={toggleLang}
           aria-label={s.topbar.langToggleLabel}
           title={s.topbar.langToggleLabel}
-          className="flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+          className={cn(
+            'flex h-10 items-center gap-2 rounded-control px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink',
+            FOCUS,
+          )}
         >
-          <Globe className="size-[17px]" />
+          <Globe className="size-4" strokeWidth={1.75} />
           {s.topbar.langToggle}
         </button>
 
@@ -243,29 +254,27 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
           onClick={toggleTheme}
           aria-label={theme === 'dark' ? s.topbar.themeToLight : s.topbar.themeToDark}
           title={theme === 'dark' ? s.topbar.themeLightShort : s.topbar.themeDarkShort}
-          className="flex size-10 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
+          className={ICON_BUTTON}
         >
           {theme === 'dark' ? (
-            <Sun className="size-[18px]" />
+            <Sun className="size-4" strokeWidth={1.75} />
           ) : (
-            <Moon className="size-[18px]" />
+            <Moon className="size-4" strokeWidth={1.75} />
           )}
         </button>
 
         <div
-          className="hidden items-center gap-2 rounded-xl border border-line bg-surface/70 px-2.5 py-1.5 md:flex"
+          className="hidden h-10 items-center gap-2 rounded-control border border-line bg-surface px-2 2xl:flex"
           title={`${displayName} — ${roleLabel}`}
         >
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-[11px] font-bold text-brand">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-xs font-semibold text-accent">
             {initial}
           </span>
-          <span className="flex min-w-0 flex-col leading-tight">
-            <span className="max-w-[110px] truncate text-[12px] font-medium text-ink">
+          <span className="flex min-w-0 flex-col">
+            <span className="max-w-[110px] truncate text-xs font-medium text-ink">
               {displayName}
             </span>
-            <span className="max-w-[110px] truncate text-[10px] font-medium text-brand">
-              {roleLabel}
-            </span>
+            <span className="max-w-[110px] truncate text-xs text-muted">{roleLabel}</span>
           </span>
         </div>
 
@@ -274,9 +283,9 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
           onClick={handleLock}
           aria-label={pinEnabled ? s.sidebar.lockAria : s.sidebar.lockPinHint}
           title={pinEnabled ? s.sidebar.lock : s.sidebar.lockPinHint}
-          className="flex size-10 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
+          className={ICON_BUTTON}
         >
-          <Lock className="size-[18px]" />
+          <Lock className="size-4" strokeWidth={1.75} />
         </button>
 
         <button
@@ -284,9 +293,12 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
           onClick={onSignOut}
           aria-label={s.topbar.signOutAria}
           title={displayName ? `${s.topbar.signOut} — ${displayName}` : s.topbar.signOut}
-          className="flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-muted transition hover:bg-danger-soft hover:text-danger"
+          className={cn(
+            'flex h-10 items-center gap-2 rounded-control px-3 text-xs font-medium text-muted transition-colors duration-150 hover:bg-danger-soft hover:text-danger',
+            FOCUS,
+          )}
         >
-          <LogOut className="size-[17px]" />
+          <LogOut className="size-4" strokeWidth={1.75} />
           <span className="hidden sm:inline">{s.topbar.signOut}</span>
         </button>
       </div>
@@ -295,3 +307,4 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
 }
 
 export default Topbar
+

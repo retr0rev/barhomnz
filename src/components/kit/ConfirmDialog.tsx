@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+﻿import type { ReactNode } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { Modal } from './Modal'
 import { Button } from './Button'
@@ -34,7 +34,7 @@ export function ConfirmDialog({
       description={description}
       size="sm"
       dismissible={!loading}
-      icon={tone === 'danger' ? <TriangleAlert className="size-5" /> : undefined}
+      icon={tone === 'danger' ? <TriangleAlert className="size-4" /> : undefined}
       closeLabel={cancelLabel}
       footer={
         <>
@@ -52,7 +52,8 @@ export function ConfirmDialog({
         </>
       }
     >
-      {children ? <div className="text-[13px] leading-6 text-ink">{children}</div> : null}
+      {children ? <div className="text-sm text-ink">{children}</div> : null}
     </Modal>
   )
 }
+

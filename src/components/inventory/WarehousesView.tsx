@@ -81,10 +81,10 @@ type WarehouseTab = 'warehouses' | 'stock' | 'transfers'
 
 const DASH = '—'
 const KNOWN_UNITS: readonly string[] = ['piece', 'dozen', 'set', 'pack', 'kg', 'carton']
-const TH = 'whitespace-nowrap px-4 py-2.5 text-start text-[11px] font-medium text-muted'
-const TH_END = 'whitespace-nowrap px-4 py-2.5 text-end text-[11px] font-medium text-muted'
-const TD = 'px-4 py-2.5 align-middle text-[12.5px]'
-const TD_END = 'num whitespace-nowrap px-4 py-2.5 text-end align-middle text-[12.5px]'
+const TH = 'whitespace-nowrap px-4 py-3 text-start text-xs font-medium text-muted'
+const TH_END = 'whitespace-nowrap px-4 py-3 text-end text-xs font-medium text-muted'
+const TD = 'px-4 py-3 align-middle text-xs'
+const TD_END = 'num whitespace-nowrap px-4 py-3 text-end align-middle text-xs'
 
 /* -------------------------------------------------------------------------- */
 /*  Helpers                                                                   */
@@ -178,17 +178,17 @@ export function WarehousesView() {
               {
                 value: 'warehouses',
                 label: s.tabWarehouses,
-                icon: <Warehouse className="size-3.5" />,
+                icon: <Warehouse className="size-4" />,
               },
               {
                 value: 'stock',
                 label: s.tabStock,
-                icon: <PackageSearch className="size-3.5" />,
+                icon: <PackageSearch className="size-4" />,
               },
               {
                 value: 'transfers',
                 label: s.tabTransfers,
-                icon: <ArrowRightLeft className="size-3.5" />,
+                icon: <ArrowRightLeft className="size-4" />,
               },
             ]}
           />
@@ -297,11 +297,11 @@ function WarehousesListSection({
   return (
     <>
       <Card className="overflow-hidden">
-        <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
+        <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
           <CardHeader
             title={s.list.title}
             subtitle={s.list.subtitle}
-            icon={<Warehouse className="size-5" />}
+            icon={<Warehouse className="size-4" />}
             action={
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -329,7 +329,7 @@ function WarehousesListSection({
 
         {fatal ? (
           <EmptyState
-            icon={<TriangleAlert className="size-6" />}
+            icon={<TriangleAlert className="size-4" />}
             title={s.list.loadFailed}
             description={listState.error ?? undefined}
             action={
@@ -346,7 +346,7 @@ function WarehousesListSection({
           <ListSkeleton rows={3} />
         ) : rows.length === 0 ? (
           <EmptyState
-            icon={<Warehouse className="size-6" />}
+            icon={<Warehouse className="size-4" />}
             title={s.list.emptyTitle}
             description={s.list.emptyDescription}
             action={
@@ -357,7 +357,7 @@ function WarehousesListSection({
           />
         ) : (
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[820px] text-start text-[12.5px]">
+            <table className="w-full min-w-[820px] text-start text-xs">
               <thead className="border-b border-line bg-surface-2/60">
                 <tr>
                   <th scope="col" className={TH}>{s.list.colCode}</th>
@@ -365,7 +365,7 @@ function WarehousesListSection({
                   <th scope="col" className={TH}>{s.list.colNameEn}</th>
                   <th scope="col" className={TH}>{s.list.colAddress}</th>
                   <th scope="col" className={TH}>{s.list.colStatus}</th>
-                  <th scope="col" className="px-4 py-2.5 text-end text-[11px] font-medium text-muted">
+                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-muted">
                     {s.list.colActions}
                   </th>
                 </tr>
@@ -384,16 +384,16 @@ function WarehousesListSection({
                         {warehouse.address ?? DASH}
                       </td>
                       <td className={`${TD} whitespace-nowrap`}>
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           {warehouse.isDefault ? (
-                            <Badge tone="brand" className="px-2 py-0.5 text-[10.5px] leading-4">
+                            <Badge tone="brand" className="px-2 py-1 text-xs">
                               {s.defaultBadge}
                             </Badge>
                           ) : null}
                           <Badge
                             tone={warehouse.active ? 'success' : 'neutral'}
                             dot
-                            className="px-2 py-0.5 text-[10.5px] leading-4"
+                            className="px-2 py-1 text-xs"
                           >
                             {warehouse.active ? s.activeBadge : s.inactiveBadge}
                           </Badge>
@@ -581,7 +581,7 @@ function WarehouseFormModal({
       dismissible={!saving}
       title={isEdit ? s.form.editTitle : s.form.addTitle}
       description={isEdit ? s.form.editDescription : s.form.addDescription}
-      icon={<Warehouse className="size-5" />}
+      icon={<Warehouse className="size-4" />}
       closeLabel={t.common.close}
       footer={
         <>
@@ -603,9 +603,9 @@ function WarehouseFormModal({
         {formError ? (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-xl border border-danger/25 bg-danger-soft px-3.5 py-2.5 text-[12px] leading-5 text-danger"
+            className="flex items-start gap-2 rounded-control border border-danger/25 bg-danger-soft px-4 py-3 text-xs text-danger"
           >
-            <CircleAlert className="mt-0.5 size-4 shrink-0" />
+            <CircleAlert className="mt-1 size-4 shrink-0" />
             <span>{formError}</span>
           </div>
         ) : null}
@@ -662,18 +662,18 @@ function WarehouseFormModal({
           />
         </Field>
 
-        <div className="rounded-2xl border border-line bg-surface-2/40 px-4 py-3">
-          <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] font-medium text-ink">
+        <div className="rounded-card border border-line bg-surface-2/40 px-4 py-3">
+          <label className="flex cursor-pointer items-center gap-3 text-xs font-medium text-ink">
             <input
               type="checkbox"
               checked={isDefault ? true : active}
               disabled={isDefault}
               onChange={(e) => setActive(e.target.checked)}
-              className="size-4 accent-[var(--brand)] disabled:cursor-not-allowed"
+              className="size-4 accent-brand disabled:cursor-not-allowed"
             />
             {s.form.active}
           </label>
-          <p className="mt-1.5 text-[11.5px] leading-5 text-muted">
+          <p className="mt-2 text-xs text-muted">
             {isDefault ? s.form.defaultProtected : s.form.activeHint}
           </p>
         </div>
@@ -728,11 +728,11 @@ function WarehouseStockSection({
 
   return (
     <Card className="overflow-hidden">
-      <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
+      <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
         <CardHeader
           title={s.stock.title}
           subtitle={s.stock.subtitle}
-          icon={<PackageSearch className="size-5" />}
+          icon={<PackageSearch className="size-4" />}
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="neutral" className="num whitespace-nowrap">
@@ -755,7 +755,7 @@ function WarehouseStockSection({
             </div>
           }
         />
-        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           <Select
             aria-label={s.stock.warehouseLabel}
             value={warehouseId === null ? '' : String(warehouseId)}
@@ -783,7 +783,7 @@ function WarehouseStockSection({
 
       {fatal ? (
         <EmptyState
-          icon={<TriangleAlert className="size-6" />}
+          icon={<TriangleAlert className="size-4" />}
           title={s.stock.loadFailed}
           description={stockState.error ?? undefined}
           action={
@@ -800,14 +800,14 @@ function WarehouseStockSection({
         <ListSkeleton rows={6} />
       ) : rows.length === 0 ? (
         <EmptyState
-          icon={<PackageSearch className="size-6" />}
+          icon={<PackageSearch className="size-4" />}
           title={s.stock.emptyTitle}
           description={s.stock.emptyDescription}
         />
       ) : (
         <>
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[860px] text-start text-[12.5px]">
+            <table className="w-full min-w-[860px] text-start text-xs">
               <thead className="border-b border-line bg-surface-2/60">
                 <tr>
                   <th scope="col" className={TH}>{s.stock.colProduct}</th>
@@ -836,8 +836,8 @@ function WarehouseStockSection({
             </table>
           </div>
           {hasNegativeMain ? (
-            <p className="flex items-center gap-1.5 border-t border-line px-4 py-2.5 text-[11px] text-warning">
-              <TriangleAlert className="size-3.5 shrink-0" />
+            <p className="flex items-center gap-2 border-t border-line px-4 py-3 text-xs text-warning">
+              <TriangleAlert className="size-4 shrink-0" />
               {s.stock.negativeHint}
             </p>
           ) : null}
@@ -918,11 +918,11 @@ function TransfersSection({
   return (
     <>
       <Card className="overflow-hidden">
-        <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
+        <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
           <CardHeader
             title={s.transfers.title}
             subtitle={s.transfers.subtitle}
-            icon={<ArrowRightLeft className="size-5" />}
+            icon={<ArrowRightLeft className="size-4" />}
             action={
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -947,7 +947,7 @@ function TransfersSection({
 
         {fatal ? (
           <EmptyState
-            icon={<TriangleAlert className="size-6" />}
+            icon={<TriangleAlert className="size-4" />}
             title={s.transfers.loadFailed}
             description={transfersState.error ?? undefined}
             action={
@@ -964,7 +964,7 @@ function TransfersSection({
           <ListSkeleton rows={5} />
         ) : transfers.length === 0 ? (
           <EmptyState
-            icon={<ArrowRightLeft className="size-6" />}
+            icon={<ArrowRightLeft className="size-4" />}
             title={s.transfers.emptyTitle}
             description={s.transfers.emptyDescription}
             action={
@@ -975,7 +975,7 @@ function TransfersSection({
           />
         ) : (
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[900px] text-start text-[12.5px]">
+            <table className="w-full min-w-[900px] text-start text-xs">
               <thead className="border-b border-line bg-surface-2/60">
                 <tr>
                   <th scope="col" className={TH}>{s.transfers.colNo}</th>
@@ -984,7 +984,7 @@ function TransfersSection({
                   <th scope="col" className={TH}>{s.transfers.colTo}</th>
                   <th scope="col" className={TH}>{s.transfers.colItems}</th>
                   <th scope="col" className={TH}>{s.transfers.colNote}</th>
-                  <th scope="col" className="px-4 py-2.5 text-end text-[11px] font-medium text-muted">
+                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-muted">
                     {s.transfers.colActions}
                   </th>
                 </tr>
@@ -1011,13 +1011,13 @@ function TransfersSection({
                         {formatBusinessDate(transfer.transferDate, lang) || transfer.transferDate}
                       </td>
                       <td className={`${TD} whitespace-nowrap text-ink`}>
-                        <span className="num text-[11px] text-muted" dir="ltr">
+                        <span className="num text-xs text-muted" dir="ltr">
                           {transfer.fromWarehouseCode}
                         </span>{' '}
                         {fromName}
                       </td>
                       <td className={`${TD} whitespace-nowrap text-ink`}>
-                        <span className="num text-[11px] text-muted" dir="ltr">
+                        <span className="num text-xs text-muted" dir="ltr">
                           {transfer.toWarehouseCode}
                         </span>{' '}
                         {toName}
@@ -1034,10 +1034,10 @@ function TransfersSection({
                         <Button
                           variant="ghost"
                           size="sm"
-                          icon={<Eye className="size-3.5" />}
+                          icon={<Eye className="size-4" />}
                           aria-label={fill(s.transfers.viewAria, { no: label })}
                           onClick={() => setViewTarget(transfer)}
-                          className="h-8 px-2.5 text-[12px]"
+                          className="h-8 px-3 text-xs"
                         >
                           {s.transfers.view}
                         </Button>
@@ -1105,7 +1105,7 @@ function TransferDetailModal({
       onClose={onClose}
       size="lg"
       title={fill(s.transfers.detailTitle, { no: transfer.transferNo })}
-      icon={<ArrowRightLeft className="size-5" />}
+      icon={<ArrowRightLeft className="size-4" />}
       closeLabel={t.common.close}
       footer={
         <Button variant="secondary" onClick={onClose}>
@@ -1114,7 +1114,7 @@ function TransferDetailModal({
       }
     >
       <div className="space-y-4">
-        <div className="grid gap-3 rounded-2xl border border-line bg-surface-2/40 p-4 sm:grid-cols-2">
+        <div className="grid gap-3 rounded-card border border-line bg-surface-2/40 p-4 sm:grid-cols-2">
           <MetaItem label={s.transfers.detailFrom} value={`${transfer.fromWarehouseCode} — ${fromName ?? DASH}`} />
           <MetaItem label={s.transfers.detailTo} value={`${transfer.toWarehouseCode} — ${toName ?? DASH}`} />
           <MetaItem
@@ -1124,16 +1124,16 @@ function TransferDetailModal({
           <MetaItem label={s.transfers.detailActor} value={transfer.actor || s.transfers.systemActor} />
           {transfer.note ? (
             <div className="sm:col-span-2">
-              <p className="text-[11px] text-muted">{s.transfers.detailNote}</p>
-              <p className="mt-0.5 text-[12.5px] leading-5 text-ink">{transfer.note}</p>
+              <p className="text-xs text-muted">{s.transfers.detailNote}</p>
+              <p className="mt-1 text-xs text-ink">{transfer.note}</p>
             </div>
           ) : null}
         </div>
 
         <div>
-          <p className="mb-2 text-[12px] font-semibold text-ink">{s.transfers.detailItems}</p>
-          <div className="thin-scroll overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[420px] text-start text-[12px]">
+          <p className="mb-2 text-xs font-semibold text-ink">{s.transfers.detailItems}</p>
+          <div className="thin-scroll overflow-x-auto rounded-control border border-line">
+            <table className="w-full min-w-[420px] text-start text-xs">
               <thead className="border-b border-line bg-surface-2/60">
                 <tr>
                   <th scope="col" className={TH}>{s.transfers.detailColProduct}</th>
@@ -1167,8 +1167,8 @@ function TransferDetailModal({
 function MetaItem({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-[11px] text-muted">{label}</p>
-      <p className="mt-0.5 text-[12.5px] font-medium text-ink">{value}</p>
+      <p className="text-xs text-muted">{label}</p>
+      <p className="mt-1 text-xs font-medium text-ink">{value}</p>
     </div>
   )
 }
@@ -1430,7 +1430,7 @@ function TransferCreateModal({
       dismissible={!saving}
       title={form.title}
       description={form.description}
-      icon={<ArrowRightLeft className="size-5" />}
+      icon={<ArrowRightLeft className="size-4" />}
       closeLabel={t.common.close}
       footer={
         <>
@@ -1452,9 +1452,9 @@ function TransferCreateModal({
         {formError ? (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-xl border border-danger/25 bg-danger-soft px-3.5 py-2.5 text-[12px] leading-5 text-danger"
+            className="flex items-start gap-2 rounded-control border border-danger/25 bg-danger-soft px-4 py-3 text-xs text-danger"
           >
-            <CircleAlert className="mt-0.5 size-4 shrink-0" />
+            <CircleAlert className="mt-1 size-4 shrink-0" />
             <span>{formError}</span>
           </div>
         ) : null}
@@ -1535,11 +1535,11 @@ function TransferCreateModal({
 
         <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12.5px] font-semibold text-ink">{form.linesTitle}</p>
+            <p className="text-xs font-semibold text-ink">{form.linesTitle}</p>
             <Button
               variant="secondary"
               size="sm"
-              icon={<Plus className="size-3.5" />}
+              icon={<Plus className="size-4" />}
               onClick={addLine}
               disabled={sortedProducts.length === 0}
             >
@@ -1548,11 +1548,11 @@ function TransferCreateModal({
           </div>
 
           {sortedProducts.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-line bg-surface-2/50 px-4 py-4 text-center text-[12px] text-muted">
+            <p className="rounded-control border border-dashed border-line bg-surface-2/50 px-4 py-4 text-center text-xs text-muted">
               {form.noProducts}
             </p>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {lines.map((line, index) => {
                 const lineError = errors.lines[line.key]
                 const hint = availabilityHint(line.productId)
@@ -1562,7 +1562,7 @@ function TransferCreateModal({
                 return (
                   <div
                     key={line.key}
-                    className="rounded-2xl border border-line bg-surface-2/30 p-3"
+                    className="rounded-card border border-line bg-surface-2/30 p-3"
                   >
                     <div className="flex flex-wrap items-start gap-2">
                       <Field
@@ -1615,7 +1615,7 @@ function TransferCreateModal({
                         title={form.removeLine}
                         onClick={() => removeLine(line.key)}
                         disabled={lines.length <= 1}
-                        className="mt-[22px] shrink-0 text-muted hover:bg-danger-soft hover:text-danger"
+                        className="mt-6 shrink-0 text-muted hover:bg-danger-soft hover:text-danger"
                       >
                         <Trash2 className="size-4" />
                       </Button>
@@ -1626,8 +1626,8 @@ function TransferCreateModal({
                           availability.status === 'ready' &&
                           product &&
                           Number(line.qty) > (availability.byProduct[product.id] ?? 0)
-                            ? 'mt-1 text-[11px] text-danger'
-                            : 'mt-1 text-[11px] text-muted'
+                            ? 'mt-1 text-xs text-danger'
+                            : 'mt-1 text-xs text-muted'
                         }
                       >
                         {hint}
@@ -1639,8 +1639,8 @@ function TransferCreateModal({
             </div>
           )}
           {errors.items ? (
-            <p className="mt-1 flex items-center gap-1 text-[11.5px] text-danger">
-              <CircleAlert className="size-3.5 shrink-0" />
+            <p className="mt-1 flex items-center gap-1 text-xs text-danger">
+              <CircleAlert className="size-4 shrink-0" />
               {errors.items}
             </p>
           ) : null}

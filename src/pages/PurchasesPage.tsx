@@ -165,9 +165,9 @@ function ChipLabel({
   lang: Lang
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex items-center gap-2">
       <span>{label}</span>
-      <span className="num text-[10.5px] opacity-60">
+      <span className="num text-xs opacity-60">
         {loading ? '…' : formatNumber(count, 0, 0, lang)}
       </span>
     </span>
@@ -180,7 +180,7 @@ function TableSkeleton({ columns, rows = 6 }: { columns: number; rows?: number }
       {Array.from({ length: rows }).map((_, rowIndex) => (
         <tr key={rowIndex} className="border-t border-line/70">
           {Array.from({ length: columns }).map((__, cellIndex) => (
-            <td key={cellIndex} className="px-3 py-3.5">
+            <td key={cellIndex} className="px-3 py-3">
               <Skeleton
                 className={cn(
                   'h-3.5',
@@ -897,7 +897,7 @@ export default function PurchasesPage({
   ]
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="view-enter mx-auto w-full max-w-[1500px]">
         <PageHeader title={strings.page.title} description={pageSubtitle} actions={headerActions} />
 
@@ -909,22 +909,22 @@ export default function PurchasesPage({
               {
                 value: 'orders',
                 label: strings.page.tabs.orders,
-                icon: <ClipboardList className="size-3.5" />,
+                icon: <ClipboardList className="size-4" />,
               },
               {
                 value: 'invoices',
                 label: strings.page.tabs.invoices,
-                icon: <ReceiptText className="size-3.5" />,
+                icon: <ReceiptText className="size-4" />,
               },
               {
                 value: 'suppliers',
                 label: strings.page.tabs.suppliers,
-                icon: <Building2 className="size-3.5" />,
+                icon: <Building2 className="size-4" />,
               },
               {
                 value: 'prices',
                 label: strings.page.tabs.prices,
-                icon: <Scale className="size-3.5" />,
+                icon: <Scale className="size-4" />,
               },
             ]}
           />
@@ -944,7 +944,7 @@ export default function PurchasesPage({
         {fatal ? (
           <Card className="mt-4">
             <EmptyState
-              icon={<TriangleAlert className="size-6" />}
+              icon={<TriangleAlert className="size-4" />}
               title={strings.common.loadErrorTitle}
               description={fatalMessage || strings.common.loadErrorDescription}
               action={
@@ -967,7 +967,7 @@ export default function PurchasesPage({
                 value={
                   <span className="num">{formatNumber(poSummary.total, 0, 0, lang)}</span>
                 }
-                icon={<ClipboardList className="size-5" />}
+                icon={<ClipboardList className="size-4" />}
                 tone="brand"
                 loading={initialLoading}
                 hint={
@@ -983,7 +983,7 @@ export default function PurchasesPage({
                 value={
                   <span className="num">{formatNumber(poSummary.open, 0, 0, lang)}</span>
                 }
-                icon={<Truck className="size-5" />}
+                icon={<Truck className="size-4" />}
                 tone="info"
                 loading={initialLoading}
                 hint={
@@ -999,7 +999,7 @@ export default function PurchasesPage({
                 value={
                   <span className="num">{formatNumber(poSummary.received, 0, 0, lang)}</span>
                 }
-                icon={<PackageCheck className="size-5" />}
+                icon={<PackageCheck className="size-4" />}
                 tone="success"
                 loading={initialLoading}
                 hint={
@@ -1015,7 +1015,7 @@ export default function PurchasesPage({
                 value={
                   <span className="num">{formatNumber(poSummary.cancelled, 0, 0, lang)}</span>
                 }
-                icon={<CircleX className="size-5" />}
+                icon={<CircleX className="size-4" />}
                 tone="danger"
                 loading={initialLoading}
                 hint={initialLoading ? loadingHint : strings.orders.stats.cancelledHint}
@@ -1023,16 +1023,16 @@ export default function PurchasesPage({
             </div>
 
             <Card className="mt-4 overflow-hidden">
-              <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
+              <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-[16px] font-semibold text-ink">
+                  <h2 className="font-display text-base font-semibold text-ink">
                     {strings.orders.table.title}
                   </h2>
                   <Badge tone="neutral" className="num">
                     {initialLoading ? '…' : ordersLabel(filteredOrders.length, lang)}
                   </Badge>
                 </div>
-                <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                   <Input
                     leading={<Search className="size-4" />}
                     wrapperClassName="min-w-[220px] flex-1"
@@ -1056,26 +1056,26 @@ export default function PurchasesPage({
                 <div className="thin-scroll overflow-x-auto px-2 pb-2">
                   <table className="w-full min-w-[880px] text-start">
                     <thead>
-                      <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <tr className="bg-surface-2/60 text-xs text-muted">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.poNo}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.supplier}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.date}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.items}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.total}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.status}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                           {strings.orders.table.columns.actions}
                         </th>
                       </tr>
@@ -1087,7 +1087,7 @@ export default function PurchasesPage({
                 </div>
               ) : orders.length === 0 ? (
                 <EmptyState
-                  icon={<ClipboardList className="size-6" />}
+                  icon={<ClipboardList className="size-4" />}
                   title={strings.orders.table.emptyTitle}
                   description={strings.orders.table.emptyDescription}
                   action={
@@ -1101,7 +1101,7 @@ export default function PurchasesPage({
                 />
               ) : filteredOrders.length === 0 ? (
                 <EmptyState
-                  icon={<PackageSearch className="size-6" />}
+                  icon={<PackageSearch className="size-4" />}
                   title={strings.orders.table.noMatchTitle}
                   description={strings.orders.table.noMatchDescription}
                   action={
@@ -1116,26 +1116,26 @@ export default function PurchasesPage({
                 <div className="thin-scroll overflow-x-auto px-2 pb-2">
                   <table className="w-full min-w-[880px] text-start">
                     <thead>
-                      <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <tr className="bg-surface-2/60 text-xs text-muted">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.poNo}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.supplier}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.date}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.items}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.total}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.orders.table.columns.status}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                           {strings.orders.table.columns.actions}
                         </th>
                       </tr>
@@ -1164,16 +1164,16 @@ export default function PurchasesPage({
                             <td className="whitespace-nowrap px-3 py-3 align-middle">
                               <span
                                 dir="ltr"
-                                className="bidi-ltr num inline-flex items-center rounded-lg bg-surface-2 px-2 py-0.5 text-[11.5px] font-semibold leading-5 text-ink"
+                                className="bidi-ltr num inline-flex items-center rounded-control bg-surface-2 px-2 py-1 text-xs font-semibold text-ink"
                               >
                                 {order.poNo}
                               </span>
                             </td>
                             <td className="px-3 py-3 align-middle">
-                              <div className="flex items-center gap-2.5">
+                              <div className="flex items-center gap-3">
                                 <span
                                   className={cn(
-                                    'flex size-8 shrink-0 items-center justify-center rounded-[10px] font-display text-[11px] font-semibold',
+                                    'flex size-8 shrink-0 items-center justify-center rounded-control font-display text-xs font-semibold',
                                     order.supplierName
                                       ? 'bg-brand-soft text-brand'
                                       : 'bg-surface-2 text-muted',
@@ -1188,7 +1188,7 @@ export default function PurchasesPage({
                                 </span>
                                 <p
                                   className={cn(
-                                    'max-w-[170px] truncate text-[12.5px] font-medium leading-5',
+                                    'max-w-[170px] truncate text-xs font-medium ',
                                     order.supplierName ? 'text-ink' : 'text-muted',
                                   )}
                                   title={supplierName}
@@ -1198,19 +1198,19 @@ export default function PurchasesPage({
                               </div>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 align-middle">
-                              <span className="num text-[12px] text-ink">
+                              <span className="num text-xs text-ink">
                                 {formatMaybeDate(order.createdAt, lang) ?? '—'}
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 align-middle">
-                              <span className="text-[12px] text-ink">
+                              <span className="text-xs text-ink">
                                 {poItemsLabel(order.itemCount, lang)}
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 align-middle">
                               <span
                                 dir="ltr"
-                                className="num text-[12.5px] font-semibold text-ink"
+                                className="num text-xs font-semibold text-ink"
                               >
                                 {formatMoney(order.totalUsdCents, 'USD', lang)}
                               </span>
@@ -1230,7 +1230,7 @@ export default function PurchasesPage({
                                     poNo: order.poNo,
                                   })}
                                   title={strings.orders.table.viewTitle}
-                                  className="h-9 px-2.5 text-[12.5px] text-muted hover:text-ink"
+                                  className="text-muted hover:text-ink"
                                   onClick={(e) => {
                                     e.stopPropagation()
                                     void openOrderDetail(order.id)
@@ -1251,7 +1251,6 @@ export default function PurchasesPage({
                                     disabled={
                                       receiveFetchId !== null && receiveFetchId !== order.id
                                     }
-                                    className="h-9 px-2.5 text-[12.5px]"
                                     onClick={(e) => {
                                       e.stopPropagation()
                                       void openReceiveFromRow(order)
@@ -1269,7 +1268,7 @@ export default function PurchasesPage({
                                       poNo: order.poNo,
                                     })}
                                     title={strings.orders.table.cancelTitle}
-                                    className="h-9 px-2.5 text-[12.5px] text-danger hover:bg-danger-soft"
+                                    className="text-danger hover:bg-danger-soft"
                                     onClick={(e) => {
                                       e.stopPropagation()
                                       setCancelTarget({ order, fromDrawer: false })
@@ -1298,7 +1297,7 @@ export default function PurchasesPage({
                 value={
                   <span className="num">{formatNumber(invoiceSummary.total, 0, 0, lang)}</span>
                 }
-                icon={<ReceiptText className="size-5" />}
+                icon={<ReceiptText className="size-4" />}
                 tone="brand"
                 loading={initialLoading}
                 hint={
@@ -1314,7 +1313,7 @@ export default function PurchasesPage({
                 value={
                   <span className="num">{formatNumber(invoiceSummary.unpaid, 0, 0, lang)}</span>
                 }
-                icon={<CircleAlert className="size-5" />}
+                icon={<CircleAlert className="size-4" />}
                 tone="danger"
                 loading={initialLoading}
                 hint={
@@ -1330,7 +1329,7 @@ export default function PurchasesPage({
                 value={
                   <span className="num">{formatNumber(invoiceSummary.partial, 0, 0, lang)}</span>
                 }
-                icon={<Wallet className="size-5" />}
+                icon={<Wallet className="size-4" />}
                 tone="warning"
                 loading={initialLoading}
                 hint={
@@ -1346,7 +1345,7 @@ export default function PurchasesPage({
                 value={
                   <span className="num">{formatNumber(invoiceSummary.paid, 0, 0, lang)}</span>
                 }
-                icon={<CircleCheck className="size-5" />}
+                icon={<CircleCheck className="size-4" />}
                 tone="success"
                 loading={initialLoading}
                 hint={
@@ -1360,16 +1359,16 @@ export default function PurchasesPage({
             </div>
 
             <Card className="mt-4 overflow-hidden">
-              <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
+              <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-[16px] font-semibold text-ink">
+                  <h2 className="font-display text-base font-semibold text-ink">
                     {strings.invoices.table.title}
                   </h2>
                   <Badge tone="neutral" className="num">
                     {initialLoading ? '…' : invoicesLabel(filteredInvoices.length, lang)}
                   </Badge>
                 </div>
-                <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                   <Input
                     leading={<Search className="size-4" />}
                     wrapperClassName="min-w-[220px] flex-1"
@@ -1393,29 +1392,29 @@ export default function PurchasesPage({
                 <div className="thin-scroll overflow-x-auto px-2 pb-2">
                   <table className="w-full min-w-[980px] text-start">
                     <thead>
-                      <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <tr className="bg-surface-2/60 text-xs text-muted">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.supplier}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.invoiceRef}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.date}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.total}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.tax}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.paymentStatus}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.remaining}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                           {strings.invoices.table.columns.actions}
                         </th>
                       </tr>
@@ -1427,7 +1426,7 @@ export default function PurchasesPage({
                 </div>
               ) : invoices.length === 0 ? (
                 <EmptyState
-                  icon={<ReceiptText className="size-6" />}
+                  icon={<ReceiptText className="size-4" />}
                   title={strings.invoices.table.emptyTitle}
                   description={strings.invoices.table.emptyDescription}
                   action={
@@ -1441,7 +1440,7 @@ export default function PurchasesPage({
                 />
               ) : filteredInvoices.length === 0 ? (
                 <EmptyState
-                  icon={<PackageSearch className="size-6" />}
+                  icon={<PackageSearch className="size-4" />}
                   title={strings.invoices.table.noMatchTitle}
                   description={strings.invoices.table.noMatchDescription}
                   action={
@@ -1456,29 +1455,29 @@ export default function PurchasesPage({
                 <div className="thin-scroll overflow-x-auto px-2 pb-2">
                   <table className="w-full min-w-[980px] text-start">
                     <thead>
-                      <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <tr className="bg-surface-2/60 text-xs text-muted">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.supplier}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.invoiceRef}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.date}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.total}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.tax}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.paymentStatus}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {strings.invoices.table.columns.remaining}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                           {strings.invoices.table.columns.actions}
                         </th>
                       </tr>
@@ -1505,21 +1504,21 @@ export default function PurchasesPage({
                             className="cursor-pointer border-t border-line/70 align-middle transition-colors hover:bg-surface-2/60 focus-visible:bg-surface-2/70"
                           >
                             <td className="px-3 py-3 align-middle">
-                              <div className="flex items-center gap-2.5">
+                              <div className="flex items-center gap-3">
                                 <span
-                                  className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-brand-soft font-display text-[11px] font-semibold text-brand"
+                                  className="flex size-8 shrink-0 items-center justify-center rounded-control bg-brand-soft font-display text-xs font-semibold text-brand"
                                   aria-hidden="true"
                                 >
                                   {getInitials(supplierLabel)}
                                 </span>
                                 <div className="min-w-0">
                                   <p
-                                    className="max-w-[170px] truncate text-[12.5px] font-medium leading-5 text-ink"
+                                    className="max-w-[170px] truncate text-xs font-medium text-ink"
                                     title={supplierLabel}
                                   >
                                     {supplierLabel}
                                   </p>
-                                  <p className="num mt-0.5 text-[10.5px] leading-4 text-muted">
+                                  <p className="num mt-1 text-xs text-muted">
                                     #{purchase.id}
                                   </p>
                                 </div>
@@ -1529,30 +1528,30 @@ export default function PurchasesPage({
                               {purchase.invoiceRef ? (
                                 <span
                                   dir="ltr"
-                                  className="bidi-ltr num inline-flex items-center rounded-lg bg-surface-2 px-2 py-0.5 text-[11.5px] font-semibold leading-5 text-ink"
+                                  className="bidi-ltr num inline-flex items-center rounded-control bg-surface-2 px-2 py-1 text-xs font-semibold text-ink"
                                 >
                                   {purchase.invoiceRef}
                                 </span>
                               ) : (
-                                <span className="text-[12px] text-muted">
+                                <span className="text-xs text-muted">
                                   {strings.invoices.table.noRef}
                                 </span>
                               )}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 align-middle">
-                              <span className="num text-[12px] text-ink">
+                              <span className="num text-xs text-ink">
                                 {formatTimestamp(purchase.receivedAt, lang)}
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 align-middle">
                               <span
                                 dir="ltr"
-                                className="num text-[12.5px] font-semibold text-ink"
+                                className="num text-xs font-semibold text-ink"
                               >
                                 {formatMoney(payableUsdCents(purchase), 'USD', lang)}
                               </span>
                               {taxCents > 0 ? (
-                                <span className="block text-[10px] leading-4 text-muted">
+                                <span className="block text-xs text-muted">
                                   {strings.invoices.table.inclTax}
                                 </span>
                               ) : null}
@@ -1560,20 +1559,20 @@ export default function PurchasesPage({
                             <td className="whitespace-nowrap px-3 py-3 align-middle">
                               {taxCents > 0 ? (
                                 <>
-                                  <span dir="ltr" className="num text-[12px] text-ink">
+                                  <span dir="ltr" className="num text-xs text-ink">
                                     {formatMoney(taxCents, 'USD', lang)}
                                   </span>
                                   {taxRateBp > 0 ? (
                                     <span
                                       dir="ltr"
-                                      className="num block text-[10px] leading-4 text-muted"
+                                      className="num block text-xs text-muted"
                                     >
                                       {taxRateBp / 100}%
                                     </span>
                                   ) : null}
                                 </>
                               ) : (
-                                <span className="text-[12px] text-muted">—</span>
+                                <span className="text-xs text-muted">—</span>
                               )}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 align-middle">
@@ -1585,7 +1584,7 @@ export default function PurchasesPage({
                               <span
                                 dir="ltr"
                                 className={cn(
-                                  'num text-[12px]',
+                                  'num text-xs',
                                   purchase.balanceUsdCents > 0
                                     ? 'font-medium text-warning'
                                     : 'text-muted',
@@ -1595,7 +1594,7 @@ export default function PurchasesPage({
                               </span>
                             </td>
                             <td className="px-3 py-3 align-middle">
-                              <div className="flex items-center justify-end gap-0.5">
+                              <div className="flex items-center justify-end gap-1">
                                 <Button
                                   variant="ghost"
                                   size="icon-sm"
@@ -1646,10 +1645,10 @@ export default function PurchasesPage({
         ) : tab === 'suppliers' ? (
           /* ----------------------------- Suppliers tab ---------------------------- */
           <Card className="mt-4 overflow-hidden">
-            <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
+            <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-[16px] font-semibold text-ink">
+                  <h2 className="font-display text-base font-semibold text-ink">
                     {strings.suppliers.table.title}
                   </h2>
                   <Badge tone="neutral" className="num">
@@ -1674,20 +1673,20 @@ export default function PurchasesPage({
               <div className="thin-scroll overflow-x-auto px-2 pb-2">
                 <table className="w-full min-w-[880px] text-start">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {strings.suppliers.table.columns.supplier}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {strings.suppliers.table.columns.phone}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {strings.suppliers.table.columns.email}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {strings.suppliers.table.columns.address}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {strings.suppliers.table.columns.actions}
                       </th>
                     </tr>
@@ -1699,7 +1698,7 @@ export default function PurchasesPage({
               </div>
             ) : suppliers.length === 0 ? (
               <EmptyState
-                icon={<Building2 className="size-6" />}
+                icon={<Building2 className="size-4" />}
                 title={strings.suppliers.table.emptyTitle}
                 description={strings.suppliers.table.emptyDescription}
                 action={
@@ -1713,7 +1712,7 @@ export default function PurchasesPage({
               />
             ) : filteredSuppliers.length === 0 ? (
               <EmptyState
-                icon={<PackageSearch className="size-6" />}
+                icon={<PackageSearch className="size-4" />}
                 title={strings.suppliers.table.noMatchTitle}
                 description={strings.suppliers.table.noMatchDescription}
                 action={
@@ -1728,20 +1727,20 @@ export default function PurchasesPage({
               <div className="thin-scroll overflow-x-auto px-2 pb-2">
                 <table className="w-full min-w-[880px] text-start">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {strings.suppliers.table.columns.supplier}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {strings.suppliers.table.columns.phone}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {strings.suppliers.table.columns.email}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {strings.suppliers.table.columns.address}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {strings.suppliers.table.columns.actions}
                       </th>
                     </tr>
@@ -1765,7 +1764,7 @@ export default function PurchasesPage({
                             <div className="flex items-center gap-3">
                               <span
                                 className={cn(
-                                  'flex size-10 shrink-0 items-center justify-center rounded-xl font-display text-[12px] font-semibold',
+                                  'flex size-10 shrink-0 items-center justify-center rounded-control font-display text-xs font-semibold',
                                   supplier.active
                                     ? 'bg-brand-soft text-brand'
                                     : 'bg-surface-2 text-muted',
@@ -1775,9 +1774,9 @@ export default function PurchasesPage({
                                 {getInitials(supplier.name)}
                               </span>
                               <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <p
-                                    className="max-w-[190px] truncate text-[13px] font-medium text-ink"
+                                    className="max-w-[190px] truncate text-sm font-medium text-ink"
                                     title={supplier.name}
                                   >
                                     {supplier.name}
@@ -1786,7 +1785,7 @@ export default function PurchasesPage({
                                     <Badge tone="neutral">{strings.suppliers.table.archived}</Badge>
                                   ) : null}
                                 </div>
-                                <p className="mt-0.5 text-[10.5px] leading-4 text-muted">
+                                <p className="mt-1 text-xs text-muted">
                                   {ordersText}
                                 </p>
                               </div>
@@ -1795,37 +1794,37 @@ export default function PurchasesPage({
                           <td className="whitespace-nowrap px-3 py-3 align-middle">
                             {supplier.phone ? (
                               <span
-                                className="inline-flex items-center gap-1.5"
+                                className="inline-flex items-center gap-2"
                                 title={supplier.phone}
                               >
                                 <Phone
-                                  className="size-3.5 shrink-0 text-muted"
+                                  className="size-4 shrink-0 text-muted"
                                   aria-hidden="true"
                                 />
-                                <span dir="ltr" className="num text-[12px] text-ink">
+                                <span dir="ltr" className="num text-xs text-ink">
                                   {supplier.phone}
                                 </span>
                               </span>
                             ) : (
-                              <span className="text-[12px] text-muted">—</span>
+                              <span className="text-xs text-muted">—</span>
                             )}
                           </td>
                           <td className="px-3 py-3 align-middle">
                             {supplier.email ? (
                               <span
-                                className="inline-flex max-w-[200px] items-center gap-1.5"
+                                className="inline-flex max-w-[200px] items-center gap-2"
                                 title={supplier.email}
                               >
                                 <Mail
-                                  className="size-3.5 shrink-0 text-muted"
+                                  className="size-4 shrink-0 text-muted"
                                   aria-hidden="true"
                                 />
-                                <span dir="ltr" className="truncate text-[12px] text-ink">
+                                <span dir="ltr" className="truncate text-xs text-ink">
                                   {supplier.email}
                                 </span>
                               </span>
                             ) : (
-                              <span className="text-[12px] text-muted">—</span>
+                              <span className="text-xs text-muted">—</span>
                             )}
                           </td>
                           <td className="px-3 py-3 align-middle">
@@ -1833,7 +1832,7 @@ export default function PurchasesPage({
                               <div className="min-w-0">
                                 {supplier.address ? (
                                   <p
-                                    className="max-w-[220px] truncate text-[12px] leading-5 text-ink"
+                                    className="max-w-[220px] truncate text-xs text-ink"
                                     title={supplier.address}
                                   >
                                     {supplier.address}
@@ -1841,7 +1840,7 @@ export default function PurchasesPage({
                                 ) : null}
                                 {supplier.notes ? (
                                   <p
-                                    className="max-w-[220px] truncate text-[10.5px] leading-4 text-muted"
+                                    className="max-w-[220px] truncate text-xs text-muted"
                                     title={supplier.notes}
                                   >
                                     {supplier.notes}
@@ -1849,11 +1848,11 @@ export default function PurchasesPage({
                                 ) : null}
                               </div>
                             ) : (
-                              <span className="text-[12px] text-muted">—</span>
+                              <span className="text-xs text-muted">—</span>
                             )}
                           </td>
                           <td className="px-3 py-3 align-middle">
-                            <div className="flex items-center justify-end gap-0.5">
+                            <div className="flex items-center justify-end gap-1">
                               <Button
                                 variant="ghost"
                                 size="icon-sm"
@@ -2001,7 +2000,7 @@ export default function PurchasesPage({
         }}
         onConfirm={() => void handleCancelConfirm()}
       >
-        <p className="text-[12.5px] leading-6 text-muted">{strings.orders.cancel.body}</p>
+        <p className="text-xs text-muted">{strings.orders.cancel.body}</p>
       </ConfirmDialog>
 
       {openingOpen ? (
@@ -2011,7 +2010,7 @@ export default function PurchasesPage({
           size="2xl"
           title={strings.invoices.opening.title}
           description={strings.invoices.opening.description}
-          icon={<FileUp className="size-5" />}
+          icon={<FileUp className="size-4" />}
           closeLabel={strings.common.close}
           bodyClassName="p-0 sm:p-0"
         >
@@ -2080,7 +2079,7 @@ export default function PurchasesPage({
         }}
         onConfirm={() => void handleDeleteSupplier()}
       >
-        <p className="text-[12.5px] leading-6 text-muted">{strings.suppliers.delete.body}</p>
+        <p className="text-xs text-muted">{strings.suppliers.delete.body}</p>
       </ConfirmDialog>
     </div>
   )

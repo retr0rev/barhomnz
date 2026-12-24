@@ -268,11 +268,11 @@ export function AssetModal({
       dismissible={!saving}
       title={isEdit ? s.assetForm.editTitle : s.assetForm.createTitle}
       description={isEdit ? s.assetForm.editDesc : s.assetForm.createDesc}
-      icon={isEdit ? <Pencil className="size-5" /> : <Building2 className="size-5" />}
+      icon={isEdit ? <Pencil className="size-4" /> : <Building2 className="size-4" />}
       closeLabel={s.assetForm.cancel}
       footer={
         <>
-          <p className="me-auto hidden text-[11.5px] text-muted sm:block">
+          <p className="me-auto hidden text-xs text-muted sm:block">
             {locked
               ? s.assets.lockedHint
               : monthlyPreview !== null && monthlyPreview > 0
@@ -295,7 +295,7 @@ export function AssetModal({
         </>
       }
     >
-      <form id={formId} onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-5">
+      <form id={formId} onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         {locked ? (
           <InlineAlert tone="warning">{s.assets.lockedHint}</InlineAlert>
         ) : null}
@@ -436,7 +436,7 @@ export function AssetModal({
                 inputMode="decimal"
                 dir="ltr"
                 className="num text-start"
-                leading={<span className="text-[12px] font-medium text-muted">$</span>}
+                leading={<span className="text-xs font-medium text-muted">$</span>}
                 invalid={!!errors.cost}
                 disabled={locked || saving}
                 autoComplete="off"
@@ -459,7 +459,7 @@ export function AssetModal({
                 inputMode="decimal"
                 dir="ltr"
                 className="num text-start"
-                leading={<span className="text-[12px] font-medium text-muted">$</span>}
+                leading={<span className="text-xs font-medium text-muted">$</span>}
                 invalid={!!errors.salvage}
                 disabled={locked || saving}
                 autoComplete="off"

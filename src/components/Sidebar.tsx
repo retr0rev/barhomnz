@@ -1,4 +1,4 @@
-import { Lock, PanelRightClose, PanelRightOpen } from 'lucide-react'
+﻿import { Lock, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAppStore } from '../store/useAppStore'
 import { navGroupsFor } from '../lib/nav'
@@ -9,6 +9,9 @@ import { APP_VERSION } from '../lib/version'
 import { useI18n } from '../i18n'
 import { tr } from '../i18n/v2/tr'
 import shell from '../i18n/v2/shell'
+
+const SIDEBAR_FOCUS =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ink focus-visible:ring-inset'
 
 export function Sidebar({ route, username }: { route: Route; username?: string }) {
   const { lang } = useI18n()
@@ -38,7 +41,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
   return (
     <aside
       className={cn(
-        'sidebar-pattern flex h-full shrink-0 flex-col border-s border-white/[0.06] bg-sidebar text-sidebar-ink transition-[width] duration-200',
+        'sidebar-pattern flex h-full shrink-0 flex-col border-s border-sidebar-ink/15 bg-sidebar text-sidebar-ink transition-[width] duration-200',
         collapsed ? 'w-[78px]' : 'w-[252px]',
       )}
     >
@@ -52,10 +55,10 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
         {!collapsed ? (
           <>
             <div className="min-w-0 flex-1">
-              <div className="truncate font-display text-[18px] font-bold leading-6 text-sidebar-ink">
+              <div className="truncate font-display text-base font-semibold text-sidebar-ink">
                 {s.app.name}
               </div>
-              <div className="truncate text-[10.5px] leading-4 text-sidebar-muted">
+              <div className="truncate text-xs text-sidebar-muted">
                 {s.sidebar.tagline}
               </div>
             </div>
@@ -64,9 +67,12 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
               onClick={toggleSidebar}
               aria-label={s.nav.collapse}
               title={s.nav.collapse}
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-sidebar-muted transition hover:bg-white/[0.08] hover:text-sidebar-ink"
+              className={cn(
+                'flex size-8 shrink-0 items-center justify-center rounded-control text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-ink/10 hover:text-sidebar-ink',
+                SIDEBAR_FOCUS,
+              )}
             >
-              <PanelRightClose className="size-4" />
+              <PanelRightClose className="size-4" strokeWidth={1.75} />
             </button>
           </>
         ) : (
@@ -77,7 +83,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
             title={s.nav.expand}
             className="sr-only"
           >
-            <PanelRightOpen className="size-4" />
+            <PanelRightOpen className="size-4" strokeWidth={1.75} />
           </button>
         )}
       </div>
@@ -86,13 +92,13 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
         {groups.map((group) => (
           <div key={group.key} className="mb-4">
             {!collapsed ? (
-              <p className="mb-1.5 px-3 text-[10.5px] font-medium tracking-wide text-sidebar-muted/75">
+              <p className="mb-2 px-3 text-xs font-medium text-sidebar-muted">
                 {s.nav.groups[group.key]}
               </p>
             ) : (
-              <div className="mx-auto mb-2 h-px w-6 bg-white/10" />
+              <div className="mx-auto mb-2 h-px w-6 bg-sidebar-ink/10" />
             )}
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {group.items.map((item) => {
                 const active = route === item.route
                 const Icon = item.icon
@@ -105,19 +111,17 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
                     title={collapsed ? label : undefined}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
-                      'group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-all duration-150',
+                      'group relative flex h-10 w-full items-center gap-3 rounded-control px-3 text-sm transition-colors duration-150',
                       collapsed && 'justify-center px-0',
+                      SIDEBAR_FOCUS,
                       active
-                        ? 'bg-sidebar-active font-medium text-sidebar-ink shadow-sm'
-                        : 'text-sidebar-muted hover:bg-white/[0.06] hover:text-sidebar-ink',
+                        ? 'bg-sidebar-active font-medium text-sidebar-ink'
+                        : 'text-sidebar-muted hover:bg-sidebar-ink/10 hover:text-sidebar-ink',
                     )}
                   >
-                    {active ? (
-                      <span className="absolute inset-y-2 start-0 w-[3px] rounded-full bg-sidebar-ink" />
-                    ) : null}
                     <Icon
                       className={cn(
-                        'size-[19px] shrink-0',
+                        'size-4 shrink-0',
                         active
                           ? 'text-sidebar-ink'
                           : 'text-sidebar-muted group-hover:text-sidebar-ink',
@@ -126,9 +130,9 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
                     />
                     {!collapsed ? (
                       <>
-                        <span className="truncate">{label}</span>
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
                         {item.shortcut ? (
-                          <kbd className="ms-auto rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-sidebar-muted">
+                          <kbd className="shrink-0 rounded-control border border-sidebar-ink/15 bg-sidebar-ink/10 px-2 text-xs font-medium text-sidebar-muted">
                             {item.shortcut}
                           </kbd>
                         ) : null}
@@ -144,20 +148,20 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
 
       <div
         className={cn(
-          'shrink-0 border-t border-white/[0.08] p-3',
+          'shrink-0 border-t border-sidebar-ink/15 p-3',
           collapsed && 'px-2',
         )}
       >
         <div
           className={cn(
-            'flex items-center gap-2.5 rounded-2xl bg-white/[0.06] p-2',
+            'flex items-center gap-2 rounded-card bg-sidebar-ink/10 p-2',
             collapsed && 'flex-col bg-transparent p-0',
           )}
         >
           {!collapsed ? (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[12.5px] font-medium text-sidebar-ink">{userName}</p>
-              <p className="truncate text-[10.5px] text-sidebar-muted">{roleLabel}</p>
+            <div className="min-w-0 flex-1 px-1">
+              <p className="truncate text-sm font-medium text-sidebar-ink">{userName}</p>
+              <p className="truncate text-xs text-sidebar-muted">{roleLabel}</p>
             </div>
           ) : null}
           <button
@@ -165,13 +169,16 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
             aria-label={pinEnabled ? s.sidebar.lockAria : s.sidebar.lockPinHint}
             title={pinEnabled ? s.sidebar.lock : s.sidebar.lockPinHint}
             onClick={handleLock}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-sidebar-muted transition hover:bg-white/[0.08] hover:text-sidebar-ink"
+            className={cn(
+              'flex size-8 shrink-0 items-center justify-center rounded-control text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-ink/10 hover:text-sidebar-ink',
+              SIDEBAR_FOCUS,
+            )}
           >
-            <Lock className="size-4" />
+            <Lock className="size-4" strokeWidth={1.75} />
           </button>
         </div>
         {!collapsed ? (
-          <p className="mt-3 px-1 text-center text-[10px] text-sidebar-muted/80">
+          <p className="mt-3 px-1 text-center text-xs text-sidebar-muted/80">
             Barhomnz v{APP_VERSION} · {s.sidebar.localDataNote}
           </p>
         ) : null}
@@ -181,3 +188,4 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
 }
 
 export default Sidebar
+

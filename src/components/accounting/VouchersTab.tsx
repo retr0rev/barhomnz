@@ -138,10 +138,10 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
       ) : null}
 
       <Card className="overflow-hidden">
-        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
-              <h2 className="font-display text-[16px] font-semibold text-ink">
+              <h2 className="font-display text-base font-semibold text-ink">
                 {s.vouchers.title}
               </h2>
               {data !== null ? (
@@ -233,9 +233,9 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
                       onClick={() => setQ('')}
                       aria-label={s.common.clear}
                       title={s.common.clear}
-                      className="rounded p-0.5 text-muted transition hover:text-ink"
+                      className="rounded-control p-1 text-muted transition hover:text-ink"
                     >
-                      <X className="size-3.5" />
+                      <X className="size-4" />
                     </button>
                   ) : undefined
                 }
@@ -250,7 +250,7 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
                 {s.vouchers.invalidRange}
               </InlineAlert>
             ) : (
-              <span className="text-[11.5px] text-muted">{s.vouchers.subtitle}</span>
+              <span className="text-xs text-muted">{s.vouchers.subtitle}</span>
             )}
             <Button
               variant="ghost"
@@ -265,19 +265,19 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
         </div>
 
         {rangeInvalid ? (
-          <div className="px-4 py-10 text-center text-[12.5px] text-muted sm:px-5">
+          <div className="px-4 py-8 text-center text-xs text-muted sm:px-4">
             {s.vouchers.invalidRange}
           </div>
         ) : showInitialSkeleton ? (
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[1260px] text-start text-sm">
+            <table className="w-full min-w-[1000px] text-start text-sm">
               <tbody>
                 <TableSkeleton rows={6} cols={10} />
               </tbody>
             </table>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={s.vouchers.loadErrorTitle}
               description={accountingErrorText(error, s, s.vouchers.loadErrorDescription)}
@@ -288,7 +288,7 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
         ) : data === null ? null : rows.length === 0 ? (
           filtersActive ? (
             <EmptyState
-              icon={<Search className="size-6" />}
+              icon={<Search className="size-4" />}
               title={s.vouchers.noMatchTitle}
               description={s.vouchers.noMatchDescription}
               action={
@@ -299,7 +299,7 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
             />
           ) : (
             <EmptyState
-              icon={<ReceiptText className="size-6" />}
+              icon={<ReceiptText className="size-4" />}
               title={s.vouchers.emptyTitle}
               description={s.vouchers.emptyDescription}
               action={
@@ -325,43 +325,43 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
           )
         ) : (
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[1460px] text-start text-sm">
+            <table className="w-full min-w-[1120px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                     {s.vouchers.thVoucherNo}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thDate}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thKind}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thParty}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thMethod}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.vouchers.thAmount}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thContraAccount}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {cs.fields.costCenter}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thStatus}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thEntryNo}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.vouchers.thDescription}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                     {s.vouchers.thActions}
                   </th>
                 </tr>
@@ -404,12 +404,12 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
                           type="button"
                           onClick={() => setDetailVoucher(voucher)}
                           aria-label={fill(s.vouchers.viewAria, { no: voucher.voucherNo })}
-                          className="num rounded text-[12.5px] font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="num rounded-control text-xs font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {voucher.voucherNo}
                         </button>
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3 align-top text-[12px] text-muted">
+                      <td className="num whitespace-nowrap px-3 py-3 align-top text-xs text-muted">
                         {formatBusinessDate(voucher.voucherDate, lang)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 align-top">
@@ -418,22 +418,22 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
                         </Badge>
                       </td>
                       <td className="px-3 py-3 align-top">
-                        <p className="text-[12.5px] font-medium text-ink">
+                        <p className="text-xs font-medium text-ink">
                           {voucher.partyName?.trim() || s.common.unnamed}
                         </p>
                         {partyTypeLabel ? (
-                          <p className="mt-0.5 text-[11px] text-muted">{partyTypeLabel}</p>
+                          <p className="mt-1 text-xs text-muted">{partyTypeLabel}</p>
                         ) : null}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 align-top text-[12px] text-ink">
+                      <td className="whitespace-nowrap px-3 py-3 align-top text-xs text-ink">
                         {s.vouchers.methods[voucher.method]}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-end align-top">
-                        <p className="num text-[12.5px] font-semibold text-ink">
+                        <p className="num text-xs font-semibold text-ink">
                           {formatMoney(voucher.amountMinor, voucherCurrency(voucher.currency), lang)}
                         </p>
                         {voucher.currency !== 'USD' ? (
-                          <p className="num mt-0.5 text-[11px] text-muted">
+                          <p className="num mt-1 text-xs text-muted">
                             {fill(s.vouchers.usdEquivalent, {
                               amount: formatUsd(voucher.amountUsdCents, lang),
                             })}
@@ -441,23 +441,23 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
                         ) : null}
                       </td>
                       <td className="px-3 py-3 align-top">
-                        <span className="num inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                        <span className="num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-ink">
                           {voucher.contraAccountCode}
                         </span>
-                        <p className="mt-0.5 max-w-[170px] truncate text-[11px] text-muted" title={contraName}>
+                        <p className="mt-1 max-w-[170px] truncate text-xs text-muted" title={contraName}>
                           {contraName}
                         </p>
                       </td>
                       <td className="px-3 py-3 align-top">
                         {costCenterText ? (
                           <p
-                            className="max-w-[170px] truncate text-[12px] text-ink"
+                            className="max-w-[170px] truncate text-xs text-ink"
                             title={costCenterText}
                           >
                             {costCenterText}
                           </p>
                         ) : (
-                          <span className="text-[12px] text-muted">—</span>
+                          <span className="text-xs text-muted">—</span>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 align-top">
@@ -465,18 +465,18 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
                           {s.vouchers.status[voucher.status]}
                         </Badge>
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3 align-top text-[12px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-3 align-top text-xs text-ink">
                         {voucher.entryNo}
                       </td>
                       <td className="px-3 py-3 align-top">
                         <p
-                          className="max-w-[220px] truncate text-[12.5px] text-ink"
+                          className="max-w-[220px] truncate text-xs text-ink"
                           title={voucher.description}
                         >
                           {voucher.description}
                         </p>
                         {voucher.reference?.trim() ? (
-                          <p className="mt-0.5 max-w-[220px] truncate text-[11px] text-muted">
+                          <p className="mt-1 max-w-[220px] truncate text-xs text-muted">
                             {fill(s.journal.sourceRefLabel, { ref: voucher.reference.trim() })}
                           </p>
                         ) : null}
@@ -524,7 +524,7 @@ export function VouchersTab({ canManage }: { canManage: boolean }) {
         )}
 
         {data !== null && !rangeInvalid ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-[11.5px] text-muted sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-xs text-muted sm:px-4">
             <span className="num">
               {fill(s.vouchers.showingAll, { count: rows.length, total })}
             </span>
@@ -645,7 +645,7 @@ function VoucherReverseModal({
       dismissible={!saving}
       title={s.vouchers.reverseDialog.title}
       description={fill(s.vouchers.reverseDialog.description, { no: voucher.voucherNo })}
-      icon={<RotateCcw className="size-5" />}
+      icon={<RotateCcw className="size-4" />}
       closeLabel={s.vouchers.reverseDialog.cancel}
       footer={
         <>

@@ -439,11 +439,11 @@ export function OpeningEntryModal({
       dismissible={!saving}
       title={s.openingForm.title}
       description={s.openingForm.intro}
-      icon={<BookOpenCheck className="size-5" />}
+      icon={<BookOpenCheck className="size-4" />}
       closeLabel={s.openingForm.cancel}
       footer={
         <>
-          <div className="me-auto hidden items-center gap-2 text-[11.5px] text-muted sm:flex">
+          <div className="me-auto hidden items-center gap-2 text-xs text-muted sm:flex">
             {balanced ? (
               <Badge tone="success" dot>
                 {s.openingForm.balanced}
@@ -476,7 +476,7 @@ export function OpeningEntryModal({
         id={formId}
         onSubmit={(e) => void handleSubmit(e)}
         noValidate
-        className="space-y-5"
+        className="space-y-4"
       >
         <section>
           <SectionTitle>{s.journalDetail.title}</SectionTitle>
@@ -549,8 +549,8 @@ export function OpeningEntryModal({
 
         <section>
           <SectionTitle>{s.openingForm.linesTitle}</SectionTitle>
-          <p className="mb-3 flex items-start gap-1.5 text-[11.5px] leading-5 text-muted">
-            <Info className="mt-0.5 size-3.5 shrink-0" />
+          <p className="mb-3 flex items-start gap-2 text-xs text-muted">
+            <Info className="mt-1 size-4 shrink-0" />
             <span>{s.openingForm.addHint}</span>
           </p>
 
@@ -579,11 +579,11 @@ export function OpeningEntryModal({
               return (
                 <div
                   key={line.key}
-                  className="rounded-2xl border border-line bg-surface-2/40 p-3 sm:p-3.5"
+                  className="rounded-card border border-line bg-surface-2/40 p-3 sm:p-4"
                 >
-                  <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 text-[12px] font-semibold text-ink">
-                      <span className="num flex size-6 items-center justify-center rounded-lg bg-brand-soft text-[11px] font-semibold text-brand">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+                      <span className="num flex size-6 items-center justify-center rounded-control bg-brand-soft text-xs font-semibold text-brand">
                         {n}
                       </span>
                       {fill(s.openingForm.lineLabel, { n })}
@@ -654,7 +654,7 @@ export function OpeningEntryModal({
                         dir="ltr"
                         className="num text-start"
                         leading={
-                          <span className="text-[12px] font-medium text-muted">$</span>
+                          <span className="text-xs font-medium text-muted">$</span>
                         }
                         invalid={!!amountError}
                         disabled={saving}
@@ -677,7 +677,7 @@ export function OpeningEntryModal({
                         dir="ltr"
                         className="num text-start"
                         leading={
-                          <span className="text-[12px] font-medium text-muted">$</span>
+                          <span className="text-xs font-medium text-muted">$</span>
                         }
                         invalid={!!amountError}
                         disabled={saving}
@@ -796,7 +796,7 @@ export function OpeningEntryModal({
             </Button>
             <div className="flex flex-wrap items-center gap-2">
               {!equityAccount ? (
-                <span className="text-[11.5px] text-warning">
+                <span className="text-xs text-warning">
                   {s.openingForm.balanceNoAccount}
                 </span>
               ) : null}
@@ -819,25 +819,25 @@ export function OpeningEntryModal({
           </div>
         </section>
 
-        <section className="rounded-2xl border border-line bg-surface-2/50 p-4">
+        <section className="rounded-card border border-line bg-surface-2/50 p-4">
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
-              <p className="text-[11.5px] text-muted">{s.openingForm.totals}</p>
-              <p className="num mt-0.5 font-display text-[17px] font-semibold leading-7 text-ink">
+            <div className="rounded-control border border-line bg-surface px-4 py-3">
+              <p className="text-xs text-muted">{s.openingForm.totals}</p>
+              <p className="num mt-1 font-display text-base font-semibold text-ink">
                 {formatUsd(totals.debit, lang)}
               </p>
             </div>
-            <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
-              <p className="text-[11.5px] text-muted">{s.openingForm.totalsCredit}</p>
-              <p className="num mt-0.5 font-display text-[17px] font-semibold leading-7 text-ink">
+            <div className="rounded-control border border-line bg-surface px-4 py-3">
+              <p className="text-xs text-muted">{s.openingForm.totalsCredit}</p>
+              <p className="num mt-1 font-display text-base font-semibold text-ink">
                 {formatUsd(totals.credit, lang)}
               </p>
             </div>
-            <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
-              <p className="text-[11.5px] text-muted">{s.openingForm.difference}</p>
+            <div className="rounded-control border border-line bg-surface px-4 py-3">
+              <p className="text-xs text-muted">{s.openingForm.difference}</p>
               <p
                 className={
-                  'num mt-0.5 font-display text-[17px] font-semibold leading-7 ' +
+                  'num mt-1 font-display text-base font-semibold  ' +
                   (totals.difference === 0 ? 'text-muted' : 'text-danger')
                 }
               >
@@ -847,7 +847,7 @@ export function OpeningEntryModal({
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11.5px] leading-5 text-muted">
+            <p className="text-xs text-muted">
               {s.openingForm.balanceHint}
             </p>
             <Badge tone={balanced ? 'success' : 'warning'} dot>
@@ -856,12 +856,12 @@ export function OpeningEntryModal({
           </div>
 
           {totals.invalid ? (
-            <p className="mt-2 text-[11.5px] text-danger">
+            <p className="mt-2 text-xs text-danger">
               {s.openingForm.errors.amountInvalid}
             </p>
           ) : null}
           {errors.totals ? (
-            <p role="alert" className="mt-2 text-[11.5px] font-medium text-danger">
+            <p role="alert" className="mt-2 text-xs font-medium text-danger">
               {errors.totals}
             </p>
           ) : null}

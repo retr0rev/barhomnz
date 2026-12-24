@@ -123,7 +123,7 @@ export function ExitGuard() {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#001b2e]/50 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-overlay p-4 sm:p-6"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="exit-guard-title"
@@ -132,20 +132,20 @@ export function ExitGuard() {
         if (event.target === event.currentTarget) stay()
       }}
     >
-      <div className="w-full max-w-md animate-dialog-in space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-lift">
+      <div className="w-full max-w-md animate-dialog-in space-y-4 rounded-card border border-line bg-surface p-4 shadow-overlay sm:p-6">
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-warning-soft text-warning ring-1 ring-inset ring-warning/20">
+          <span className="grid size-10 shrink-0 place-items-center rounded-control bg-warning-soft text-warning">
             {shiftBlocking ? (
-              <TriangleAlert className="size-5" aria-hidden="true" />
+              <TriangleAlert className="size-4" aria-hidden="true" />
             ) : (
-              <Power className="size-5" aria-hidden="true" />
+              <Power className="size-4" aria-hidden="true" />
             )}
           </span>
           <div className="min-w-0">
             <h2 id="exit-guard-title" className="font-display text-base font-semibold text-ink">
               {shiftBlocking ? t.exitGuard.title : t.exitGuard.closeTitle}
             </h2>
-            <p id="exit-guard-body" className="mt-1 text-sm leading-relaxed text-muted">
+            <p id="exit-guard-body" className="mt-1 text-sm text-muted">
               {shiftBlocking ? t.exitGuard.body : t.exitGuard.closeBody}
             </p>
           </div>

@@ -3852,7 +3852,8 @@ async function exportCsv(db: DatabaseHandle, url: URL, type: ExportType): Promis
   }
 
   const csv = buildCsv(payload.headers, payload.rows);
-  return new Response(csv, {
+  // UTF-8 BOM: Excel on Windows otherwise opens the CSV as ANSI and garbles Arabic.
+  return new Response(`\uFEFF${csv}`, {
     status: 200,
     headers: {
       'content-type': 'text/csv; charset=utf-8',

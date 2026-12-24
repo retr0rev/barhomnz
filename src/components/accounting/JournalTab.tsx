@@ -223,10 +223,10 @@ export function JournalTab({
       ) : null}
 
       <Card className="overflow-hidden">
-        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
-              <h2 className="font-display text-[16px] font-semibold text-ink">
+              <h2 className="font-display text-base font-semibold text-ink">
                 {s.tabs.journal}
               </h2>
               {data !== null ? (
@@ -342,9 +342,9 @@ export function JournalTab({
                       onClick={() => setQ('')}
                       aria-label={s.common.clear}
                       title={s.common.clear}
-                      className="rounded p-0.5 text-muted transition hover:text-ink"
+                      className="rounded-control p-1 text-muted transition hover:text-ink"
                     >
-                      <X className="size-3.5" />
+                      <X className="size-4" />
                     </button>
                   ) : undefined
                 }
@@ -359,7 +359,7 @@ export function JournalTab({
                 {s.journal.invalidRange}
               </InlineAlert>
             ) : (
-              <span className="text-[11.5px] text-muted">{s.journal.filtersTitle}</span>
+              <span className="text-xs text-muted">{s.journal.filtersTitle}</span>
             )}
             <Button
               variant="ghost"
@@ -374,7 +374,7 @@ export function JournalTab({
         </div>
 
         {rangeInvalid ? (
-          <div className="px-4 py-10 text-center text-[12.5px] text-muted sm:px-5">
+          <div className="px-4 py-8 text-center text-xs text-muted sm:px-4">
             {s.journal.invalidRange}
           </div>
         ) : showInitialSkeleton ? (
@@ -386,7 +386,7 @@ export function JournalTab({
             </table>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={s.journal.loadErrorTitle}
               description={accountingErrorText(error, s, s.journal.loadErrorDescription)}
@@ -397,7 +397,7 @@ export function JournalTab({
         ) : data === null ? null : entries.length === 0 ? (
           filtersActive ? (
             <EmptyState
-              icon={<Search className="size-6" />}
+              icon={<Search className="size-4" />}
               title={s.journal.emptyTitle}
               description={s.journal.emptyDescription}
               action={
@@ -408,7 +408,7 @@ export function JournalTab({
             />
           ) : (
             <EmptyState
-              icon={<NotebookPen className="size-6" />}
+              icon={<NotebookPen className="size-4" />}
               title={s.journal.noEntriesTitle}
               description={s.journal.noEntriesDescription}
               action={
@@ -427,29 +427,29 @@ export function JournalTab({
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[1020px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                     {s.journal.thEntryNo}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.journal.thDate}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.journal.thDescription}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.journal.thSource}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.journal.thDebit}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.journal.thCredit}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.journal.thStatus}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                     {s.journal.thActions}
                   </th>
                 </tr>
@@ -461,7 +461,7 @@ export function JournalTab({
                     onClick={() => openDetail(entry.id)}
                     className="cursor-pointer border-t border-line/70 align-middle transition-colors hover:bg-surface-2/50"
                   >
-                    <td className="whitespace-nowrap px-4 py-3.5 align-middle">
+                    <td className="whitespace-nowrap px-4 py-4 align-middle">
                       <button
                         type="button"
                         onClick={(ev) => {
@@ -469,18 +469,18 @@ export function JournalTab({
                           openDetail(entry.id)
                         }}
                         aria-label={fill(s.journal.openAria, { entryNo: entry.entryNo })}
-                        className="num rounded text-[12.5px] font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="num rounded-control text-xs font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {entry.entryNo}
                       </button>
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3.5 align-middle text-[12px] text-muted">
+                    <td className="num whitespace-nowrap px-3 py-4 align-middle text-xs text-muted">
                       {formatBusinessDate(entry.entryDate, lang)}
                     </td>
-                    <td className="px-3 py-3.5 align-middle">
+                    <td className="px-3 py-4 align-middle">
                       <p
                         className={
-                          'max-w-[320px] truncate text-[12.5px] text-ink ' +
+                          'max-w-[320px] truncate text-xs text-ink ' +
                           (entry.voided ? 'line-through opacity-70' : '')
                         }
                         title={entry.description}
@@ -488,20 +488,20 @@ export function JournalTab({
                         {entry.description}
                       </p>
                       {entry.sourceRef ? (
-                        <p className="mt-0.5 max-w-[320px] truncate text-[11px] text-muted">
+                        <p className="mt-1 max-w-[320px] truncate text-xs text-muted">
                           {fill(s.journal.sourceRefLabel, { ref: entry.sourceRef })}
                         </p>
                       ) : null}
                       {entry.note ? (
                         <p
-                          className="mt-0.5 max-w-[320px] truncate text-[11px] text-muted"
+                          className="mt-1 max-w-[320px] truncate text-xs text-muted"
                           title={entry.note}
                         >
                           {entry.note}
                         </p>
                       ) : null}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3.5 align-middle">
+                    <td className="whitespace-nowrap px-3 py-4 align-middle">
                       <Badge
                         tone={
                           entry.isReversal
@@ -514,13 +514,13 @@ export function JournalTab({
                         {sourceTypeLabel(entry.sourceType, s)}
                       </Badge>
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] text-ink">
+                    <td className="num whitespace-nowrap px-3 py-4 text-end align-middle text-xs text-ink">
                       {formatUsd(entry.totalDebitUsdCents, lang)}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] text-ink">
+                    <td className="num whitespace-nowrap px-3 py-4 text-end align-middle text-xs text-ink">
                       {formatUsd(entry.totalCreditUsdCents, lang)}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3.5 align-middle">
+                    <td className="whitespace-nowrap px-3 py-4 align-middle">
                       <div className="flex flex-wrap items-center gap-1">
                         <Badge tone={entry.sourceType === null ? 'brand' : 'neutral'}>
                           {entry.sourceType === null
@@ -535,7 +535,7 @@ export function JournalTab({
                         ) : null}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-end align-middle">
+                    <td className="whitespace-nowrap px-4 py-4 text-end align-middle">
                       <Button
                         variant="ghost"
                         size="icon-sm"
@@ -558,10 +558,10 @@ export function JournalTab({
 
         {data !== null && !rangeInvalid ? (
           <div
-            className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-5"
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-4"
             aria-label={s.journal.pageAria}
           >
-            <p className="num text-[12px] text-muted">
+            <p className="num text-xs text-muted">
               {total === 0
                 ? s.journal.pageInfoEmpty
                 : fill(s.journal.pageInfo, {
@@ -570,7 +570,7 @@ export function JournalTab({
                     total,
                   })}
             </p>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <Button
                 variant="secondary"
                 size="sm"
@@ -683,7 +683,7 @@ function JournalDetailModal({
           ? fill(s.journalDetail.description, { entryNo: entry.entryNo })
           : s.journalDetail.loading
       }
-      icon={<NotebookPen className="size-5" />}
+      icon={<NotebookPen className="size-4" />}
       closeLabel={s.journalDetail.close}
       footer={
         <>
@@ -707,11 +707,11 @@ function JournalDetailModal({
         <div className="space-y-4" aria-busy="true">
           <div className="grid gap-3 sm:grid-cols-2">
             {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-14 rounded-xl" />
+              <Skeleton key={i} className="h-14 rounded-control" />
             ))}
           </div>
-          <Skeleton className="h-48 rounded-2xl" />
-          <p className="text-center text-[12px] text-muted">{s.journalDetail.loading}</p>
+          <Skeleton className="h-48 rounded-card" />
+          <p className="text-center text-xs text-muted">{s.journalDetail.loading}</p>
         </div>
       ) : error !== null && entry === null ? (
         <InlineAlert
@@ -751,27 +751,27 @@ function JournalDetailModal({
           ) : null}
 
           <dl className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-              <dt className="text-[11px] text-muted">{s.journalDetail.entryNo}</dt>
-              <dd className="num mt-0.5 text-[12.5px] font-semibold text-ink">
+            <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2">
+              <dt className="text-xs text-muted">{s.journalDetail.entryNo}</dt>
+              <dd className="num mt-1 text-xs font-semibold text-ink">
                 {entry.entryNo}
               </dd>
             </div>
-            <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-              <dt className="text-[11px] text-muted">{s.journalDetail.date}</dt>
-              <dd className="num mt-0.5 text-[12.5px] text-ink">
+            <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2">
+              <dt className="text-xs text-muted">{s.journalDetail.date}</dt>
+              <dd className="num mt-1 text-xs text-ink">
                 {formatBusinessDate(entry.entryDate, lang)}
               </dd>
             </div>
-            <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2 sm:col-span-2">
-              <dt className="text-[11px] text-muted">{s.journalDetail.descriptionLabel}</dt>
-              <dd className="mt-0.5 text-[13px] font-medium text-ink">
+            <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2 sm:col-span-2">
+              <dt className="text-xs text-muted">{s.journalDetail.descriptionLabel}</dt>
+              <dd className="mt-1 text-sm font-medium text-ink">
                 {entry.description}
               </dd>
             </div>
-            <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-              <dt className="text-[11px] text-muted">{s.journalDetail.source}</dt>
-              <dd className="mt-1 flex flex-wrap items-center gap-1.5">
+            <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2">
+              <dt className="text-xs text-muted">{s.journalDetail.source}</dt>
+              <dd className="mt-1 flex flex-wrap items-center gap-2">
                 <Badge
                   tone={
                     entry.isReversal
@@ -784,15 +784,15 @@ function JournalDetailModal({
                   {sourceTypeLabel(entry.sourceType, s)}
                 </Badge>
                 {entry.sourceRef ? (
-                  <span className="text-[12px] text-ink">
+                  <span className="text-xs text-ink">
                     {s.journalDetail.sourceRef}: {entry.sourceRef}
                   </span>
                 ) : null}
               </dd>
             </div>
-            <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-              <dt className="text-[11px] text-muted">{s.journalDetail.status}</dt>
-              <dd className="mt-1 flex flex-wrap items-center gap-1.5">
+            <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2">
+              <dt className="text-xs text-muted">{s.journalDetail.status}</dt>
+              <dd className="mt-1 flex flex-wrap items-center gap-2">
                 <Badge tone={entry.sourceType === null ? 'brand' : 'neutral'}>
                   {entry.sourceType === null ? s.journal.manualBadge : s.journal.autoBadge}
                 </Badge>
@@ -804,22 +804,22 @@ function JournalDetailModal({
                 ) : null}
               </dd>
             </div>
-            <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-              <dt className="text-[11px] text-muted">{s.journalDetail.createdBy}</dt>
-              <dd className="mt-0.5 text-[12.5px] text-ink">
+            <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2">
+              <dt className="text-xs text-muted">{s.journalDetail.createdBy}</dt>
+              <dd className="mt-1 text-xs text-ink">
                 {entry.createdBy || s.common.unknown}
               </dd>
             </div>
-            <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-              <dt className="text-[11px] text-muted">{s.journalDetail.createdAt}</dt>
-              <dd className="num mt-0.5 text-[12.5px] text-ink">
+            <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2">
+              <dt className="text-xs text-muted">{s.journalDetail.createdAt}</dt>
+              <dd className="num mt-1 text-xs text-ink">
                 {formatDateTime(entry.createdAt, lang) || '—'}
               </dd>
             </div>
             {entry.note ? (
-              <div className="rounded-xl border border-line bg-surface-2/40 px-3 py-2 sm:col-span-2">
-                <dt className="text-[11px] text-muted">{s.journalDetail.note}</dt>
-                <dd className="mt-0.5 whitespace-pre-wrap text-[12.5px] leading-6 text-ink">
+              <div className="rounded-control border border-line bg-surface-2/40 px-3 py-2 sm:col-span-2">
+                <dt className="text-xs text-muted">{s.journalDetail.note}</dt>
+                <dd className="mt-1 whitespace-pre-wrap text-xs text-ink">
                   {entry.note}
                 </dd>
               </div>
@@ -828,33 +828,33 @@ function JournalDetailModal({
 
           <section>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-[13px] font-semibold text-ink">
+              <h3 className="font-display text-sm font-semibold text-ink">
                 {s.journalDetail.linesTitle}
               </h3>
               <Badge tone={balanced ? 'success' : 'danger'} dot>
                 {balanced ? s.journalDetail.balanced : s.journalDetail.unbalanced}
               </Badge>
             </div>
-            <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
+            <div className="thin-scroll overflow-x-auto rounded-card border border-line">
               <table className="w-full min-w-[800px] text-start text-sm">
                 <thead>
-                  <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <tr className="bg-surface-2/60 text-xs text-muted">
+                    <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                       {s.journalDetail.thAccount}
                     </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                    <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                       {s.journalDetail.thMemo}
                     </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                    <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                       {s.journalDetail.thParty}
                     </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                    <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                       {cs.fields.costCenter}
                     </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                    <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                       {s.journalDetail.thDebit}
                     </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                    <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                       {s.journalDetail.thCredit}
                     </th>
                   </tr>
@@ -882,25 +882,25 @@ function JournalDetailModal({
                       : ''
                     return (
                       <tr key={line.id} className="border-t border-line/70 align-top">
-                        <td className="px-3 py-2.5">
-                          <span className="num inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                        <td className="px-3 py-3">
+                          <span className="num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-ink">
                             {line.accountCode}
                           </span>
-                          <p className="mt-1 text-[12.5px] text-ink">{accountName}</p>
+                          <p className="mt-1 text-xs text-ink">{accountName}</p>
                         </td>
-                        <td className="px-3 py-2.5 text-[12px] text-muted">
+                        <td className="px-3 py-3 text-xs text-muted">
                           {line.memo || '—'}
                         </td>
-                        <td className="px-3 py-2.5 text-[12px] text-ink">
+                        <td className="px-3 py-3 text-xs text-ink">
                           {party || '—'}
                         </td>
-                        <td className="px-3 py-2.5 text-[12px] text-ink">
+                        <td className="px-3 py-3 text-xs text-ink">
                           {costCenterText || '—'}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                           {line.debitUsdCents > 0 ? formatUsd(line.debitUsdCents, lang) : '—'}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                           {line.creditUsdCents > 0 ? formatUsd(line.creditUsdCents, lang) : '—'}
                         </td>
                       </tr>
@@ -909,13 +909,13 @@ function JournalDetailModal({
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-line bg-surface-2/60">
-                    <td colSpan={4} className="px-3 py-2.5 text-[12px] font-semibold text-ink">
+                    <td colSpan={4} className="px-3 py-3 text-xs font-semibold text-ink">
                       {s.journalDetail.totals}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                    <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                       {formatUsd(entry.totalDebitUsdCents, lang)}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                    <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                       {formatUsd(entry.totalCreditUsdCents, lang)}
                     </td>
                   </tr>
@@ -1007,7 +1007,7 @@ function ReverseEntryModal({
       description={fill(s.journalDetail.reverseDialog.description, {
         entryNo: entry.entryNo,
       })}
-      icon={<RotateCcw className="size-5" />}
+      icon={<RotateCcw className="size-4" />}
       closeLabel={s.journalDetail.reverseDialog.cancel}
       footer={
         <>

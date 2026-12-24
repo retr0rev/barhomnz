@@ -199,16 +199,6 @@ function localizedName(
   return chosen || fallback
 }
 
-/** Tint derived from the category colour stored in the database. */
-function categorySoft(color: string | null | undefined, percent = 14): string {
-  return `color-mix(in srgb, ${color || 'var(--brand)'} ${percent}%, transparent)`
-}
-
-/** Category colour that stays legible on both light and dark surfaces. */
-function categoryInk(color: string | null | undefined): string {
-  return color ? `color-mix(in srgb, ${color} 72%, var(--ink))` : 'var(--brand)'
-}
-
 function priceEquivalents(usdCents: number, rates: AppRates | null, lang: Lang): string[] {
   const parts: string[] = []
   const rate = rates?.SYP
@@ -346,8 +336,8 @@ function todayStamp(): string {
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <div className="mb-3 flex items-center gap-2.5">
-      <h3 className="font-display text-[13px] font-semibold text-ink">{children}</h3>
+    <div className="mb-3 flex items-center gap-3">
+      <h3 className="font-display text-sm font-semibold text-ink">{children}</h3>
       <span className="h-px flex-1 bg-line" aria-hidden="true" />
     </div>
   )
@@ -358,12 +348,12 @@ function Equivalents({ parts, className }: { parts: string[]; className?: string
   return (
     <span
       className={cn(
-        'flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted',
+        'flex flex-wrap items-center gap-x-2 gap-y-1 text-xs  text-muted',
         className,
       )}
     >
       {parts.map((part, index) => (
-        <span key={index} className="inline-flex items-center gap-1.5">
+        <span key={index} className="inline-flex items-center gap-2">
           {index > 0 ? (
             <span className="opacity-50" aria-hidden="true">
               ·
@@ -390,16 +380,16 @@ function InlineRefreshError({
   return (
     <div
       role="alert"
-      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-2.5 text-[12px] text-danger"
+      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
     >
-      <span className="inline-flex items-center gap-1.5">
+      <span className="inline-flex items-center gap-2">
         <CircleAlert className="size-4 shrink-0" />
         {fill(s.refreshError, { message })}
       </span>
       <Button
         variant="ghost"
         size="sm"
-        icon={<RefreshCw className="size-3.5" />}
+        icon={<RefreshCw className="size-4" />}
         onClick={onRetry}
         className="h-8 text-danger hover:bg-danger-soft"
       >
@@ -678,7 +668,7 @@ export default function ProductsPage({
   const outHint = stats.out === 0 ? s.stats.outHintNone : s.stats.outHintSome
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1500px]">
         <PageHeader
           title={s.title}
@@ -729,7 +719,7 @@ export default function ProductsPage({
         {fatalError ? (
           <Card>
             <EmptyState
-              icon={<TriangleAlert className="size-6" />}
+              icon={<TriangleAlert className="size-4" />}
               title={s.loadErrorTitle}
               description={error ?? undefined}
               action={
@@ -750,7 +740,7 @@ export default function ProductsPage({
                 label={s.stats.activeCount}
                 countValue={stats.activeCount}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<Boxes className="size-5" />}
+                icon={<Boxes className="size-4" />}
                 tone="brand"
                 loading={showSkeleton}
                 hint={
@@ -764,7 +754,7 @@ export default function ProductsPage({
               <StatCard
                 label={s.stats.costValue}
                 value={<span className="num">{formatMoney(stats.cost, 'USD', lang)}</span>}
-                icon={<Warehouse className="size-5" />}
+                icon={<Warehouse className="size-4" />}
                 tone="info"
                 loading={showSkeleton}
                 hint={
@@ -779,7 +769,7 @@ export default function ProductsPage({
                 label={s.stats.lowCount}
                 countValue={stats.low}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<TriangleAlert className="size-5" />}
+                icon={<TriangleAlert className="size-4" />}
                 tone="warning"
                 loading={showSkeleton}
                 hint={showSkeleton ? loadingHint : lowHint}
@@ -788,7 +778,7 @@ export default function ProductsPage({
                 label={s.stats.outCount}
                 countValue={stats.out}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<PackageX className="size-5" />}
+                icon={<PackageX className="size-4" />}
                 tone="danger"
                 loading={showSkeleton}
                 hint={showSkeleton ? loadingHint : outHint}
@@ -796,10 +786,10 @@ export default function ProductsPage({
             </div>
 
             <Card className="mt-4 overflow-hidden">
-              <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <h2 className="font-display text-[16px] font-semibold text-ink">
+                    <h2 className="font-display text-base font-semibold text-ink">
                       {s.listTitle}
                     </h2>
                     <Badge tone="neutral" className="num">
@@ -811,7 +801,7 @@ export default function ProductsPage({
                     aria-pressed={showArchived}
                     onClick={() => setShowArchived((v) => !v)}
                     className={cn(
-                      'inline-flex h-9 items-center gap-2 rounded-xl border px-3 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'inline-flex h-10 items-center gap-2 rounded-control border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       showArchived
                         ? 'border-brand/25 bg-brand-soft text-brand'
                         : 'border-line bg-surface text-muted hover:bg-surface-2 hover:text-ink',
@@ -821,7 +811,7 @@ export default function ProductsPage({
                     {s.showArchived}
                     <span
                       className={cn(
-                        'num inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-5',
+                        'num inline-flex min-w-5 items-center justify-center rounded-control px-2 text-xs ',
                         showArchived
                           ? 'bg-surface/70 text-brand'
                           : 'bg-surface-2 text-muted',
@@ -832,7 +822,7 @@ export default function ProductsPage({
                   </button>
                 </div>
 
-                <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                   <Input
                     leading={<Search className="size-4" />}
                     wrapperClassName="min-w-[220px] flex-1"
@@ -874,12 +864,12 @@ export default function ProductsPage({
                         {
                           value: 'table',
                           label: s.viewTable,
-                          icon: <Table2 className="size-3.5" />,
+                          icon: <Table2 className="size-4" />,
                         },
                         {
                           value: 'tree',
                           label: s.viewTree,
-                          icon: <ListTree className="size-3.5" />,
+                          icon: <ListTree className="size-4" />,
                         },
                       ]}
                     />
@@ -889,7 +879,7 @@ export default function ProductsPage({
 
               {!showSkeleton && products.length === 0 ? (
                 <EmptyState
-                  icon={<PackagePlus className="size-6" />}
+                  icon={<PackagePlus className="size-4" />}
                   title={s.emptyCatalogTitle}
                   description={s.emptyCatalogDesc}
                   action={
@@ -903,7 +893,7 @@ export default function ProductsPage({
                 />
               ) : !showSkeleton && filtered.length === 0 ? (
                 <EmptyState
-                  icon={<PackageSearch className="size-6" />}
+                  icon={<PackageSearch className="size-4" />}
                   title={s.emptyFilteredTitle}
                   description={s.emptyFilteredDesc}
                   action={
@@ -935,7 +925,7 @@ export default function ProductsPage({
                 showSkeleton ? (
                   <div className="space-y-2 p-4" aria-hidden="true">
                     {Array.from({ length: 5 }).map((_, i) => (
-                      <Skeleton key={i} className="h-12 rounded-2xl" />
+                      <Skeleton key={i} className="h-12 rounded-card" />
                     ))}
                   </div>
                 ) : (
@@ -952,23 +942,23 @@ export default function ProductsPage({
                 <div className="thin-scroll overflow-x-auto px-2 pb-2">
                   <table className="w-full min-w-[980px] text-start">
                     <thead>
-                      <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <tr className="bg-surface-2/60 text-xs text-muted">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {s.thProduct}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {s.thCategory}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {s.thPrice}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {s.thStock}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {s.thStatus}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                           {s.thActions}
                         </th>
                       </tr>
@@ -1021,31 +1011,27 @@ export default function ProductsPage({
                                       src={productImageUrl(p.id, p.imageUpdatedAt)}
                                       alt=""
                                       loading="lazy"
-                                      className="size-10 shrink-0 rounded-[13px] border border-line bg-surface-2 object-cover"
+                                      className="size-10 shrink-0 rounded-card border border-line bg-surface-2 object-cover"
                                     />
                                   ) : (
                                     <span
-                                      className="flex size-10 shrink-0 items-center justify-center rounded-[13px]"
-                                      style={{
-                                        backgroundColor: categorySoft(p.categoryColor, 14),
-                                        color: categoryInk(p.categoryColor),
-                                      }}
+                                      className="flex size-10 shrink-0 items-center justify-center rounded-card bg-surface-2 text-muted"
                                       aria-hidden="true"
                                     >
-                                      <CategoryIcon name={p.categoryIcon} className="size-[19px]" />
+                                      <CategoryIcon name={p.categoryIcon} className="size-4" />
                                     </span>
                                   )}
                                   <div className="min-w-0">
                                     <p
                                       className={cn(
-                                        'max-w-[240px] truncate text-[13px] font-medium text-ink xl:max-w-[280px]',
+                                        'max-w-[240px] truncate text-sm font-medium text-ink xl:max-w-[280px]',
                                         archived && 'text-muted',
                                       )}
                                       title={name}
                                     >
                                       {name}
                                     </p>
-                                    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted">
+                                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                                       <span dir="ltr" className="num">
                                         {p.sku}
                                       </span>
@@ -1059,7 +1045,7 @@ export default function ProductsPage({
                                             className="num inline-flex items-center gap-1"
                                             title={fill(s.barcodeTitle, { code: p.barcode })}
                                           >
-                                            <Barcode className="size-3 shrink-0" />
+                                            <Barcode className="size-4 shrink-0" />
                                             {p.barcode}
                                           </span>
                                         </>
@@ -1072,37 +1058,36 @@ export default function ProductsPage({
                                 {catName ? (
                                   <Badge
                                     tone="neutral"
-                                    className="gap-1.5 bg-surface-2/70 font-medium text-ink"
+                                    className="gap-2 bg-surface-2/70 font-medium text-ink"
                                   >
                                     <span
-                                      className="size-1.5 shrink-0 rounded-full"
-                                      style={{ backgroundColor: categoryInk(p.categoryColor) }}
+                                      className="size-1.5 shrink-0 rounded-full bg-muted"
                                       aria-hidden="true"
                                     />
                                     <span className="max-w-[150px] truncate">{catName}</span>
                                   </Badge>
                                 ) : (
-                                  <span className="text-[11.5px] text-muted">{s.uncategorized}</span>
+                                  <span className="text-xs text-muted">{s.uncategorized}</span>
                                 )}
                               </td>
                               <td className="px-3 py-3 align-middle">
                                 <p
                                   className={cn(
-                                    'num text-[13px] font-semibold text-ink',
+                                    'num text-sm font-semibold text-ink',
                                     archived && 'text-muted',
                                   )}
                                 >
                                   {formatMoney(p.salePriceUsdCents ?? 0, 'USD', lang)}
                                 </p>
-                                <Equivalents parts={saleEquivParts} className="mt-0.5" />
+                                <Equivalents parts={saleEquivParts} className="mt-1" />
                                 {typeof p.wholesalePriceUsdCents === 'number' ? (
-                                  <p className="num mt-0.5 text-[10.5px] leading-4 text-brand">
+                                  <p className="num mt-1 text-xs text-brand">
                                     {fill(s.wholesaleLabel, {
                                       value: formatMoney(p.wholesalePriceUsdCents, 'USD', lang),
                                     })}
                                   </p>
                                 ) : null}
-                                <p className="num mt-0.5 text-[10.5px] leading-4 text-muted">
+                                <p className="num mt-1 text-xs text-muted">
                                   {fill(s.costLabel, {
                                     value: formatMoney(p.costUsdCents ?? 0, 'USD', lang),
                                   })}
@@ -1114,7 +1099,7 @@ export default function ProductsPage({
                                     <span
                                       dir="ltr"
                                       className={cn(
-                                        'num text-[13px] font-semibold',
+                                        'num text-sm font-semibold',
                                         st === 'out'
                                           ? 'text-danger'
                                           : st === 'low'
@@ -1124,11 +1109,11 @@ export default function ProductsPage({
                                     >
                                       {formatQty(p.onHand, lang)}
                                     </span>
-                                    <span className="text-[11px] text-muted">
+                                    <span className="text-xs text-muted">
                                       {tr(UNIT_LABELS[baseUnit], lang)}
                                     </span>
                                   </span>
-                                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                     <Badge
                                       tone={
                                         st === 'out'
@@ -1146,7 +1131,7 @@ export default function ProductsPage({
                                           : s.stockIn}
                                     </Badge>
                                     {st === 'low' ? (
-                                      <span className="num text-[10.5px] text-muted">
+                                      <span className="num text-xs text-muted">
                                         {fill(s.thresholdLabel, {
                                           value: formatQty(threshold, lang),
                                         })}
@@ -1158,12 +1143,12 @@ export default function ProductsPage({
                               <td className="px-3 py-3 align-middle">
                                 {archived ? (
                                   <Badge tone="neutral" className="gap-1">
-                                    <Archive className="size-3" />
+                                    <Archive className="size-4" />
                                     {s.statusArchived}
                                   </Badge>
                                 ) : p.isFavorite ? (
                                   <Badge tone="accent" className="gap-1">
-                                    <Star className="size-3 fill-current" />
+                                    <Star className="size-4 fill-current" />
                                     {s.statusFavorite}
                                   </Badge>
                                 ) : (
@@ -1173,7 +1158,7 @@ export default function ProductsPage({
                                 )}
                               </td>
                               <td className="px-3 py-3 align-middle">
-                                <div className="flex items-center justify-end gap-0.5">
+                                <div className="flex items-center justify-end gap-1">
                                   <Button
                                     variant="ghost"
                                     size="icon-sm"
@@ -1290,7 +1275,7 @@ export default function ProductsPage({
         }}
         onConfirm={() => void confirmArchive()}
       >
-        <p className="text-[12.5px] leading-6 text-muted">{s.archiveDialog.body}</p>
+        <p className="text-xs text-muted">{s.archiveDialog.body}</p>
       </ConfirmDialog>
     </div>
   )
@@ -1333,7 +1318,7 @@ function ProductTreeView({
         nameAr: p.categoryNameAr ?? null,
         nameEn: p.categoryNameEn ?? null,
         active: true,
-        color: p.categoryColor ?? '#1d3f58',
+        color: p.categoryColor ?? CATEGORY_COLORS[2],
         icon: p.categoryIcon ?? 'package',
         sortOrder: 0,
         parentId: null,
@@ -1437,7 +1422,7 @@ function ProductTreeView({
             }
           }}
           className={cn(
-            'flex cursor-pointer items-center gap-3 rounded-xl border border-transparent px-2 py-2 transition-colors hover:border-line hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'flex cursor-pointer items-center gap-3 rounded-control border border-transparent px-2 py-2 transition-colors hover:border-line hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             archived && 'opacity-70',
           )}
         >
@@ -1446,48 +1431,44 @@ function ProductTreeView({
               src={productImageUrl(p.id, p.imageUpdatedAt)}
               alt=""
               loading="lazy"
-              className="size-9 shrink-0 rounded-[11px] border border-line bg-surface-2 object-cover"
+              className="size-8 shrink-0 rounded-control border border-line bg-surface-2 object-cover"
             />
           ) : (
             <span
-              className="flex size-9 shrink-0 items-center justify-center rounded-[11px]"
-              style={{
-                backgroundColor: categorySoft(p.categoryColor, 14),
-                color: categoryInk(p.categoryColor),
-              }}
+              className="flex size-8 shrink-0 items-center justify-center rounded-control bg-surface-2 text-muted"
               aria-hidden="true"
             >
-              <CategoryIcon name={p.categoryIcon} className="size-[17px]" />
+              <CategoryIcon name={p.categoryIcon} className="size-4" />
             </span>
           )}
           <span className="min-w-0 flex-1">
             <span
               className={cn(
-                'block max-w-[280px] truncate text-[12.5px] font-medium text-ink',
+                'block max-w-[280px] truncate text-xs font-medium text-ink',
                 archived && 'text-muted',
               )}
               title={name}
             >
               {name}
             </span>
-            <span dir="ltr" className="num mt-0.5 block text-[10.5px] leading-4 text-muted">
+            <span dir="ltr" className="num mt-1 block text-xs text-muted">
               {p.sku}
             </span>
           </span>
           <span className="num inline-flex shrink-0 items-baseline gap-1">
             <span
               className={cn(
-                'text-[12.5px] font-semibold',
+                'text-xs font-semibold',
                 st === 'out' ? 'text-danger' : st === 'low' ? 'text-warning' : 'text-ink',
               )}
             >
               {formatQty(p.onHand, lang)}
             </span>
-            <span className="text-[10.5px] text-muted">
+            <span className="text-xs text-muted">
               {tr(UNIT_LABELS[baseUnit], lang)}
             </span>
           </span>
-          <span className="num w-24 shrink-0 text-end text-[12.5px] font-semibold text-ink">
+          <span className="num w-24 shrink-0 text-end text-xs font-semibold text-ink">
             {formatMoney(p.salePriceUsdCents ?? 0, 'USD', lang)}
           </span>
         </div>
@@ -1504,9 +1485,9 @@ function ProductTreeView({
     return (
       <li
         key={cat.id}
-        className="overflow-hidden rounded-2xl border border-line/70 bg-surface"
+        className="overflow-hidden rounded-card border border-line/70 bg-surface"
       >
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+        <div className="flex flex-wrap items-center gap-2 px-3 py-3">
           <button
             type="button"
             aria-expanded={!isCollapsed}
@@ -1521,7 +1502,7 @@ function ProductTreeView({
                 : fill(s.tree.collapseAria, { name })
             }
             onClick={() => toggle(cat.id)}
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {isCollapsed ? (
               <ChevronRight
@@ -1532,17 +1513,13 @@ function ProductTreeView({
             )}
           </button>
           <span
-            className="flex size-8 shrink-0 items-center justify-center rounded-xl"
-            style={{
-              backgroundColor: categorySoft(cat.color, 14),
-              color: categoryInk(cat.color),
-            }}
+            className="flex size-8 shrink-0 items-center justify-center rounded-control bg-surface-2 text-muted"
             aria-hidden="true"
           >
-            <CategoryIcon name={cat.icon} className="size-[17px]" />
+            <CategoryIcon name={cat.icon} className="size-4" />
           </span>
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <span className="truncate text-[13px] font-semibold text-ink" title={name}>
+            <span className="truncate text-sm font-semibold text-ink" title={name}>
               {name}
             </span>
             <Badge tone="neutral" className="num">
@@ -1558,13 +1535,13 @@ function ProductTreeView({
         {!isCollapsed ? (
           <div className="border-t border-line/70 px-3 py-2">
             {ownProducts.length === 0 && childCats.length === 0 ? (
-              <p className="px-2 py-1.5 text-[11.5px] text-muted">{s.tree.emptyCategory}</p>
+              <p className="px-2 py-2 text-xs text-muted">{s.tree.emptyCategory}</p>
             ) : null}
             {ownProducts.length > 0 ? (
               <ul className="space-y-1">{ownProducts.map((p) => renderProduct(p))}</ul>
             ) : null}
             {childCats.length > 0 ? (
-              <ul className="mt-1.5 space-y-1.5 ps-4">{childCats.map((child) => renderNode(child))}</ul>
+              <ul className="mt-2 space-y-2 ps-4">{childCats.map((child) => renderNode(child))}</ul>
             ) : null}
           </div>
         ) : null}
@@ -1579,8 +1556,8 @@ function ProductTreeView({
       <ul className="space-y-2">
         {model.roots.map((root) => renderNode(root))}
         {model.uncategorizedCount > 0 || products.length === 0 ? (
-          <li className="overflow-hidden rounded-2xl border border-dashed border-line bg-surface-2/30">
-            <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+          <li className="overflow-hidden rounded-card border border-dashed border-line bg-surface-2/30">
+            <div className="flex flex-wrap items-center gap-2 px-3 py-3">
               <button
                 type="button"
                 aria-expanded={!uncategorizedCollapsed}
@@ -1590,7 +1567,7 @@ function ProductTreeView({
                     : fill(s.tree.collapseAria, { name: s.tree.uncategorized })
                 }
                 onClick={() => toggle(UNCATEGORIZED_KEY)}
-                className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {uncategorizedCollapsed ? (
                   <ChevronRight
@@ -1601,13 +1578,13 @@ function ProductTreeView({
                 )}
               </button>
               <span
-                className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-muted"
+                className="flex size-8 shrink-0 items-center justify-center rounded-control bg-surface-2 text-muted"
                 aria-hidden="true"
               >
                 <Tags className="size-4" />
               </span>
               <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <span className="truncate text-[13px] font-semibold text-ink">
+                <span className="truncate text-sm font-semibold text-ink">
                   {s.tree.uncategorized}
                 </span>
                 <Badge tone="neutral" className="num">
@@ -1625,7 +1602,7 @@ function ProductTreeView({
             {!uncategorizedCollapsed ? (
               <div className="border-t border-line/70 px-3 py-2">
                 {model.uncategorized.length === 0 ? (
-                  <p className="px-2 py-1.5 text-[11.5px] text-muted">
+                  <p className="px-2 py-2 text-xs text-muted">
                     {s.tree.emptyCategory}
                   </p>
                 ) : (
@@ -1651,38 +1628,38 @@ function ProductTableSkeleton() {
     <>
       {Array.from({ length: 6 }).map((_, i) => (
         <tr key={i} className="border-t border-line/70">
-          <td className="px-3 py-3.5">
+          <td className="px-3 py-4">
             <div className="flex items-center gap-3">
-              <Skeleton className="size-10 shrink-0 rounded-[13px]" />
-              <div className="space-y-1.5">
+              <Skeleton className="size-4 shrink-0 rounded-card" />
+              <div className="space-y-2">
                 <Skeleton className="h-3.5 w-36" />
                 <Skeleton className="h-2.5 w-24" />
               </div>
             </div>
           </td>
-          <td className="px-3 py-3.5">
-            <Skeleton className="h-5 w-20 rounded-full" />
+          <td className="px-3 py-4">
+            <Skeleton className="h-5 w-20 rounded-control" />
           </td>
-          <td className="px-3 py-3.5">
-            <div className="space-y-1.5">
+          <td className="px-3 py-4">
+            <div className="space-y-2">
               <Skeleton className="h-3.5 w-20" />
               <Skeleton className="h-2.5 w-24" />
             </div>
           </td>
-          <td className="px-3 py-3.5">
-            <div className="space-y-1.5">
+          <td className="px-3 py-4">
+            <div className="space-y-2">
               <Skeleton className="h-3.5 w-16" />
-              <Skeleton className="h-5 w-14 rounded-full" />
+              <Skeleton className="h-5 w-14 rounded-control" />
             </div>
           </td>
-          <td className="px-3 py-3.5">
-            <Skeleton className="h-5 w-14 rounded-full" />
+          <td className="px-3 py-4">
+            <Skeleton className="h-5 w-14 rounded-control" />
           </td>
-          <td className="px-3 py-3.5">
+          <td className="px-3 py-4">
             <div className="flex justify-end gap-1">
-              <Skeleton className="size-8 rounded-[10px]" />
-              <Skeleton className="size-8 rounded-[10px]" />
-              <Skeleton className="size-8 rounded-[10px]" />
+              <Skeleton className="size-4 rounded-control" />
+              <Skeleton className="size-4 rounded-control" />
+              <Skeleton className="size-4 rounded-control" />
             </div>
           </td>
         </tr>
@@ -2173,18 +2150,18 @@ function ProductFormModal({
         loading={deleting}
         onConfirm={() => void handleDelete()}
       >
-        <p className="text-[12.5px] leading-6 text-muted">{s.form.deleteBody}</p>
+        <p className="text-xs text-muted">{s.form.deleteBody}</p>
       </ConfirmDialog>
     )
   }
 
   const saleHint = (
-    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span>{s.form.saleHintEquiv}</span>
       {salePreviewValid ? (
         salePreviewParts.length > 0 ? (
           salePreviewParts.map((part, index) => (
-            <span key={index} className="inline-flex items-center gap-1.5">
+            <span key={index} className="inline-flex items-center gap-2">
               {index > 0 ? (
                 <span className="opacity-50" aria-hidden="true">
                   ·
@@ -2201,7 +2178,7 @@ function ProductFormModal({
       ) : (
         <span>—</span>
       )}
-      <span className="text-[10.5px]">{s.form.saleHintRates}</span>
+      <span className="text-xs">{s.form.saleHintRates}</span>
     </span>
   )
 
@@ -2213,7 +2190,7 @@ function ProductFormModal({
       dismissible={!saving && !deleting}
       title={isEdit ? s.form.editTitle : s.form.createTitle}
       description={isEdit ? s.form.editDesc : s.form.createDesc}
-      icon={isEdit ? <Pencil className="size-5" /> : <PackagePlus className="size-5" />}
+      icon={isEdit ? <Pencil className="size-4" /> : <PackagePlus className="size-4" />}
       closeLabel={s.form.cancel}
       footer={
         <>
@@ -2228,7 +2205,7 @@ function ProductFormModal({
               {s.form.delete}
             </Button>
           ) : (
-            <p className="me-auto hidden text-[11.5px] text-muted sm:block">
+            <p className="me-auto hidden text-xs text-muted sm:block">
               {s.form.requiredNote}
             </p>
           )}
@@ -2250,7 +2227,7 @@ function ProductFormModal({
         id="product-form"
         onSubmit={(e) => void handleSubmit(e)}
         noValidate
-        className="space-y-5"
+        className="space-y-4"
       >
         <section>
           <SectionTitle>{s.form.sectionBasic}</SectionTitle>
@@ -2281,7 +2258,7 @@ function ProductFormModal({
               <Input
                 id="product-name-en"
                 dir="ltr"
-                className="text-left"
+                className="text-start"
                 value={nameEn}
                 onChange={(e) => {
                   setNameEn(e.target.value)
@@ -2303,7 +2280,7 @@ function ProductFormModal({
               <Input
                 id="product-sku"
                 dir="ltr"
-                className="num text-left"
+                className="num text-start"
                 value={sku}
                 onChange={(e) => {
                   setSku(e.target.value)
@@ -2321,7 +2298,7 @@ function ProductFormModal({
                 <Input
                   id="product-barcode"
                   dir="ltr"
-                  className="num text-left"
+                  className="num text-start"
                   value={barcode}
                   onChange={(e) => setBarcode(e.target.value)}
                   placeholder={s.form.barcodePlaceholder}
@@ -2390,7 +2367,7 @@ function ProductFormModal({
                   id="product-weight"
                   dir="ltr"
                   inputMode="decimal"
-                  className="num text-left"
+                  className="num text-start"
                   value={weightStr}
                   onChange={(e) => {
                     setWeightStr(e.target.value)
@@ -2402,10 +2379,10 @@ function ProductFormModal({
                 />
               </Field>
             ) : (
-              <div className="rounded-2xl border border-line bg-surface-2/40 p-3.5 sm:col-span-2">
+              <div className="rounded-card border border-line bg-surface-2/40 p-4 sm:col-span-2">
                 <div className="mb-2">
-                  <p className="text-[12.5px] font-medium text-ink">{s.form.factorsTitle}</p>
-                  <p className="mt-0.5 text-[11.5px] leading-5 text-muted">
+                  <p className="text-xs font-medium text-ink">{s.form.factorsTitle}</p>
+                  <p className="mt-1 text-xs text-muted">
                     {s.form.factorsHint}
                   </p>
                 </div>
@@ -2421,7 +2398,7 @@ function ProductFormModal({
                         id={`product-factor-${key}`}
                         dir="ltr"
                         inputMode="numeric"
-                        className="num text-left"
+                        className="num text-start"
                         value={factorStr[key]}
                         onChange={(e) => {
                           const value = e.target.value
@@ -2459,13 +2436,13 @@ function ProductFormModal({
         <section>
           <SectionTitle>{s.form.sectionImage}</SectionTitle>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-            <div className="flex size-32 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-surface-2">
+            <div className="flex size-32 shrink-0 items-center justify-center overflow-hidden rounded-card border border-line bg-surface-2">
               {imagePreviewSrc ? (
                 <img src={imagePreviewSrc} alt="" className="size-full object-cover" />
               ) : (
-                <div className="flex flex-col items-center gap-1.5 px-2 text-center text-muted">
-                  <ImagePlus className="size-7" aria-hidden="true" />
-                  <span className="text-[11px] leading-4">{s.form.imageEmpty}</span>
+                <div className="flex flex-col items-center gap-2 px-2 text-center text-muted">
+                  <ImagePlus className="size-4" aria-hidden="true" />
+                  <span className="text-xs">{s.form.imageEmpty}</span>
                 </div>
               )}
             </div>
@@ -2502,13 +2479,13 @@ function ProductFormModal({
                   </Button>
                 ) : null}
               </div>
-              <p className="text-[11.5px] leading-5 text-muted">{s.form.imageHint}</p>
+              <p className="text-xs text-muted">{s.form.imageHint}</p>
               {imageError ? (
                 <p
                   role="alert"
-                  className="flex items-start gap-1 text-[11.5px] leading-5 text-danger"
+                  className="flex items-start gap-1 text-xs text-danger"
                 >
-                  <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                  <CircleAlert className="mt-1 size-4 shrink-0" />
                   <span>{imageError}</span>
                 </p>
               ) : null}
@@ -2532,7 +2509,7 @@ function ProductFormModal({
                   inputMode="decimal"
                   className="num"
                   leading={
-                    <span className="text-[12px] font-medium text-muted" aria-hidden="true">
+                    <span className="text-xs font-medium text-muted" aria-hidden="true">
                       $
                     </span>
                   }
@@ -2559,7 +2536,7 @@ function ProductFormModal({
                   inputMode="decimal"
                   className="num"
                   leading={
-                    <span className="text-[12px] font-medium text-muted" aria-hidden="true">
+                    <span className="text-xs font-medium text-muted" aria-hidden="true">
                       $
                     </span>
                   }
@@ -2587,7 +2564,7 @@ function ProductFormModal({
                   inputMode="decimal"
                   className="num"
                   leading={
-                    <span className="text-[12px] font-medium text-muted" aria-hidden="true">
+                    <span className="text-xs font-medium text-muted" aria-hidden="true">
                       $
                     </span>
                   }
@@ -2612,9 +2589,9 @@ function ProductFormModal({
                   id="product-sale-syp"
                   dir="ltr"
                   inputMode="numeric"
-                  className="num text-left"
+                  className="num text-start"
                   leading={
-                    <span className="text-[11px] font-medium text-muted" aria-hidden="true">
+                    <span className="text-xs font-medium text-muted" aria-hidden="true">
                       ل.س
                     </span>
                   }
@@ -2643,7 +2620,7 @@ function ProductFormModal({
                   id="product-tax"
                   dir="ltr"
                   inputMode="decimal"
-                  className="num text-left"
+                  className="num text-start"
                   value={taxStr}
                   onChange={(e) => {
                     setTaxStr(e.target.value)
@@ -2667,7 +2644,7 @@ function ProductFormModal({
                   id="product-threshold"
                   dir="ltr"
                   inputMode="numeric"
-                  className="num text-left"
+                  className="num text-start"
                   value={thresholdStr}
                   onChange={(e) => {
                     setThresholdStr(e.target.value)
@@ -2706,7 +2683,7 @@ function ProductFormModal({
                   id="product-reorder"
                   dir="ltr"
                   inputMode="numeric"
-                  className="num text-left"
+                  className="num text-start"
                   value={reorderStr}
                   onChange={(e) => {
                     setReorderStr(e.target.value)
@@ -2731,7 +2708,7 @@ function ProductFormModal({
                     id="product-opening"
                     dir="ltr"
                     inputMode="numeric"
-                    className="num text-left"
+                    className="num text-start"
                     value={openingStr}
                     onChange={(e) => {
                       setOpeningStr(e.target.value)
@@ -2742,8 +2719,8 @@ function ProductFormModal({
                     autoComplete="off"
                   />
                 </Field>
-                <div className="flex items-start gap-2.5 rounded-xl border border-brand/15 bg-brand-soft/60 px-3.5 py-3 text-[11.5px] leading-5 text-muted sm:mt-[27px]">
-                  <Info className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
+                <div className="flex items-start gap-3 rounded-control border border-brand/15 bg-brand-soft/60 px-4 py-3 text-xs text-muted sm:mt-6">
+                  <Info className="mt-1 size-4 shrink-0 text-brand" aria-hidden="true" />
                   <p>{s.form.openingInfo}</p>
                 </div>
               </div>
@@ -2754,17 +2731,17 @@ function ProductFormModal({
         <section>
           <SectionTitle>{s.form.sectionStatus}</SectionTitle>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2/50 px-4 py-3">
+            <div className="flex items-center justify-between gap-3 rounded-card border border-line bg-surface-2/50 px-4 py-3">
               <div className="min-w-0">
-                <p className="text-[12.5px] font-medium text-ink">{s.form.favorite}</p>
-                <p className="mt-0.5 text-[11px] leading-4 text-muted">{s.form.favoriteHint}</p>
+                <p className="text-xs font-medium text-ink">{s.form.favorite}</p>
+                <p className="mt-1 text-xs text-muted">{s.form.favoriteHint}</p>
               </div>
               <Switch checked={isFavorite} onChange={setIsFavorite} label={s.form.favorite} />
             </div>
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2/50 px-4 py-3">
+            <div className="flex items-center justify-between gap-3 rounded-card border border-line bg-surface-2/50 px-4 py-3">
               <div className="min-w-0">
-                <p className="text-[12.5px] font-medium text-ink">{s.form.active}</p>
-                <p className="mt-0.5 text-[11px] leading-4 text-muted">{s.form.activeHint}</p>
+                <p className="text-xs font-medium text-ink">{s.form.active}</p>
+                <p className="mt-1 text-xs text-muted">{s.form.activeHint}</p>
               </div>
               <Switch checked={isActive} onChange={setIsActive} label={s.form.active} />
             </div>
@@ -2993,7 +2970,7 @@ function CategoryManagerModal({
         loading={deleting}
         onConfirm={() => void handleConfirmDelete()}
       >
-        <p className="text-[12.5px] leading-6 text-muted">{s.categories.deleteBody}</p>
+        <p className="text-xs text-muted">{s.categories.deleteBody}</p>
       </ConfirmDialog>
     )
   }
@@ -3008,7 +2985,7 @@ function CategoryManagerModal({
       size="xl"
       title={s.categories.title}
       description={s.categories.description}
-      icon={<Tags className="size-5" />}
+      icon={<Tags className="size-4" />}
       dismissible={!saving && !deleting}
       closeLabel={s.categories.close}
       footer={
@@ -3021,7 +2998,7 @@ function CategoryManagerModal({
         {/* Current categories */}
         <div className="min-w-0">
           <div className="mb-3 flex items-center gap-2">
-            <h3 className="font-display text-[14px] font-semibold text-ink">
+            <h3 className="font-display text-sm font-semibold text-ink">
               {s.categories.currentTitle}
             </h3>
             <Badge tone="neutral" className="num">
@@ -3030,10 +3007,10 @@ function CategoryManagerModal({
           </div>
 
           {sorted.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-line bg-surface-2/40">
+            <div className="rounded-card border border-dashed border-line bg-surface-2/40">
               <EmptyState
                 compact
-                icon={<Tags className="size-5" />}
+                icon={<Tags className="size-4" />}
                 title={s.categories.emptyTitle}
                 description={s.categories.emptyDesc}
               />
@@ -3049,7 +3026,7 @@ function CategoryManagerModal({
                     key={cat.id}
                     style={depth > 0 ? { marginInlineStart: depth * 16 } : undefined}
                     className={cn(
-                      'flex items-center gap-2.5 rounded-2xl border px-2.5 py-2 transition-colors',
+                      'flex items-center gap-3 rounded-card border px-3 py-2 transition-colors',
                       active
                         ? 'border-brand/30 bg-brand-soft/50'
                         : 'border-transparent hover:border-line hover:bg-surface-2/60',
@@ -3057,32 +3034,28 @@ function CategoryManagerModal({
                     )}
                   >
                     <span
-                      className="flex size-9 shrink-0 items-center justify-center rounded-xl"
-                      style={{
-                        backgroundColor: categorySoft(cat.color, 14),
-                        color: categoryInk(cat.color),
-                      }}
+                      className="flex size-8 shrink-0 items-center justify-center rounded-control bg-surface-2 text-muted"
                       aria-hidden="true"
                     >
-                      <CategoryIcon name={cat.icon} className="size-[18px]" />
+                      <CategoryIcon name={cat.icon} className="size-4" />
                     </span>
                     <div className="min-w-0 flex-1">
                       <p
                         className={cn(
-                          'flex items-center gap-1.5 truncate text-[12.5px] font-medium text-ink',
+                          'flex items-center gap-2 truncate text-xs font-medium text-ink',
                           !cat.active && 'text-muted',
                         )}
                         title={name}
                       >
                         <span className="truncate">{name}</span>
                         {!cat.active ? (
-                          <Badge tone="neutral" className="shrink-0 gap-1 px-1.5 py-0 text-[10px] leading-4">
-                            <Archive className="size-2.5" />
+                          <Badge tone="neutral" className="shrink-0 gap-1 px-2 py-0 text-xs">
+                            <Archive className="size-4" />
                             {s.categories.archived}
                           </Badge>
                         ) : null}
                       </p>
-                      <p className="mt-0.5 text-[10.5px] leading-4 text-muted">
+                      <p className="mt-1 text-xs text-muted">
                         {formatProductCount(count, lang)}
                       </p>
                     </div>
@@ -3140,9 +3113,9 @@ function CategoryManagerModal({
         </div>
 
         {/* Add / edit form */}
-        <div className="min-w-0 rounded-2xl border border-line bg-surface-2/40 p-4">
+        <div className="min-w-0 rounded-card border border-line bg-surface-2/40 p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="font-display text-[14px] font-semibold text-ink">
+            <h3 className="font-display text-sm font-semibold text-ink">
               {editingId !== null ? s.categories.editTitle : s.categories.addTitle}
             </h3>
             {editingId !== null ? (
@@ -3184,7 +3157,7 @@ function CategoryManagerModal({
                 <Input
                   id="category-name-en"
                   dir="ltr"
-                  className="text-left"
+                  className="text-start"
                   value={nameEn}
                   onChange={(e) => {
                     setNameEn(e.target.value)
@@ -3220,46 +3193,14 @@ function CategoryManagerModal({
             </div>
 
             <div className="mt-4">
-              <p className="mb-2 text-[12.5px] font-medium text-ink">
-                {s.categories.colorTitle}
-              </p>
-              <div className="flex flex-wrap gap-2" role="group" aria-label={s.categories.colorTitle}>
-                {CATEGORY_COLORS.map((c) => {
-                  const selected = color.toLowerCase() === c.toLowerCase()
-                  return (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-label={fill(s.categories.colorAria, { color: c })}
-                      aria-pressed={selected}
-                      title={c}
-                      onClick={() => setColor(c)}
-                      className="relative flex size-8 items-center justify-center rounded-full transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-2"
-                      style={{
-                        backgroundColor: c,
-                        boxShadow: selected
-                          ? `0 0 0 2px var(--surface-2), 0 0 0 4px ${c}`
-                          : undefined,
-                      }}
-                    >
-                      {selected ? (
-                        <Check className="size-3.5 text-white" strokeWidth={3} />
-                      ) : null}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div className="mt-4">
-              <p className="mb-2 flex items-center justify-between gap-2 text-[12.5px] font-medium text-ink">
+              <p className="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-ink">
                 <span>{s.categories.iconTitle}</span>
-                <span className="text-[11px] font-normal text-muted">
+                <span className="text-xs font-normal text-muted">
                   {categoryIconLabel(icon, lang)}
                 </span>
               </p>
               <div
-                className="grid grid-cols-5 gap-1.5 sm:grid-cols-6"
+                className="grid grid-cols-5 gap-2 sm:grid-cols-6"
                 role="group"
                 aria-label={s.categories.iconAria}
               >
@@ -3275,14 +3216,14 @@ function CategoryManagerModal({
                       title={label}
                       onClick={() => setIcon(opt.name)}
                       className={cn(
-                        'flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl border text-[10px] leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        'flex h-12 flex-col items-center justify-center gap-1 rounded-control border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         selected
-                          ? 'border-brand/40 bg-brand-soft text-brand'
-                          : 'border-line bg-surface text-muted hover:border-brand/25 hover:text-ink',
+                          ? 'border-accent/40 bg-accent-soft text-accent'
+                          : 'border-line bg-surface text-muted hover:border-line-strong hover:text-ink',
                       )}
                     >
-                      <CategoryIcon name={opt.name} className="size-[18px]" />
-                      <span className="max-w-full truncate px-0.5 pt-0.5">{label}</span>
+                      <CategoryIcon name={opt.name} className="size-4" />
+                      <span className="max-w-full truncate px-1 pt-1">{label}</span>
                     </button>
                   )
                 })}
@@ -3300,7 +3241,7 @@ function CategoryManagerModal({
                   id="category-sort-order"
                   dir="ltr"
                   inputMode="numeric"
-                  className="num w-32 text-left"
+                  className="num w-32 text-start"
                   value={sortOrderStr}
                   onChange={(e) => {
                     setSortOrderStr(e.target.value)
@@ -3315,7 +3256,7 @@ function CategoryManagerModal({
               </Field>
             </div>
 
-            <div className="mt-5 flex items-center justify-end gap-2">
+            <div className="mt-4 flex items-center justify-end gap-2">
               {editingId !== null ? (
                 <Button
                   type="button"

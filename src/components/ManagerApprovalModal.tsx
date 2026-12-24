@@ -81,7 +81,7 @@ export function ManagerApprovalModal({
       description={description ?? s.description}
       size="sm"
       dismissible={!loading}
-      icon={<ShieldCheck className="size-5" />}
+      icon={<ShieldCheck className="size-4" />}
       closeLabel={s.cancel}
       footer={
         <>
@@ -135,7 +135,7 @@ export function ManagerApprovalModal({
             autoComplete="off"
             invalid={!!errors.pin}
             disabled={loading}
-            className="num tracking-[0.3em]"
+            className="num"
           />
         </Field>
       </form>

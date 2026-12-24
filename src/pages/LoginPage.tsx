@@ -60,24 +60,24 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
 
   return (
     <div className="flex min-h-screen w-screen overflow-hidden bg-bg text-ink" dir={dir}>
-      <div className="hero-pattern relative hidden w-[46%] flex-col justify-between overflow-hidden p-10 text-white lg:flex">
+      <div className="hero-pattern relative hidden w-[46%] flex-col justify-between overflow-hidden p-8 text-sidebar-ink lg:flex">
         <div className="flex items-center gap-3">
           <BrandMark size={46} />
           <div>
-            <div className="font-display text-[23px] font-bold leading-7">{s.app.name}</div>
-            <div className="text-[11px] text-white/60">{s.app.tagline}</div>
+            <div className="font-display text-2xl font-semibold">{s.app.name}</div>
+            <div className="text-xs text-sidebar-muted">{s.app.tagline}</div>
           </div>
         </div>
         <div>
-          <p className="text-[11px] font-medium tracking-[0.22em] text-white/55">
+          <p className="text-xs font-medium text-sidebar-muted">
             {s.login.heroEyebrow}
           </p>
-          <h1 className="mt-4 max-w-md font-display text-[38px] font-semibold leading-[1.35]">
+          <h1 className="mt-4 max-w-md font-display text-2xl font-semibold">
             {s.login.heroTitleLine1}
             <br />
             {s.login.heroTitleLine2}
           </h1>
-          <p className="mt-4 max-w-sm text-[13.5px] leading-7 text-white/70">
+          <p className="mt-4 max-w-sm text-sm text-sidebar-muted">
             {s.login.heroText}
           </p>
         </div>
@@ -86,7 +86,7 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
             (text) => (
               <span
                 key={text}
-                className="rounded-full border border-white/15 bg-white/[0.07] px-3 py-1 text-[11px] text-white/80"
+                className="rounded-control border border-sidebar-ink/15 bg-sidebar-ink/10 px-3 py-1 text-xs text-sidebar-muted"
               >
                 {text}
               </span>
@@ -102,9 +102,9 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
             onClick={toggleLang}
             aria-label={s.login.langToggleLabel}
             title={s.login.langToggleLabel}
-            className="flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+            className="flex h-10 items-center gap-2 rounded-control px-3 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
           >
-            <Globe className="size-[17px]" />
+            <Globe className="size-4" />
             {s.login.langToggle}
           </button>
           <button
@@ -112,22 +112,22 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
             onClick={toggleTheme}
             aria-label={s.login.themeToggleLabel}
             title={s.login.themeToggle}
-            className="flex size-10 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
+            className="flex size-10 items-center justify-center rounded-control text-muted transition hover:bg-surface-2 hover:text-ink"
           >
-            {theme === 'dark' ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
+            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
         </div>
 
         <div className="w-full max-w-[390px]">
           <div className="mb-6 flex flex-col items-center text-center lg:items-start lg:text-start">
             <BrandMark size={52} className="mb-4 lg:hidden" />
-            <h1 className="font-display text-[26px] font-semibold leading-9 text-ink">
+            <h1 className="font-display text-2xl font-semibold text-ink">
               {s.login.welcome}
             </h1>
-            <p className="mt-1 text-[13px] leading-6 text-muted">{s.login.subtitle}</p>
+            <p className="mt-1 text-sm text-muted">{s.login.subtitle}</p>
           </div>
 
-          <div className="rounded-[24px] border border-line bg-surface p-6 shadow-lift sm:p-7">
+          <div className="rounded-card border border-line bg-surface p-6 sm:p-8">
             <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4" noValidate>
               <Field label={s.login.username} htmlFor="login-username" required>
                 <Input
@@ -177,7 +177,7 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
               {error ? (
                 <div
                   role="alert"
-                  className="animate-shake rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger"
+                  className="animate-shake rounded-control border border-danger/25 bg-danger-soft px-3 py-2 text-xs text-danger"
                 >
                   {error}
                 </div>
@@ -189,18 +189,18 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
                 loading={submitting}
                 disabled={submitting || username.trim().length === 0 || password.length === 0}
                 className="w-full"
-                icon={<ShieldCheck className="size-[18px]" />}
+                icon={<ShieldCheck className="size-4" />}
               >
                 {submitting ? s.login.signingIn : s.login.signIn}
               </Button>
             </form>
           </div>
 
-          <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[11px] text-muted">
+          <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-muted">
             <LockKeyhole className="size-3" />
             {s.login.localOnly}
           </p>
-          <p className="mt-2 text-center text-[10.5px] text-muted/60">Barhomnz</p>
+          <p className="mt-2 text-center text-xs text-muted/60">Barhomnz</p>
         </div>
       </div>
     </div>

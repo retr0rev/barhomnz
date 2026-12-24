@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+﻿import type { ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 
 export function EmptyState({
@@ -20,20 +20,21 @@ export function EmptyState({
     <div
       className={cn(
         'flex flex-col items-center justify-center text-center',
-        compact ? 'px-4 py-8' : 'px-6 py-14',
+        compact ? 'px-4 py-6' : 'px-6 py-8',
         className,
       )}
     >
       {icon ? (
-        <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+        <div className="mb-4 flex size-12 items-center justify-center rounded-control bg-accent-soft text-accent">
           {icon}
         </div>
       ) : null}
-      <h3 className="font-display text-[15px] font-semibold text-ink">{title}</h3>
+      <h3 className="font-display text-base font-semibold text-ink">{title}</h3>
       {description ? (
-        <p className="mt-1.5 max-w-sm text-[12.5px] leading-6 text-muted">{description}</p>
+        <p className="mt-2 max-w-sm text-sm text-muted">{description}</p>
       ) : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   )
 }
+

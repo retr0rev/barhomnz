@@ -1,23 +1,35 @@
-import type { HTMLAttributes } from 'react'
+﻿import type { HTMLAttributes } from 'react'
 import { cn } from '../../lib/cn'
 
+/**
+ * Semantic tones only: neutral, accent, success, warning, danger.
+ * `brand` / `info` are kept as deprecated aliases (accent / neutral).
+ */
 export type BadgeTone =
   | 'neutral'
-  | 'brand'
+  | 'accent'
   | 'success'
   | 'warning'
   | 'danger'
+  | 'brand'
   | 'info'
-  | 'accent'
 
-const TONES: Record<BadgeTone, string> = {
-  neutral: 'bg-surface-2 text-muted border border-line',
-  brand: 'bg-brand-soft text-brand',
-  success: 'bg-success-soft text-success',
-  warning: 'bg-warning-soft text-warning',
-  danger: 'bg-danger-soft text-danger',
-  info: 'bg-info-soft text-info',
-  accent: 'bg-accent-soft text-accent',
+const CANONICAL: Record<BadgeTone, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'> = {
+  neutral: 'neutral',
+  accent: 'accent',
+  success: 'success',
+  warning: 'warning',
+  danger: 'danger',
+  brand: 'accent',
+  info: 'neutral',
+}
+
+const TONES: Record<'neutral' | 'accent' | 'success' | 'warning' | 'danger', string> = {
+  neutral: 'border-line bg-surface-2 text-muted',
+  accent: 'border-accent/15 bg-accent-soft text-accent',
+  success: 'border-success/15 bg-success-soft text-success',
+  warning: 'border-warning/15 bg-warning-soft text-warning',
+  danger: 'border-danger/15 bg-danger-soft text-danger',
 }
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
@@ -29,8 +41,8 @@ export function Badge({ tone = 'neutral', dot, className, children, ...props }: 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-medium leading-5',
-        TONES[tone],
+        'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-control border px-2 text-xs font-medium',
+        TONES[CANONICAL[tone]],
         className,
       )}
       {...props}
@@ -40,3 +52,4 @@ export function Badge({ tone = 'neutral', dot, className, children, ...props }: 
     </span>
   )
 }
+

@@ -66,35 +66,35 @@ export function AboutCard({ s }: { s: SettingsStrings }) {
   ]
 
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <BrandMark size={44} />
           <div className="min-w-0">
-            <p className="font-display text-[16px] font-semibold leading-6 text-ink">Barhomnz</p>
+            <p className="font-display text-base font-semibold text-ink">Barhomnz</p>
             <p className="text-xs text-muted">{s.data.aboutTagline}</p>
           </div>
         </div>
-        <Badge tone="brand" className="num">
+        <Badge tone="accent" className="num">
           {fill(s.data.aboutVersion, { version: APP_VERSION })}
         </Badge>
       </div>
 
       {/* Updates */}
-      <div className="mt-5 border-t border-line pt-4">
+      <div className="mt-4 border-t border-line pt-4">
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="secondary"
             size="sm"
             loading={update.phase === 'checking'}
             disabled={busy}
-            icon={<RefreshCw className="size-3.5" />}
+            icon={<RefreshCw className="size-4" />}
             onClick={() => void checkForUpdates()}
           >
             {s.data.checkUpdates}
           </Button>
           {update.phase === 'available' ? (
-            <Button size="sm" icon={<Download className="size-3.5" />} onClick={handleInstall}>
+            <Button size="sm" icon={<Download className="size-4" />} onClick={handleInstall}>
               {s.data.updateInstall}
             </Button>
           ) : null}
@@ -103,12 +103,12 @@ export function AboutCard({ s }: { s: SettingsStrings }) {
           </p>
         </div>
         {update.phase === 'available' && shiftOpen === true ? (
-          <p className="mt-2 text-[11.5px] leading-5 text-warning">{s.data.updateShiftBlockHint}</p>
+          <p className="mt-2 text-xs text-warning">{s.data.updateShiftBlockHint}</p>
         ) : null}
         {update.phase === 'downloading' || update.phase === 'installing' ? (
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
             <div
-              className="h-full rounded-full bg-brand transition-[width] duration-300"
+              className="h-full rounded-full bg-accent transition-[width] duration-300"
               style={{ width: `${percent ?? 100}%` }}
             />
           </div>
@@ -116,18 +116,18 @@ export function AboutCard({ s }: { s: SettingsStrings }) {
       </div>
 
       {/* Keyboard shortcuts */}
-      <div className="mt-5 border-t border-line pt-4">
-        <h3 className="font-display text-[13px] font-semibold text-ink">
+      <div className="mt-4 border-t border-line pt-4">
+        <h3 className="font-display text-sm font-semibold text-ink">
           {s.data.shortcutsTitle}
         </h3>
         <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
           {shortcuts.map((row) => (
             <div key={row.keys} className="flex items-center justify-between gap-3">
-              <dt className="text-[12.5px] text-muted">{row.label}</dt>
+              <dt className="text-xs text-muted">{row.label}</dt>
               <dd className="shrink-0">
                 <kbd
                   dir="ltr"
-                  className="inline-block rounded-md border border-line bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-muted"
+                  className="inline-block rounded-control border border-line bg-surface-2 px-2 py-1 font-mono text-xs text-muted"
                 >
                   {row.keys}
                 </kbd>
@@ -137,7 +137,7 @@ export function AboutCard({ s }: { s: SettingsStrings }) {
         </dl>
       </div>
 
-      <p className="mt-5 border-t border-line pt-4 text-[11.5px] leading-6 text-muted">
+      <p className="mt-4 border-t border-line pt-4 text-xs text-muted">
         {s.data.localNote}
       </p>
     </Card>

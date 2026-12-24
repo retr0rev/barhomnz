@@ -375,7 +375,7 @@ export function NewPurchaseOrderModal({
       dismissible={!saving}
       title={s.title}
       description={s.description}
-      icon={<PackagePlus className="size-5" />}
+      icon={<PackagePlus className="size-4" />}
       closeLabel={strings.common.close}
       footer={
         <>
@@ -398,21 +398,21 @@ export function NewPurchaseOrderModal({
         id="new-purchase-order-form"
         onSubmit={(e) => void handleSubmit(e)}
         noValidate
-        className="space-y-5"
+        className="space-y-4"
       >
         <section>
           <SectionTitle>{s.sectionInfo}</SectionTitle>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={s.supplier} required error={errors.supplier} htmlFor="po-supplier">
               {activeSuppliers.length === 0 ? (
-                <div className="flex flex-col gap-3 rounded-2xl border border-dashed border-line bg-surface-2/50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-start gap-2.5">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                      <Building2 className="size-[18px]" aria-hidden="true" />
+                <div className="flex flex-col gap-3 rounded-card border border-dashed border-line bg-surface-2/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand">
+                      <Building2 className="size-4" aria-hidden="true" />
                     </span>
                     <div>
-                      <p className="text-[12.5px] font-medium text-ink">{s.noSuppliersTitle}</p>
-                      <p className="mt-0.5 text-[11.5px] leading-5 text-muted">
+                      <p className="text-xs font-medium text-ink">{s.noSuppliersTitle}</p>
+                      <p className="mt-1 text-xs text-muted">
                         {s.noSuppliersDescription}
                       </p>
                     </div>
@@ -489,12 +489,12 @@ export function NewPurchaseOrderModal({
           <SectionTitle>{s.sectionItems}</SectionTitle>
 
           {products.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-line bg-surface-2/50 px-5 py-6 text-center">
-              <span className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-brand-soft text-brand">
-                <PackageSearch className="size-5" aria-hidden="true" />
+            <div className="rounded-card border border-dashed border-line bg-surface-2/50 px-4 py-6 text-center">
+              <span className="mx-auto flex size-12 items-center justify-center rounded-control bg-brand-soft text-brand">
+                <PackageSearch className="size-4" aria-hidden="true" />
               </span>
-              <p className="mt-2.5 text-[12.5px] font-medium text-ink">{s.noProductsTitle}</p>
-              <p className="mx-auto mt-0.5 max-w-sm text-[11.5px] leading-5 text-muted">
+              <p className="mt-3 text-xs font-medium text-ink">{s.noProductsTitle}</p>
+              <p className="mx-auto mt-1 max-w-sm text-xs text-muted">
                 {s.noProductsDescription}
               </p>
               <Button
@@ -511,7 +511,7 @@ export function NewPurchaseOrderModal({
             <>
               <div
                 className={cn(
-                  'mb-2 hidden gap-2 px-1 text-[11px] font-medium text-muted sm:grid',
+                  'mb-2 hidden gap-2 px-1 text-xs font-medium text-muted sm:grid',
                   gridCols,
                 )}
               >
@@ -524,7 +524,7 @@ export function NewPurchaseOrderModal({
               </div>
 
               {lines.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-line bg-surface-2/40 px-4 py-5 text-center text-[12px] leading-5 text-muted">
+                <div className="rounded-card border border-dashed border-line bg-surface-2/40 px-4 py-4 text-center text-xs text-muted">
                   {s.emptyLines}
                 </div>
               ) : (
@@ -539,7 +539,7 @@ export function NewPurchaseOrderModal({
                       <li
                         key={line.key}
                         className={cn(
-                          'rounded-2xl border p-2.5',
+                          'rounded-card border p-3',
                           err
                             ? 'border-danger/40 bg-danger-soft/30'
                             : 'border-line bg-surface-2/40',
@@ -599,7 +599,7 @@ export function NewPurchaseOrderModal({
                             className="num"
                             leading={
                               <span
-                                className="text-[12px] font-medium text-muted"
+                                className="text-xs font-medium text-muted"
                                 aria-hidden="true"
                               >
                                 $
@@ -613,7 +613,7 @@ export function NewPurchaseOrderModal({
                           />
                           <span
                             dir="ltr"
-                            className="num hidden text-end text-[12.5px] font-semibold text-ink sm:block"
+                            className="num hidden text-end text-xs font-semibold text-ink sm:block"
                           >
                             {total === null ? (
                               <span className="font-normal text-muted">—</span>
@@ -633,8 +633,8 @@ export function NewPurchaseOrderModal({
                           </Button>
                         </div>
                         {err ? (
-                          <p className="mt-1.5 flex items-center gap-1 px-1 text-[11.5px] leading-5 text-danger">
-                            <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+                          <p className="mt-2 flex items-center gap-1 px-1 text-xs text-danger">
+                            <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
                             {err.message}
                           </p>
                         ) : null}
@@ -644,7 +644,7 @@ export function NewPurchaseOrderModal({
                 </ul>
               )}
 
-              <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <Button
                   id="po-add-line"
                   variant="secondary"
@@ -654,14 +654,14 @@ export function NewPurchaseOrderModal({
                 >
                   {s.addLine}
                 </Button>
-                <span className="text-[11px] leading-5 text-muted">{s.costHint}</span>
+                <span className="text-xs text-muted">{s.costHint}</span>
               </div>
               {errors.items ? (
                 <p
                   role="alert"
-                  className="mt-2 flex items-center gap-1.5 text-[11.5px] leading-5 text-danger"
+                  className="mt-2 flex items-center gap-2 text-xs text-danger"
                 >
-                  <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+                  <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
                   {errors.items}
                 </p>
               ) : null}
@@ -671,18 +671,18 @@ export function NewPurchaseOrderModal({
 
         {products.length > 0 ? (
           <div className="flex justify-end">
-            <div className="w-full rounded-2xl border border-line bg-surface-2/60 p-4 sm:w-[310px]">
-              <div className="flex items-center justify-between text-[12px] leading-5 text-muted">
+            <div className="w-full rounded-card border border-line bg-surface-2/60 p-4 sm:w-[310px]">
+              <div className="flex items-center justify-between text-xs text-muted">
                 <span>{s.subtotal}</span>
                 <span className="num text-ink">{formatMoney(subtotal, 'USD', lang)}</span>
               </div>
-              <div className="mt-1.5 flex items-center justify-between text-[12px] leading-5 text-muted">
+              <div className="mt-2 flex items-center justify-between text-xs text-muted">
                 <span>{s.itemsCount}</span>
                 <span className="num text-ink">{formatNumber(lines.length, 0, 0, lang)}</span>
               </div>
-              <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2.5">
-                <span className="text-[12.5px] font-semibold text-ink">{s.total}</span>
-                <span className="num font-display text-[18px] font-semibold leading-7 text-ink">
+              <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
+                <span className="text-xs font-semibold text-ink">{s.total}</span>
+                <span className="num font-display text-base font-semibold text-ink">
                   {formatMoney(subtotal, 'USD', lang)}
                 </span>
               </div>

@@ -2,11 +2,12 @@
  * Shared UI primitives: icons, badges and buttons.
  *
  * Kept dependency-free (inline SVG, Tailwind classes) so the shell stays
- * light. Tokens come from `tailwind.config.js`: `bg-card`, `border-border`,
- * `text-ink`, `primary`. Logical spacing utilities (`ps-`/`pe-`) keep the
+ * light. Uses the global Barhomnz tokens (`bg-surface`, `border-line`,
+ * `text-ink`, `bg-accent`). Logical spacing utilities (`ps-`/`pe-`) keep the
  * layout mirrored under `dir="rtl"`.
  */
 import { useEffect, type ButtonHTMLAttributes, type ReactNode, type SVGProps } from 'react'
+import { cn } from '../lib/cn'
 
 export type IconName =
   | 'pos'
@@ -131,13 +132,13 @@ export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   name: IconName
 }
 
-export function Icon({ name, className = 'h-5 w-5', ...rest }: IconProps) {
+export function Icon({ name, className = 'size-4', ...rest }: IconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.8}
+      strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -152,10 +153,10 @@ export function Icon({ name, className = 'h-5 w-5', ...rest }: IconProps) {
 export type BadgeTone = 'success' | 'warning' | 'danger' | 'neutral'
 
 const BADGE_TONES: Record<BadgeTone, string> = {
-  success: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
-  warning: 'bg-amber-50 text-amber-800 ring-amber-600/20',
-  danger: 'bg-rose-50 text-rose-700 ring-rose-600/20',
-  neutral: 'bg-slate-100 text-slate-600 ring-slate-500/20',
+  success: 'border-success/15 bg-success-soft text-success',
+  warning: 'border-warning/15 bg-warning-soft text-warning',
+  danger: 'border-danger/15 bg-danger-soft text-danger',
+  neutral: 'border-line bg-surface-2 text-muted',
 }
 
 export interface BadgeProps {
@@ -167,18 +168,22 @@ export interface BadgeProps {
 }
 
 const BADGE_DOTS: Record<BadgeTone, string> = {
-  success: 'bg-emerald-500',
-  warning: 'bg-amber-500',
-  danger: 'bg-rose-500',
-  neutral: 'bg-slate-400',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  neutral: 'bg-muted',
 }
 
-export function Badge({ tone = 'neutral', className = '', dot = false, children }: BadgeProps) {
+export function Badge({ tone = 'neutral', className, dot = false, children }: BadgeProps) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset tabular-nums ${BADGE_TONES[tone]} ${className}`}
+      className={cn(
+        'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-control border px-2 text-xs font-medium tabular-nums',
+        BADGE_TONES[tone],
+        className,
+      )}
     >
-      {dot ? <span className={`h-1.5 w-1.5 rounded-full ${BADGE_DOTS[tone]}`} aria-hidden="true" /> : null}
+      {dot ? <span className={cn('size-1.5 rounded-full', BADGE_DOTS[tone])} aria-hidden="true" /> : null}
       {children}
     </span>
   )
@@ -187,27 +192,27 @@ export function Badge({ tone = 'neutral', className = '', dot = false, children 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost'
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary:
-    'bg-primary text-white shadow-sm hover:bg-brand-strong active:bg-brand-strong disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none',
-  secondary:
-    'border border-border bg-card text-ink shadow-[0_1px_1px_rgba(15,23,42,0.03)] hover:border-slate-300 hover:bg-slate-50 active:bg-slate-100 disabled:bg-slate-50 disabled:text-slate-400',
-  ghost:
-    'text-slate-600 hover:bg-slate-100 hover:text-ink active:bg-slate-200 disabled:text-slate-300 disabled:hover:bg-transparent',
-  danger: 'bg-rose-600 text-white shadow-sm hover:bg-rose-700 active:bg-rose-800 disabled:bg-rose-300',
+  primary: 'border border-transparent bg-accent text-accent-ink hover:bg-accent-hover',
+  secondary: 'border border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-2',
+  ghost: 'border border-transparent bg-transparent text-muted hover:bg-surface-2 hover:text-ink',
+  danger: 'border border-transparent bg-danger text-danger-ink hover:bg-danger-hover',
   // Destructive but inline (table rows, receipt history): stays quiet until hovered.
-  dangerGhost:
-    'text-rose-600 hover:bg-rose-50 hover:text-rose-700 active:bg-rose-100 disabled:text-rose-300 disabled:hover:bg-transparent',
+  dangerGhost: 'border border-transparent bg-transparent text-danger hover:bg-danger-soft',
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant
 }
 
-export function Button({ variant = 'primary', className = '', type = 'button', ...rest }: ButtonProps) {
+export function Button({ variant = 'primary', className, type = 'button', ...rest }: ButtonProps) {
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed ${BUTTON_VARIANTS[variant]} ${className}`}
+      className={cn(
+        'inline-flex h-10 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:border-line disabled:bg-surface-2 disabled:text-muted',
+        BUTTON_VARIANTS[variant],
+        className,
+      )}
       {...rest}
     />
   )
@@ -217,11 +222,14 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   'aria-label': string
 }
 
-export function IconButton({ className = '', type = 'button', ...rest }: IconButtonProps) {
+export function IconButton({ className, type = 'button', ...rest }: IconButtonProps) {
   return (
     <button
       type={type}
-      className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={cn(
+        'inline-flex size-8 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+        className,
+      )}
       {...rest}
     />
   )
@@ -249,10 +257,10 @@ export function useEscapeKey(active: boolean, handler: () => void): void {
 /* Layout primitives                                                   */
 /* ------------------------------------------------------------------ */
 
-/** One quiet surface: border + the single card elevation. */
-export function Card({ className = '', children }: { className?: string; children: ReactNode }) {
+/** One quiet surface: border + card radius, no elevation. */
+export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <section className={`rounded-xl border border-border bg-card shadow-card ${className}`}>
+    <section className={cn('rounded-card border border-line bg-surface', className)}>
       {children}
     </section>
   )
@@ -266,17 +274,12 @@ export interface PageHeaderProps {
   className?: string
 }
 
-/**
- * The one page title treatment. Every screen opens with it so the app has
- * a single, predictable hierarchy: 20px title, one quiet line of context,
- * actions on the far edge.
- */
-export function PageHeader({ title, subtitle, actions, className = '' }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, actions, className }: PageHeaderProps) {
   return (
-    <header className={`flex flex-wrap items-start justify-between gap-3 ${className}`}>
+    <header className={cn('flex flex-wrap items-start justify-between gap-4', className)}>
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold leading-7 text-ink">{title}</h1>
-        {subtitle ? <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p> : null}
+        <h1 className="font-display text-2xl font-semibold text-ink">{title}</h1>
+        {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
@@ -292,14 +295,14 @@ export interface EmptyStateProps {
 }
 
 /** Empty screens are an invitation, not a mood: icon, sentence, one action. */
-export function EmptyState({ icon = 'inventory', title, hint, action, className = '' }: EmptyStateProps) {
+export function EmptyState({ icon = 'inventory', title, hint, action, className }: EmptyStateProps) {
   return (
-    <div className={`flex flex-col items-center justify-center px-6 py-14 text-center ${className}`}>
-      <span className="grid h-11 w-11 place-items-center rounded-xl bg-slate-100 text-slate-400">
-        <Icon name={icon} className="h-5 w-5" />
+    <div className={cn('flex flex-col items-center justify-center px-6 py-8 text-center', className)}>
+      <span className="grid size-10 place-items-center rounded-control bg-accent-soft text-accent">
+        <Icon name={icon} className="size-4" />
       </span>
-      <p className="mt-3 text-sm font-semibold text-ink">{title}</p>
-      {hint ? <p className="mt-1 max-w-sm text-sm leading-relaxed text-slate-500">{hint}</p> : null}
+      <p className="mt-3 text-base font-semibold text-ink">{title}</p>
+      {hint ? <p className="mt-1 max-w-sm text-sm text-muted">{hint}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   )
@@ -320,24 +323,19 @@ export interface SegmentedProps<T extends string> {
   className?: string
 }
 
-/**
- * Segmented control for mutually exclusive choices (payment method,
- * currency, status filters). One quiet track, the selected option lifted
- * with a card surface instead of a saturated block.
- */
 export function Segmented<T extends string>({
   options,
   value,
   onChange,
   disabled = false,
   label,
-  className = '',
+  className,
 }: SegmentedProps<T>) {
   return (
     <div
       role="group"
       aria-label={label}
-      className={`flex gap-1 rounded-lg bg-slate-100 p-1 ${className}`}
+      className={cn('flex gap-1 rounded-control border border-line bg-surface-2 p-1', className)}
     >
       {options.map((option) => {
         const active = option.value === value
@@ -348,11 +346,12 @@ export function Segmented<T extends string>({
             aria-pressed={active}
             disabled={disabled}
             onClick={() => onChange(option.value)}
-            className={`min-h-8 flex-1 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={cn(
+              'flex h-8 flex-1 items-center justify-center rounded-control border px-3 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:cursor-not-allowed disabled:opacity-50',
               active
-                ? 'bg-card text-ink shadow-sm ring-1 ring-slate-900/5'
-                : 'text-slate-600 hover:text-ink'
-            }`}
+                ? 'border-line bg-surface text-ink'
+                : 'border-transparent text-muted hover:bg-surface/60 hover:text-ink',
+            )}
           >
             {option.label}
           </button>
@@ -365,7 +364,7 @@ export function Segmented<T extends string>({
 /** Keyboard hint chip. */
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="rounded-md border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-slate-500">
+    <kbd className="rounded-control border border-line bg-surface-2 px-2 py-1 font-mono text-xs text-muted">
       {children}
     </kbd>
   )

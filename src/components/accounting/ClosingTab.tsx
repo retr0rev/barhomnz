@@ -77,12 +77,12 @@ function MetricTile({
     accent: 'text-accent',
   }
   return (
-    <div className="rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3">
-      <p className="text-[11.5px] font-medium text-muted">{label}</p>
-      <p className={`num mt-1 font-display text-[18px] font-semibold leading-7 ${toneClass[tone]}`}>
+    <div className="rounded-card border border-line bg-surface-2/40 px-4 py-3">
+      <p className="text-xs font-medium text-muted">{label}</p>
+      <p className={`num mt-1 font-display text-base font-semibold ${toneClass[tone]}`}>
         {value}
       </p>
-      {hint ? <p className="mt-0.5 text-[11px] leading-4 text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
     </div>
   )
 }
@@ -105,20 +105,20 @@ function ClosingLinesBox({
   s: AccountingStrings
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+    <div className="overflow-hidden rounded-card border border-line bg-surface">
       <div className="flex items-center justify-between gap-3 border-b border-line bg-surface-2/50 px-4 py-3">
-        <h3 className="font-display text-[13px] font-semibold text-ink">{title}</h3>
-        <span className="num text-[12.5px] font-semibold text-ink">
+        <h3 className="font-display text-sm font-semibold text-ink">{title}</h3>
+        <span className="num text-xs font-semibold text-ink">
           {formatUsd(totalCents, lang)}
         </span>
       </div>
       {rows.length === 0 ? (
-        <p className="px-4 py-7 text-center text-[12px] text-muted">{emptyText}</p>
+        <p className="px-4 py-8 text-center text-xs text-muted">{emptyText}</p>
       ) : (
         <div className="thin-scroll overflow-x-auto">
           <table className="w-full min-w-[360px] text-start text-sm">
             <thead>
-              <tr className="bg-surface-2/40 text-[11px] text-muted">
+              <tr className="bg-surface-2/40 text-xs text-muted">
                 <th scope="col" className="whitespace-nowrap px-4 py-2 text-start font-medium">
                   {s.closing.thCode}
                 </th>
@@ -133,15 +133,15 @@ function ClosingLinesBox({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.accountId} className="border-t border-line/70">
-                  <td className="num whitespace-nowrap px-4 py-2 text-[12px] text-muted">
+                  <td className="num whitespace-nowrap px-4 py-2 text-xs text-muted">
                     {row.code}
                   </td>
-                  <td className="px-3 py-2 text-[12.5px] text-ink">
+                  <td className="px-3 py-2 text-xs text-ink">
                     {localizedPair(row, lang)}
                   </td>
                   <td
                     className={
-                      'num whitespace-nowrap px-4 py-2 text-end text-[12.5px] ' +
+                      'num whitespace-nowrap px-4 py-2 text-end text-xs ' +
                       (row.amountUsdCents < 0 ? 'text-danger' : 'text-ink')
                     }
                   >
@@ -152,10 +152,10 @@ function ClosingLinesBox({
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-line bg-surface-2/60">
-                <td colSpan={2} className="px-4 py-2 text-[12px] font-semibold text-ink">
+                <td colSpan={2} className="px-4 py-2 text-xs font-semibold text-ink">
                   {totalLabel}
                 </td>
-                <td className="num whitespace-nowrap px-4 py-2 text-end text-[12.5px] font-semibold text-ink">
+                <td className="num whitespace-nowrap px-4 py-2 text-end text-xs font-semibold text-ink">
                   {formatUsd(totalCents, lang)}
                 </td>
               </tr>
@@ -383,23 +383,23 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
       {applied === null ? (
         <Card>
           <EmptyState
-            icon={<CalendarCheck className="size-6" />}
+            icon={<CalendarCheck className="size-4" />}
             title={s.closing.idleTitle}
             description={s.closing.idleDescription}
           />
         </Card>
       ) : showSkeleton ? (
-        <Card className="space-y-4 p-4 sm:p-5">
+        <Card className="space-y-4 p-4 sm:p-4">
           <div className="flex items-center justify-between gap-3">
             <Skeleton className="h-6 w-56" />
-            <Skeleton className="h-10 w-28 rounded-xl" />
+            <Skeleton className="h-10 w-28 rounded-control" />
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-20 rounded-2xl" />
+              <Skeleton key={i} className="h-20 rounded-card" />
             ))}
           </div>
-          <Skeleton className="h-56 rounded-2xl" />
+          <Skeleton className="h-56 rounded-card" />
         </Card>
       ) : fatalError ? (
         <LoadErrorCard
@@ -411,16 +411,16 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
       ) : data === null || preview === null ? null : (
         <>
           <Card className="overflow-hidden">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-4">
               <div className="flex min-w-0 items-start gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                  <CalendarCheck className="size-5" />
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand">
+                  <CalendarCheck className="size-4" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="font-display text-[16px] font-semibold text-ink">
+                  <h2 className="font-display text-base font-semibold text-ink">
                     {s.closing.previewTitle}
                   </h2>
-                  <p className="num mt-0.5 text-[12px] text-muted">
+                  <p className="num mt-1 text-xs text-muted">
                     {fill(s.closing.periodLabel, {
                       from: formatBusinessDate(data.from, lang),
                       to: formatBusinessDate(data.to, lang),
@@ -445,7 +445,7 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
               </div>
             </div>
 
-            <div className="space-y-4 p-4 sm:p-5">
+            <div className="space-y-4 p-4 sm:p-4">
               <div className="grid gap-3 sm:grid-cols-3">
                 <MetricTile
                   label={s.closing.totalRevenue}
@@ -494,24 +494,24 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
 
               <div
                 className={
-                  'flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 ' +
+                  'flex flex-wrap items-center justify-between gap-2 rounded-card border px-4 py-3 ' +
                   (net >= 0
                     ? 'border-success/30 bg-success-soft text-success'
                     : 'border-danger/30 bg-danger-soft text-danger')
                 }
               >
-                <span className="text-[12.5px] font-semibold">
+                <span className="text-xs font-semibold">
                   {net >= 0 ? s.closing.netProfit : s.closing.netLoss} — {s.closing.netIncome}
                 </span>
-                <span className="num text-[13px] font-semibold">
+                <span className="num text-sm font-semibold">
                   {formatUsd(net, lang)}
                 </span>
               </div>
 
               {activeClosing ? (
-                <section className="rounded-2xl border border-line bg-surface-2/40 p-4">
+                <section className="rounded-card border border-line bg-surface-2/40 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-display text-[13px] font-semibold text-ink">
+                    <h3 className="font-display text-sm font-semibold text-ink">
                       {s.closing.activeTitle}
                     </h3>
                     <Badge
@@ -522,56 +522,56 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
                     </Badge>
                   </div>
                   <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-xl border border-line bg-surface px-3 py-2">
-                      <dt className="text-[11px] text-muted">{s.closing.entryNo}</dt>
-                      <dd className="num mt-0.5 text-[12.5px] font-semibold text-ink">
+                    <div className="rounded-control border border-line bg-surface px-3 py-2">
+                      <dt className="text-xs text-muted">{s.closing.entryNo}</dt>
+                      <dd className="num mt-1 text-xs font-semibold text-ink">
                         {activeClosing.entryNo}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-line bg-surface px-3 py-2">
-                      <dt className="text-[11px] text-muted">{s.closing.fromDate}</dt>
-                      <dd className="num mt-0.5 text-[12.5px] text-ink">
+                    <div className="rounded-control border border-line bg-surface px-3 py-2">
+                      <dt className="text-xs text-muted">{s.closing.fromDate}</dt>
+                      <dd className="num mt-1 text-xs text-ink">
                         {formatBusinessDate(activeClosing.fromDate, lang)}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-line bg-surface px-3 py-2">
-                      <dt className="text-[11px] text-muted">{s.closing.toDate}</dt>
-                      <dd className="num mt-0.5 text-[12.5px] text-ink">
+                    <div className="rounded-control border border-line bg-surface px-3 py-2">
+                      <dt className="text-xs text-muted">{s.closing.toDate}</dt>
+                      <dd className="num mt-1 text-xs text-ink">
                         {formatBusinessDate(activeClosing.toDate, lang)}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-line bg-surface px-3 py-2">
-                      <dt className="text-[11px] text-muted">{s.closing.totalRevenue}</dt>
-                      <dd className="num mt-0.5 text-[12.5px] text-ink">
+                    <div className="rounded-control border border-line bg-surface px-3 py-2">
+                      <dt className="text-xs text-muted">{s.closing.totalRevenue}</dt>
+                      <dd className="num mt-1 text-xs text-ink">
                         {formatUsd(activeClosing.revenueTotalUsdCents, lang)}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-line bg-surface px-3 py-2">
-                      <dt className="text-[11px] text-muted">{s.closing.totalExpenses}</dt>
-                      <dd className="num mt-0.5 text-[12.5px] text-ink">
+                    <div className="rounded-control border border-line bg-surface px-3 py-2">
+                      <dt className="text-xs text-muted">{s.closing.totalExpenses}</dt>
+                      <dd className="num mt-1 text-xs text-ink">
                         {formatUsd(activeClosing.expenseTotalUsdCents, lang)}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-line bg-surface px-3 py-2">
-                      <dt className="text-[11px] text-muted">{s.closing.historyThNet}</dt>
+                    <div className="rounded-control border border-line bg-surface px-3 py-2">
+                      <dt className="text-xs text-muted">{s.closing.historyThNet}</dt>
                       <dd
                         className={
-                          'num mt-0.5 text-[12.5px] font-semibold ' +
+                          'num mt-1 text-xs font-semibold ' +
                           (activeClosing.netIncomeUsdCents < 0 ? 'text-danger' : 'text-success')
                         }
                       >
                         {formatUsd(activeClosing.netIncomeUsdCents, lang)}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-line bg-surface px-3 py-2">
-                      <dt className="text-[11px] text-muted">{s.closing.createdBy}</dt>
-                      <dd className="mt-0.5 text-[12.5px] text-ink">
+                    <div className="rounded-control border border-line bg-surface px-3 py-2">
+                      <dt className="text-xs text-muted">{s.closing.createdBy}</dt>
+                      <dd className="mt-1 text-xs text-ink">
                         {activeClosing.createdBy || s.common.unknown}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-line bg-surface px-3 py-2">
-                      <dt className="text-[11px] text-muted">{s.closing.createdAt}</dt>
-                      <dd className="num mt-0.5 text-[12.5px] text-ink">
+                    <div className="rounded-control border border-line bg-surface px-3 py-2">
+                      <dt className="text-xs text-muted">{s.closing.createdAt}</dt>
+                      <dd className="num mt-1 text-xs text-ink">
                         {activeClosing.createdAt
                           ? formatDateTime(activeClosing.createdAt, lang)
                           : '—'}
@@ -601,8 +601,8 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
                   </div>
                 </section>
               ) : (
-                <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2/40 p-4">
-                  <p className="max-w-xl text-[12px] leading-6 text-muted">
+                <section className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface-2/40 p-4">
+                  <p className="max-w-xl text-xs text-muted">
                     {previewEmpty
                       ? s.closing.createDisabledEmpty
                       : canManage
@@ -628,8 +628,8 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
           </Card>
 
           <Card className="overflow-hidden">
-            <div className="border-b border-line px-4 py-4 sm:px-5">
-              <h2 className="font-display text-[16px] font-semibold text-ink">
+            <div className="border-b border-line px-4 py-4 sm:px-4">
+              <h2 className="font-display text-base font-semibold text-ink">
                 {s.closing.historyTitle}
               </h2>
             </div>
@@ -639,23 +639,23 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
               <div className="thin-scroll overflow-x-auto">
                 <table className="w-full min-w-[860px] text-start text-sm">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                         {s.closing.entryNo}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.closing.fromDate}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.closing.toDate}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {s.closing.historyThNet}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.closing.statusLabel}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                         {s.closing.historyThReversedInfo}
                       </th>
                     </tr>
@@ -673,18 +673,18 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
                       ].filter(Boolean)
                       return (
                         <tr key={closing.id} className="border-t border-line/70 align-top">
-                          <td className="num whitespace-nowrap px-4 py-3 text-[12.5px] font-medium text-ink">
+                          <td className="num whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                             {closing.entryNo}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3 text-[12px] text-muted">
+                          <td className="num whitespace-nowrap px-3 py-3 text-xs text-muted">
                             {formatBusinessDate(closing.fromDate, lang)}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3 text-[12px] text-muted">
+                          <td className="num whitespace-nowrap px-3 py-3 text-xs text-muted">
                             {formatBusinessDate(closing.toDate, lang)}
                           </td>
                           <td
                             className={
-                              'num whitespace-nowrap px-3 py-3 text-end text-[12.5px] ' +
+                              'num whitespace-nowrap px-3 py-3 text-end text-xs ' +
                               (closing.netIncomeUsdCents < 0 ? 'text-danger' : 'text-ink')
                             }
                           >
@@ -698,7 +698,7 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
                               {s.closing.status[closing.status]}
                             </Badge>
                           </td>
-                          <td className="px-4 py-3 text-[11.5px] leading-5 text-muted">
+                          <td className="px-4 py-3 text-xs text-muted">
                             {revParts.length > 0 ? revParts.join(' · ') : '—'}
                           </td>
                         </tr>
@@ -726,7 +726,7 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
       >
         {data && preview ? (
           <div className="space-y-2">
-            <p className="text-[12.5px] leading-6 text-muted">
+            <p className="text-xs text-muted">
               {fill(s.closing.createDialog.description, {
                 year: String(data.year),
                 to: formatBusinessDate(data.to, lang),
@@ -734,7 +734,7 @@ export function ClosingTab({ canManage }: { canManage: boolean }) {
             </p>
             <p
               className={
-                'rounded-xl border px-3 py-2 text-[12.5px] font-medium ' +
+                'rounded-control border px-3 py-2 text-xs font-medium ' +
                 (net >= 0
                   ? 'border-success/30 bg-success-soft text-success'
                   : 'border-danger/30 bg-danger-soft text-danger')
@@ -840,7 +840,7 @@ function ClosingReverseModal({
         year: String(year),
         entryNo: closing.entryNo,
       })}
-      icon={<RotateCcw className="size-5" />}
+      icon={<RotateCcw className="size-4" />}
       closeLabel={s.closing.reverseDialog.cancel}
       footer={
         <>

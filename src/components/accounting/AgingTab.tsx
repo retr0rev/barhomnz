@@ -323,10 +323,10 @@ export function AgingTab(_props: AgingTabProps) {
       ) : null}
 
       <Card className="overflow-hidden">
-        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
-              <h2 className="font-display text-[16px] font-semibold text-ink">{s.title}</h2>
+              <h2 className="font-display text-base font-semibold text-ink">{s.title}</h2>
               <Badge tone="neutral">{s.filters.partyType}</Badge>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -381,7 +381,7 @@ export function AgingTab(_props: AgingTabProps) {
                     if (dateError) setDateError(null)
                   }}
                   aria-label={s.filters.asOf}
-                  className="num h-9 w-[150px]"
+                  className="num h-10 w-[150px]"
                   invalid={Boolean(dateError)}
                 />
                 <Button size="sm" onClick={applyDate} disabled={state.loading}>
@@ -393,13 +393,13 @@ export function AgingTab(_props: AgingTabProps) {
         </div>
 
         {loadingInitial ? (
-          <div className="space-y-4 p-4 sm:p-5">
+          <div className="space-y-4 p-4 sm:p-4">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
               {[0, 1, 2, 3, 4, 5].map((index) => (
-                <Skeleton key={index} className="h-[92px] rounded-[20px]" />
+                <Skeleton key={index} className="h-[92px] rounded-card" />
               ))}
             </div>
-            <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
+            <div className="thin-scroll overflow-x-auto rounded-card border border-line">
               <table className="w-full min-w-[960px] text-start text-sm">
                 <tbody>
                   <TableSkeleton rows={5} cols={8} />
@@ -408,7 +408,7 @@ export function AgingTab(_props: AgingTabProps) {
             </div>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={s.states.loadError}
               description={agingErrorText(state.error, s)}
@@ -417,48 +417,48 @@ export function AgingTab(_props: AgingTabProps) {
             />
           </div>
         ) : data === null ? null : (
-          <div className="space-y-4 p-4 sm:p-5">
+          <div className="space-y-4 p-4 sm:p-4">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
               <StatCard
                 label={s.stats.total}
                 value={formatUsd(data.totals.totalUsdCents, lang)}
                 hint={s.stats.totalHint}
-                icon={<Wallet className="size-5" />}
+                icon={<Wallet className="size-4" />}
                 tone="brand"
               />
               <StatCard
                 label={s.stats.current}
                 value={formatUsd(data.totals.current, lang)}
                 hint={s.stats.currentHint}
-                icon={<Clock className="size-5" />}
+                icon={<Clock className="size-4" />}
                 tone="success"
               />
               <StatCard
                 label={s.stats.d1_30}
                 value={formatUsd(data.totals.d1_30, lang)}
                 hint={s.stats.d1_30Hint}
-                icon={<ReceiptText className="size-5" />}
+                icon={<ReceiptText className="size-4" />}
                 tone="info"
               />
               <StatCard
                 label={s.stats.d31_60}
                 value={formatUsd(data.totals.d31_60, lang)}
                 hint={s.stats.d31_60Hint}
-                icon={<Clock className="size-5" />}
+                icon={<Clock className="size-4" />}
                 tone="warning"
               />
               <StatCard
                 label={s.stats.d61_90}
                 value={formatUsd(data.totals.d61_90, lang)}
                 hint={s.stats.d61_90Hint}
-                icon={<Clock className="size-5" />}
+                icon={<Clock className="size-4" />}
                 tone="accent"
               />
               <StatCard
                 label={s.stats.d90plus}
                 value={formatUsd(data.totals.d90plus, lang)}
                 hint={s.stats.d90plusHint}
-                icon={<TriangleAlert className="size-5" />}
+                icon={<TriangleAlert className="size-4" />}
                 tone="danger"
               />
             </div>
@@ -480,7 +480,7 @@ export function AgingTab(_props: AgingTabProps) {
                 </span>
               </InlineAlert>
             ) : (
-              <p className="text-[11.5px] text-muted">
+              <p className="text-xs text-muted">
                 {fill(s.notes.ledgerTotal, { amount: formatUsd(data.ledgerTotalUsdCents, lang) })}
               </p>
             )}
@@ -493,28 +493,28 @@ export function AgingTab(_props: AgingTabProps) {
                     : s.filters.customerTitle
                 }
                 subtitle={formatBusinessDate(data.asOf, lang)}
-                icon={<Wallet className="size-5" />}
-                className="border-b border-line px-4 py-3.5 sm:px-5"
+                icon={<Wallet className="size-4" />}
+                className="border-b border-line px-4 py-4 sm:px-4"
               />
               {parties.length === 0 ? (
                 <EmptyState
-                  icon={<Wallet className="size-6" />}
+                  icon={<Wallet className="size-4" />}
                   title={emptyTitle}
                   description={s.states.emptyDesc}
                 />
               ) : (
                 <div className="thin-scroll overflow-x-auto">
-                  <table className="w-full min-w-[1040px] border-collapse text-[12.5px]">
+                  <table className="w-full min-w-[1040px] border-collapse text-xs">
                     <thead>
-                      <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                        <th className="px-4 py-2.5 text-start font-medium">{s.table.party}</th>
-                        <th className="px-3 py-2.5 text-end font-medium">{s.table.total}</th>
-                        <th className="px-3 py-2.5 text-end font-medium">{s.table.current}</th>
-                        <th className="px-3 py-2.5 text-end font-medium">{s.table.d1_30}</th>
-                        <th className="px-3 py-2.5 text-end font-medium">{s.table.d31_60}</th>
-                        <th className="px-3 py-2.5 text-end font-medium">{s.table.d61_90}</th>
-                        <th className="px-3 py-2.5 text-end font-medium">{s.table.d90plus}</th>
-                        <th className="w-10 px-2 py-2.5" aria-hidden="true" />
+                      <tr className="bg-surface-2/60 text-xs text-muted">
+                        <th className="px-4 py-3 text-start font-medium">{s.table.party}</th>
+                        <th className="px-3 py-3 text-end font-medium">{s.table.total}</th>
+                        <th className="px-3 py-3 text-end font-medium">{s.table.current}</th>
+                        <th className="px-3 py-3 text-end font-medium">{s.table.d1_30}</th>
+                        <th className="px-3 py-3 text-end font-medium">{s.table.d31_60}</th>
+                        <th className="px-3 py-3 text-end font-medium">{s.table.d61_90}</th>
+                        <th className="px-3 py-3 text-end font-medium">{s.table.d90plus}</th>
+                        <th className="w-10 px-2 py-3" aria-hidden="true" />
                       </tr>
                     </thead>
                     <tbody>
@@ -538,15 +538,15 @@ export function AgingTab(_props: AgingTabProps) {
                             >
                               <td className="px-4 py-3 align-top">
                                 <div className="font-semibold text-ink">{name}</div>
-                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                  <Badge tone="neutral" className="px-1.5 py-0 text-[10.5px] leading-4">
+                                <div className="mt-1 flex flex-wrap items-center gap-2">
+                                  <Badge tone="neutral" className="px-2 py-0 text-xs">
                                     {party.paymentTermDays > 0
                                       ? fill(s.table.term, { days: party.paymentTermDays })
                                       : s.table.noTerm}
                                   </Badge>
                                   <Badge
                                     tone={overLimit ? 'danger' : 'neutral'}
-                                    className="num px-1.5 py-0 text-[10.5px] leading-4"
+                                    className="num px-2 py-0 text-xs"
                                   >
                                     {limitValue !== null
                                       ? fill(s.table.creditLimit, {
@@ -555,12 +555,12 @@ export function AgingTab(_props: AgingTabProps) {
                                       : s.table.noLimit}
                                   </Badge>
                                   {overLimit ? (
-                                    <Badge tone="danger" dot className="px-1.5 py-0 text-[10.5px] leading-4">
+                                    <Badge tone="danger" dot className="px-2 py-0 text-xs">
                                       {s.table.overLimit}
                                     </Badge>
                                   ) : null}
                                 </div>
-                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
+                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                                   {party.phone ? (
                                     <span dir="ltr" className="num">
                                       {party.phone}
@@ -616,18 +616,18 @@ export function AgingTab(_props: AgingTabProps) {
                             </tr>
                             {isExpanded ? (
                               <tr className="border-t border-line/70 bg-surface-2/30">
-                                <td colSpan={8} className="px-4 py-3.5">
+                                <td colSpan={8} className="px-4 py-4">
                                   {party.documents.length === 0 ? (
-                                    <p className="text-[11.5px] text-muted">{s.documents.empty}</p>
+                                    <p className="text-xs text-muted">{s.documents.empty}</p>
                                   ) : (
                                     <div>
-                                      <p className="mb-2 text-[11.5px] font-semibold text-ink">
+                                      <p className="mb-2 text-xs font-semibold text-ink">
                                         {fill(s.documents.title, { name })}
                                       </p>
-                                      <div className="thin-scroll overflow-x-auto rounded-xl border border-line bg-surface">
-                                        <table className="w-full min-w-[880px] border-collapse text-[11.5px]">
+                                      <div className="thin-scroll overflow-x-auto rounded-control border border-line bg-surface">
+                                        <table className="w-full min-w-[880px] border-collapse text-xs">
                                           <thead>
-                                            <tr className="bg-surface-2/70 text-[10.5px] text-muted">
+                                            <tr className="bg-surface-2/70 text-xs text-muted">
                                               <th className="px-3 py-2 text-center font-medium">
                                                 {s.documents.date}
                                               </th>
@@ -670,7 +670,7 @@ export function AgingTab(_props: AgingTabProps) {
                                                   <div className="num font-medium">
                                                     {doc.ref ?? doc.entryNo}
                                                   </div>
-                                                  <div className="num text-[10px] text-muted">
+                                                  <div className="num text-xs text-muted">
                                                     {doc.entryNo}
                                                   </div>
                                                 </td>
@@ -700,7 +700,7 @@ export function AgingTab(_props: AgingTabProps) {
                                                 <td className="whitespace-nowrap px-3 py-2 text-center">
                                                   <Badge
                                                     tone={BUCKET_TONE[doc.bucket]}
-                                                    className="px-1.5 py-0 text-[10px] leading-4"
+                                                    className="px-2 py-0 text-xs"
                                                   >
                                                     {s.buckets[doc.bucket]}
                                                   </Badge>
@@ -721,23 +721,23 @@ export function AgingTab(_props: AgingTabProps) {
                     </tbody>
                     <tfoot>
                       <tr className="border-t-2 border-line bg-surface-2/70 font-semibold text-ink">
-                        <td className="px-4 py-2.5 text-start">{s.table.totals}</td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end">
+                        <td className="px-4 py-3 text-start">{s.table.totals}</td>
+                        <td className="num whitespace-nowrap px-3 py-3 text-end">
                           {formatUsd(data.totals.totalUsdCents, lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end">
                           {formatUsd(data.totals.current, lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end">
                           {formatUsd(data.totals.d1_30, lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end">
                           {formatUsd(data.totals.d31_60, lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end">
                           {formatUsd(data.totals.d61_90, lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end">
                           {formatUsd(data.totals.d90plus, lang)}
                         </td>
                         <td />
@@ -749,7 +749,7 @@ export function AgingTab(_props: AgingTabProps) {
             </Card>
 
             {!state.loading && parties.length > 0 ? (
-              <p className="text-[11px] text-muted">
+              <p className="text-xs text-muted">
                 {formatNumber(parties.length, 0, 0, lang)} · {formatBusinessDate(data.asOf, lang)}
               </p>
             ) : null}

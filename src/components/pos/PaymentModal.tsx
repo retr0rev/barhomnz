@@ -1,4 +1,4 @@
-/**
+﻿/**
  * POS payment modal (Barhomnz 2.0).
  *
  * Single-method grid (cash / ShamCash / card / wallet) plus split payments
@@ -84,6 +84,7 @@ import { ConfirmDialog } from '../kit/ConfirmDialog'
 import { Field } from '../kit/Field'
 import { Input } from '../kit/Input'
 import { Modal } from '../kit/Modal'
+import { Select } from '../kit/Select'
 import { Textarea } from '../kit/Textarea'
 import { customerDisplayBalance } from '../customers/balance'
 import {
@@ -827,7 +828,7 @@ export function PaymentModal({
         onClose={onClose}
         title={s.payment.title}
         description={s.payment.description}
-        icon={<Wallet className="size-5" />}
+        icon={<Wallet className="size-4" />}
         size="lg"
         dismissible={
           !submitting &&
@@ -861,13 +862,13 @@ export function PaymentModal({
           {pendingUnknown ? (
             <div
               role="alert"
-              className="space-y-3 rounded-2xl border border-warning/30 bg-warning-soft p-4 text-[12.5px] leading-6 text-warning"
+              className="space-y-3 rounded-control border border-warning/30 bg-warning-soft p-4 text-xs text-warning"
             >
-              <div className="flex items-start gap-2.5">
-                <CircleAlert className="mt-0.5 size-4 shrink-0" />
+              <div className="flex items-start gap-2">
+                <CircleAlert className="size-4 shrink-0" />
                 <div>
                   <p className="font-semibold">{s.pending.title}</p>
-                  <p className="mt-0.5">{s.pending.description}</p>
+                  <p className="mt-1">{s.pending.description}</p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -889,18 +890,18 @@ export function PaymentModal({
                   {discardArmed ? s.pending.discardArmed : s.pending.discard}
                 </Button>
               </div>
-              <p className="text-[11px] opacity-80">{s.pending.discardHint}</p>
+              <p className="text-xs opacity-80">{s.pending.discardHint}</p>
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surface-2 px-4 py-4">
             <div>
-              <p className="text-[11.5px] text-muted">{s.payment.totalDue}</p>
-              <p className="num font-display text-[26px] font-semibold leading-9 text-ink">
+              <p className="text-xs text-muted">{s.payment.totalDue}</p>
+              <p className="num font-display text-2xl font-semibold text-ink">
                 {formatMoney(total, currency, lang)}
               </p>
               {currency !== 'USD' ? (
-                <p className="num text-[11px] text-muted">
+                <p className="num text-xs text-muted">
                   {fill(s.payment.usdEquivLine, {
                     amount: formatMoney(baseTotalUsd, 'USD', lang),
                   })}
@@ -913,7 +914,7 @@ export function PaymentModal({
                 </p>
               ) : null}
             </div>
-            <div className="flex flex-col items-end gap-1 text-[11.5px] text-muted">
+            <div className="flex flex-col items-end gap-1 text-xs text-muted">
               <span className="num">
                 {fill(s.payment.itemsUnits, {
                   items: formatItemCount(totals.itemCount, lang),
@@ -923,14 +924,14 @@ export function PaymentModal({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-surface-2 px-4 py-3">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
                 <Users className="size-4" />
               </span>
               <div className="min-w-0">
-                <p className="text-[11px] text-muted">{s.payment.customerLabel}</p>
-                <p className="truncate text-[13px] font-medium text-ink">
+                <p className="text-xs text-muted">{s.payment.customerLabel}</p>
+                <p className="truncate text-sm font-medium text-ink">
                   {customer ? customer.name : s.payment.customerNone}
                 </p>
               </div>
@@ -954,7 +955,7 @@ export function PaymentModal({
             {mode === 'single' ? (
               <>
                 <div>
-                  <p className="mb-2 text-[12.5px] font-medium text-ink">
+                  <p className="mb-2 text-xs font-medium text-ink">
                     {s.payment.methodTitle}
                   </p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -972,13 +973,13 @@ export function PaymentModal({
                             setError(null)
                           }}
                           className={cn(
-                            'flex flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-3 text-[12px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40',
+                            'flex flex-col items-center justify-center gap-2 rounded-control border px-2 py-3 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:cursor-not-allowed disabled:opacity-40',
                             active
-                              ? 'border-brand bg-brand-soft text-brand shadow-sm'
-                              : 'border-line bg-surface text-ink hover:border-brand/30 hover:bg-surface-2',
+                              ? 'border-accent bg-accent-soft text-accent'
+                              : 'border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-2',
                           )}
                         >
-                          <Icon className="size-5" />
+                          <Icon className="size-4" />
                           <span>{label}</span>
                         </button>
                       )
@@ -987,7 +988,7 @@ export function PaymentModal({
                 </div>
 
                 {singleMethod === 'cash' ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     <Field label={s.payment.cashReceivedLabel} hint={s.payment.cashReceivedHint}>
                       <Input
                         autoFocus
@@ -1001,9 +1002,9 @@ export function PaymentModal({
                         placeholder={toMajorInput(total, currency)}
                         aria-label={s.payment.cashReceivedLabel}
                         trailing={
-                          <span className="text-[11px] font-medium text-muted">{symbol}</span>
+                          <span className="text-xs font-medium text-muted">{symbol}</span>
                         }
-                        className="num h-12 text-[18px] font-semibold"
+                        className="num h-12 text-base font-semibold"
                         invalid={
                           cashReceived.trim() !== '' &&
                           (!singleTenderFinite || singleTender < total)
@@ -1038,16 +1039,16 @@ export function PaymentModal({
                     singleTenderFinite &&
                     total > 0 &&
                     singleTender >= total ? (
-                      <div className="flex items-center justify-between rounded-xl bg-success-soft px-3.5 py-2.5 text-[12.5px] text-success">
+                      <div className="flex items-center justify-between rounded-control bg-success-soft px-4 py-3 text-xs text-success">
                         <span>{s.payment.changeLabel}</span>
-                        <span className="num font-display text-[18px] font-semibold">
+                        <span className="num font-display text-base font-semibold">
                           {formatMoney(singleTender - total, currency, lang)}
                         </span>
                       </div>
                     ) : null}
                   </div>
                 ) : singleMethod === 'shamcash' ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     <Field
                       label={s.payment.shamcashReceiptLabel}
                       hint={s.payment.shamcashReceiptHint}
@@ -1065,27 +1066,27 @@ export function PaymentModal({
                         className="num"
                       />
                     </Field>
-                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[12.5px]">
+                    <div className="flex items-center justify-between gap-2 rounded-control border border-line bg-surface-2 px-4 py-3 text-xs">
                       <span className="text-muted">{s.payment.shamcashExactNote}</span>
                       <span className="num shrink-0 font-semibold text-ink">
                         {formatMoney(total, currency, lang)}
                       </span>
                     </div>
                     {total <= 0 ? (
-                      <div className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-[12px] text-danger">
+                      <div className="rounded-control bg-danger-soft px-4 py-3 text-xs text-danger">
                         {s.errors.zeroTotalShamcash}
                       </div>
                     ) : null}
                   </div>
                 ) : singleMethod === 'credit' ? (
-                  <div className="space-y-2.5">
-                    <div className="rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[12.5px] leading-6 text-muted">
+                  <div className="space-y-3">
+                    <div className="rounded-control border border-line bg-surface-2 px-4 py-3 text-xs text-muted">
                       {s.payment.creditHint}
                     </div>
                     {!customer ? (
                       <div
                         role="alert"
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-[12px] text-warning"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-warning/30 bg-warning-soft px-4 py-3 text-xs text-warning"
                       >
                         <span>{s.payment.creditCustomerRequired}</span>
                         {onPickCustomer ? (
@@ -1095,7 +1096,7 @@ export function PaymentModal({
                         ) : null}
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[12.5px]">
+                      <div className="flex items-center justify-between gap-2 rounded-control border border-line bg-surface-2 px-4 py-3 text-xs">
                         <span className="text-muted">
                           {fill(s.payment.creditReady, { customer: customer.name })}
                         </span>
@@ -1105,7 +1106,7 @@ export function PaymentModal({
                       </div>
                     )}
                     {creditLimit !== null ? (
-                      <div className="rounded-2xl border border-line bg-surface-2 px-4 py-2.5 text-[11.5px] text-muted">
+                      <div className="rounded-control border border-line bg-surface-2 px-4 py-3 text-xs text-muted">
                         {fill(s.payment.creditLimitHint, {
                           limit: formatMoney(creditLimit, 'USD', lang),
                           balance: formatMoney(customerBalance, 'USD', lang),
@@ -1114,7 +1115,7 @@ export function PaymentModal({
                     ) : null}
                   </div>
                 ) : singleMethod === 'card' || singleMethod === 'wallet' ? (
-                  <div className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[12.5px]">
+                  <div className="flex items-center justify-between gap-2 rounded-control border border-line bg-surface-2 px-4 py-3 text-xs">
                     <span className="text-muted">
                       {fill(s.payment.cardChargeNote, {
                         method: singleMethodLabel(singleMethod),
@@ -1126,29 +1127,29 @@ export function PaymentModal({
                   </div>
                 ) : null}
 
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Plus className="size-4" />}
                   onClick={enterSplit}
-                  className="inline-flex items-center gap-1.5 text-[12px] font-medium text-brand transition hover:underline"
                 >
-                  <Plus className="size-3.5" />
                   {s.payment.enterSplit}
-                </button>
+                </Button>
               </>
             ) : (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <p className="text-[12.5px] font-medium text-ink">{s.payment.splitTitle}</p>
-                  <button
-                    type="button"
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-ink">{s.payment.splitTitle}</p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => {
                       setMode('single')
                       setError(null)
                     }}
-                    className="text-[11.5px] font-medium text-brand hover:underline"
                   >
                     {s.payment.backToSingle}
-                  </button>
+                  </Button>
                 </div>
                 {computedRows.map((row) => {
                   const comp = row
@@ -1157,17 +1158,17 @@ export function PaymentModal({
                   return (
                     <div
                       key={row.key}
-                      className="rounded-2xl border border-line bg-surface-2 p-3"
+                      className="rounded-card border border-line bg-surface-2 p-3"
                     >
                       <div className="flex items-start gap-2">
-                        <div className="flex w-[136px] shrink-0 flex-col gap-1.5">
-                          <select
+                        <div className="flex w-32 shrink-0 flex-col gap-2">
+                          <Select
                             value={row.method}
                             onChange={(e) =>
                               changeRowMethod(row.key, e.target.value as SalePaymentMethod)
                             }
                             aria-label={s.payment.rowMethodAria}
-                            className="h-10 w-full appearance-none rounded-xl border border-line bg-surface px-2.5 text-[12.5px] text-ink outline-none focus:border-brand/60 focus:ring-2 focus:ring-ring/25"
+                            className="h-10 ps-3 pe-8 text-xs"
                           >
                             <option value="cash">{SALE_PAYMENT_METHOD_LABELS.cash[lang]}</option>
                             <option value="shamcash">
@@ -1182,8 +1183,8 @@ export function PaymentModal({
                                 {SALE_PAYMENT_METHOD_LABELS.credit[lang]}
                               </option>
                             ) : null}
-                          </select>
-                          <select
+                          </Select>
+                          <Select
                             value={row.currency}
                             onChange={(e) =>
                               changeRowCurrency(row.key, e.target.value as CurrencyCode)
@@ -1191,16 +1192,16 @@ export function PaymentModal({
                             aria-label={s.payment.rowCurrencyAria}
                             title={s.payment.rowCurrencyAria}
                             disabled={row.method === 'credit'}
-                            className="num h-9 w-full appearance-none rounded-xl border border-line bg-surface px-2.5 text-[12px] font-medium text-ink outline-none focus:border-brand/60 focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-60"
+                            className="num h-10 ps-3 pe-8 text-xs font-medium"
                           >
                             {CURRENCIES.map((code) => (
                               <option key={code} value={code} dir="ltr">
                                 {code} {CURRENCY_META[code].symbol}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </div>
-                        <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="min-w-0 flex-1 space-y-2">
                           <Input
                             inputMode="decimal"
                             value={row.amountStr}
@@ -1208,7 +1209,7 @@ export function PaymentModal({
                             placeholder={toMajorInput(0, row.currency)}
                             aria-label={`${methodLabel} (${row.currency}): ${s.payment.rowAmountAria}`}
                             trailing={
-                              <span className="text-[11px] text-muted">{rowSymbol}</span>
+                              <span className="text-xs text-muted">{rowSymbol}</span>
                             }
                             className="num"
                             invalid={!comp.valid}
@@ -1225,23 +1226,23 @@ export function PaymentModal({
                           ) : null}
                         </div>
                         <Button
-                          variant="ghost"
+                          variant="secondary"
                           size="icon"
                           aria-label={`${s.payment.rowDeleteAria}: ${methodLabel}`}
                           title={s.payment.rowDeleteTitle}
                           onClick={() =>
                             setRows((previous) => previous.filter((r) => r.key !== row.key))
                           }
-                          className="shrink-0 text-muted hover:bg-danger-soft hover:text-danger"
+                          className="shrink-0 text-muted hover:border-danger/30 hover:bg-danger-soft hover:text-danger"
                         >
                           <Trash2 className="size-4" />
                         </Button>
                       </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px]">
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-2 text-xs">
                         <span className={comp.valid ? 'text-muted' : 'text-danger'}>
                           {comp.valid ? (
                             comp.amount > 0 ? (
-                              <span className="flex flex-wrap items-center gap-x-2">
+                              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                 <span className="num">
                                   {formatMoney(comp.amount, row.currency, lang)}
                                 </span>
@@ -1275,28 +1276,35 @@ export function PaymentModal({
               </div>
             )}
 
-            <div
-              className={cn(
-                'flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12.5px]',
-                statusTone === 'danger'
-                  ? 'bg-danger-soft text-danger'
-                  : statusTone === 'success'
-                    ? 'bg-success-soft text-success'
-                    : 'bg-surface-2 text-muted',
-              )}
-            >
-              {statusTone === 'success' ? (
-                <CircleCheck className="size-4 shrink-0" />
-              ) : statusTone === 'danger' ? (
-                <CircleAlert className="size-4 shrink-0" />
-              ) : null}
-              <span>{statusMessage}</span>
-            </div>
+            {statusMessage &&
+            !(
+              mode === 'single' &&
+              ((singleMethod === 'cash' && cashReceived.trim() === '') ||
+                (singleMethod === 'shamcash' && receiptTrimmed === ''))
+            ) ? (
+              <div
+                className={cn(
+                  'flex items-center gap-2 rounded-control px-4 py-3 text-xs',
+                  statusTone === 'danger'
+                    ? 'bg-danger-soft text-danger'
+                    : statusTone === 'success'
+                      ? 'bg-success-soft text-success'
+                      : 'bg-surface-2 text-muted',
+                )}
+              >
+                {statusTone === 'success' ? (
+                  <CircleCheck className="size-4 shrink-0" />
+                ) : statusTone === 'danger' ? (
+                  <CircleAlert className="size-4 shrink-0" />
+                ) : null}
+                <span>{statusMessage}</span>
+              </div>
+            ) : null}
 
             {error ? (
               <div
                 role="alert"
-                className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-[12px] text-danger"
+                className="rounded-control bg-danger-soft px-4 py-3 text-xs text-danger"
               >
                 {error}
               </div>
@@ -1307,7 +1315,7 @@ export function PaymentModal({
                 value={note}
                 onChange={(e) => onNoteChange(e.target.value)}
                 placeholder={s.payment.notePlaceholder}
-                className="min-h-[64px]"
+                className="min-h-16"
                 rows={2}
               />
             </Field>
@@ -1327,7 +1335,7 @@ export function PaymentModal({
         onConfirm={acknowledgeDuplicateAndRetry}
       >
         {duplicateEarlier ? (
-          <dl className="num space-y-1.5 rounded-xl bg-surface-2 p-3 text-[12.5px]">
+          <dl className="num space-y-2 rounded-control bg-surface-2 p-4 text-xs">
             <div className="flex items-center justify-between gap-3">
               <dt className="font-sans text-muted">{s.duplicate.earlierReceipt}</dt>
               <dd className="bidi-ltr font-semibold text-ink">
@@ -1365,3 +1373,4 @@ export function PaymentModal({
 }
 
 export default PaymentModal
+

@@ -97,8 +97,8 @@ function CurrencyBadge({ code }: { code: 'USD' | RateCurrency }) {
   return (
     <span
       className={cn(
-        'flex size-10 shrink-0 items-center justify-center rounded-2xl font-display font-bold',
-        code === 'SYP' ? 'text-[12px]' : 'text-[16px]',
+        'flex size-10 shrink-0 items-center justify-center rounded-control font-display font-semibold',
+        code === 'SYP' ? 'text-xs' : 'text-base',
       )}
       style={{
         backgroundColor: `color-mix(in srgb, ${meta.color} 14%, transparent)`,
@@ -312,8 +312,8 @@ export function CurrenciesTab({
   return (
     <div className="space-y-4">
       {/* Info banner: USD base currency */}
-      <div className="flex items-start gap-3 rounded-2xl border border-info/20 bg-info-soft px-4 py-3.5 text-[12px] leading-6 text-info">
-        <BadgeDollarSign className="mt-0.5 size-5 shrink-0" />
+      <div className="flex items-start gap-3 rounded-card border border-info/20 bg-info-soft px-4 py-4 text-xs text-info">
+        <BadgeDollarSign className="mt-1 size-4 shrink-0" />
         <div>{s.currencies.info}</div>
       </div>
 
@@ -321,9 +321,9 @@ export function CurrenciesTab({
       {staleCodes.length > 0 ? (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-2xl border border-warning/25 bg-warning-soft px-4 py-3.5 text-[12px] leading-6 text-warning"
+          className="flex items-start gap-3 rounded-card border border-warning/25 bg-warning-soft px-4 py-4 text-xs text-warning"
         >
-          <TriangleAlert className="mt-0.5 size-5 shrink-0" />
+          <TriangleAlert className="mt-1 size-4 shrink-0" />
           <div>
             <p className="font-semibold">{s.currencies.staleTitle}</p>
             <p>{fill(s.currencies.staleBody, { currencies: staleNames })}</p>
@@ -334,7 +334,7 @@ export function CurrenciesTab({
       {loadError && !today ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12.5px] text-danger"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
         >
           <span>{s.currencies.loadError}</span>
           <Button size="sm" variant="secondary" onClick={() => void loadToday()}>
@@ -343,40 +343,40 @@ export function CurrenciesTab({
         </div>
       ) : null}
 
-      <Card className="p-5 sm:p-6">
+      <Card className="p-4 sm:p-6">
         <CardHeader
           title={s.currencies.ratesTitle}
           subtitle={s.currencies.ratesSubtitle}
-          icon={<Coins className="size-5" />}
+          icon={<Coins className="size-4" />}
         />
 
         {!today && loading ? (
-          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             {[0, 1].map((index) => (
-              <Skeleton key={index} className="h-48 rounded-2xl" />
+              <Skeleton key={index} className="h-48 rounded-card" />
             ))}
           </div>
         ) : (
           <>
-            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
               {/* USD — fixed base currency */}
-              <div className="rounded-2xl border border-brand/25 bg-brand-soft/50 p-4">
+              <div className="rounded-card border border-line bg-surface-2 p-4">
                 <div className="flex items-center gap-3">
                   <CurrencyBadge code="USD" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold text-ink">
+                    <p className="text-sm font-semibold text-ink">
                       {CURRENCY_META.USD.name[lang]}
                     </p>
-                    <p className="text-[11px] text-muted">USD · {CURRENCY_META.USD.nameEn}</p>
+                    <p className="text-xs text-muted">USD · {CURRENCY_META.USD.nameEn}</p>
                   </div>
-                  <Badge tone="brand">{s.currencies.base}</Badge>
+                  <Badge tone="accent">{s.currencies.base}</Badge>
                 </div>
-                <div className="mt-4 rounded-xl border border-line bg-surface px-3 py-2.5">
-                  <p className="text-[10.5px] text-muted">{s.currencies.rateLabel}</p>
-                  <p className="num mt-0.5 font-display text-[20px] font-semibold text-ink">
+                <div className="mt-4 rounded-control border border-line bg-surface px-3 py-3">
+                  <p className="text-xs text-muted">{s.currencies.rateLabel}</p>
+                  <p className="num mt-1 font-display text-2xl font-semibold text-ink">
                     1.00
                   </p>
-                  <p className="text-[10.5px] text-muted">{s.currencies.baseFixed}</p>
+                  <p className="text-xs text-muted">{s.currencies.baseFixed}</p>
                 </div>
               </div>
 
@@ -406,12 +406,12 @@ export function CurrenciesTab({
                 const invalidLive = raw !== '' && !valid
 
                 return (
-                  <div key={code} className="rounded-2xl border border-line bg-surface-2/50 p-4">
+                  <div key={code} className="rounded-card border border-line bg-surface-2/50 p-4">
                     <div className="flex items-center gap-3">
                       <CurrencyBadge code={code} />
                       <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-ink">{meta.name[lang]}</p>
-                        <p className="text-[11px] text-muted">
+                        <p className="text-sm font-semibold text-ink">{meta.name[lang]}</p>
+                        <p className="text-xs text-muted">
                           {code} · {meta.nameEn}
                         </p>
                       </div>
@@ -422,10 +422,10 @@ export function CurrenciesTab({
                       ) : null}
                     </div>
 
-                    <div className="mt-4 space-y-1.5">
+                    <div className="mt-4 space-y-2">
                       <label
                         htmlFor={`rate-${code}`}
-                        className="block text-[11.5px] font-medium text-ink"
+                        className="block text-xs font-medium text-ink"
                       >
                         {fill(s.currencies.perUsdLabel, { code })}
                       </label>
@@ -438,10 +438,10 @@ export function CurrenciesTab({
                         onChange={(event) => updateRate(code, event.target.value)}
                         onFocus={() => setFocusedRate(code)}
                         onBlur={() => setFocusedRate((prev) => (prev === code ? null : prev))}
-                        className="num pe-12 text-[16px] font-semibold"
+                        className="num pe-8 text-base font-semibold"
                         trailing={
                           focusedRate === code || inputs[code].trim() !== '' ? undefined : (
-                            <span className="text-[11px] font-medium text-muted">
+                            <span className="text-xs font-medium text-muted">
                               {meta.symbol}
                             </span>
                           )
@@ -449,7 +449,7 @@ export function CurrenciesTab({
                         invalid={invalidLive || Boolean(error)}
                         aria-invalid={invalidLive || Boolean(error)}
                       />
-                      <p className="num text-[11px] leading-5 text-muted">
+                      <p className="num text-xs text-muted">
                         {previewMinor !== null ? (
                           <span dir="ltr" className="inline-block">
                             {fill(s.currencies.preview, {
@@ -462,11 +462,11 @@ export function CurrenciesTab({
                         )}
                       </p>
                       {error ? (
-                        <p role="alert" className="text-[11.5px] leading-5 text-danger">
+                        <p role="alert" className="text-xs text-danger">
                           {error}
                         </p>
                       ) : null}
-                      <p className="text-[10.5px] text-muted">
+                      <p className="text-xs text-muted">
                         {fill(s.currencies.lastUpdated, { value: lastUpdatedText })}
                       </p>
                     </div>
@@ -475,7 +475,7 @@ export function CurrenciesTab({
               })}
             </div>
 
-            <div className="mt-5 grid grid-cols-1 gap-4 border-t border-line pt-5 sm:grid-cols-2 sm:items-end">
+            <div className="mt-4 grid grid-cols-1 gap-4 border-t border-line pt-4 sm:grid-cols-2 sm:items-end">
               <Field
                 label={s.currencies.defaultCurrency}
                 hint={s.currencies.defaultCurrencyHint}
@@ -509,19 +509,19 @@ export function CurrenciesTab({
         )}
       </Card>
 
-      <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-surface-2/60 px-4 py-3 text-[11.5px] leading-6 text-muted">
-        <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div className="flex items-start gap-3 rounded-card border border-line bg-surface-2/60 px-4 py-3 text-xs text-muted">
+        <TriangleAlert className="mt-1 size-4 shrink-0 text-warning" />
         <span>{s.currencies.rateTip}</span>
       </div>
 
       {/* Default unit conversion factors */}
-      <Card className="p-5 sm:p-6">
+      <Card className="p-4 sm:p-6">
         <CardHeader
           title={s.currencies.unitsTitle}
           subtitle={s.currencies.unitsSubtitle}
-          icon={<Scale className="size-5" />}
+          icon={<Scale className="size-4" />}
         />
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {UNIT_FACTORS.map(({ key, unit }) => (
             <Field
               key={key}
@@ -539,14 +539,14 @@ export function CurrenciesTab({
                   onChange={(event) => updateUnit(key, event.target.value)}
                   invalid={Boolean(unitErrors[key])}
                 />
-                <span className="shrink-0 text-[11px] text-muted">
+                <span className="shrink-0 text-xs text-muted">
                   {UNIT_LABELS.piece[lang]}
                 </span>
               </div>
             </Field>
           ))}
         </div>
-        <div className="mt-5 flex justify-end border-t border-line pt-4">
+        <div className="mt-4 flex justify-end border-t border-line pt-4">
           <Button onClick={() => void handleSaveUnits()} loading={savingUnits}>
             {s.currencies.saveUnits}
           </Button>

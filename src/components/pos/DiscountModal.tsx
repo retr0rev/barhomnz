@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Invoice discount modal (Barhomnz 2.0 POS).
  *
  * Supports a percentage or a fixed amount in the payment currency with a
@@ -18,6 +18,7 @@ import {
   type DiscountState,
 } from '../../lib/cartV2'
 import { CURRENCY_META } from '../../lib/constants'
+import { cn } from '../../lib/cn'
 import {
   formatMoney,
   formatPercentBp,
@@ -156,19 +157,19 @@ export function DiscountModal({
       onClose={onClose}
       title={s.discount.title}
       description={s.discount.description}
-      icon={<BadgePercent className="size-5" />}
+      icon={<BadgePercent className="size-4" />}
       size="sm"
       footer={
         <>
           {discount !== null ? (
             <Button
-              variant="ghost"
+              variant="secondary"
               icon={<Trash2 className="size-4" />}
               onClick={() => {
                 onApply(null)
                 onClose()
               }}
-              className="me-auto text-danger hover:bg-danger-soft"
+              className="me-auto text-danger hover:border-danger/30 hover:bg-danger-soft"
             >
               {s.discount.remove}
             </Button>
@@ -194,7 +195,7 @@ export function DiscountModal({
           }}
         />
         {kind === 'percent' ? (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <Field label={s.discount.percentLabel} error={error}>
               <Input
                 autoFocus
@@ -207,9 +208,11 @@ export function DiscountModal({
                 }}
                 placeholder={s.discount.percentPlaceholder}
                 trailing={
-                  <span className="text-[12px] text-muted">{s.discount.percentSuffix}</span>
+                  <span className="text-xs font-medium text-muted">
+                    {s.discount.percentSuffix}
+                  </span>
                 }
-                className="num h-12 text-[18px] font-semibold"
+                className="num h-12 text-base font-semibold"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') apply()
                 }}
@@ -249,8 +252,8 @@ export function DiscountModal({
                 setError(null)
               }}
               placeholder={s.discount.amountPlaceholder}
-              trailing={<span className="text-[12px] font-medium text-muted">{symbol}</span>}
-              className="num h-12 text-[18px] font-semibold"
+              trailing={<span className="text-xs font-medium text-muted">{symbol}</span>}
+              className="num h-12 text-base font-semibold"
               onKeyDown={(e) => {
                 if (e.key === 'Enter') apply()
               }}
@@ -258,12 +261,17 @@ export function DiscountModal({
           </Field>
         )}
 
-        <div className="space-y-1.5 rounded-2xl border border-line bg-surface-2 p-3.5 text-[12.5px]">
+        <div className="space-y-2 rounded-control border border-line bg-surface-2 p-4 text-xs">
           <div className="flex items-center justify-between text-muted">
             <span>{s.discount.itemsTotal}</span>
             <span className="num">{formatMoney(grossTotalMinor, currency, lang)}</span>
           </div>
-          <div className="flex items-center justify-between text-danger">
+          <div
+            className={cn(
+              'flex items-center justify-between',
+              previewTotalDiscount > 0 ? 'text-danger' : 'text-muted',
+            )}
+          >
             <span>
               {s.discount.discountLabel}{' '}
               {kind === 'percent' && percentValue > 0
@@ -273,7 +281,7 @@ export function DiscountModal({
             <span className="num">{formatMoney(-previewTotalDiscount, currency, lang)}</span>
           </div>
           {previewPromoDiscount > 0 ? (
-            <div className="flex items-center justify-between ps-2 text-[11.5px] text-accent">
+            <div className="flex items-center justify-between ps-4 text-accent">
               <span>{s.cart.promoDiscountRow}</span>
               <span className="num">{formatMoney(-previewPromoDiscount, currency, lang)}</span>
             </div>
@@ -283,7 +291,7 @@ export function DiscountModal({
               <span>
                 {s.discount.taxLabel}
                 {taxInclusive ? (
-                  <span className="ms-1 text-[10.5px] opacity-70">
+                  <span className="ms-1 text-muted">
                     {s.cart.taxInclusiveTag}
                   </span>
                 ) : null}
@@ -293,14 +301,14 @@ export function DiscountModal({
               </span>
             </div>
           ) : null}
-          <div className="flex items-center justify-between border-t border-line pt-1.5 font-semibold text-ink">
+          <div className="flex items-center justify-between border-t border-line pt-2 font-semibold text-ink">
             <span>{s.discount.afterDiscount}</span>
-            <span className="num font-display text-[16px]">
+            <span className="num font-display text-base">
               {formatMoney(previewTotals.totalDueMinor, currency, lang)}
             </span>
           </div>
           {currency !== 'USD' && previewTotalDiscount > 0 ? (
-            <p className="text-end text-[10.5px] text-muted">
+            <p className="text-end text-xs text-muted">
               {fill(s.discount.usdEquivDiscount, {
                 amount: formatMoney(previewTotals.discountUsdCents, 'USD', lang),
               })}
@@ -313,3 +321,4 @@ export function DiscountModal({
 }
 
 export default DiscountModal
+

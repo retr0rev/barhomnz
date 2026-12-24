@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Held orders modal for the POS (Barhomnz 2.0).
  *
  * Lists parked carts with label, item badge, saved total in its
@@ -64,20 +64,20 @@ export function HeldCartsModal({
       onClose={onClose}
       title={s.held.title}
       description={s.held.description}
-      icon={<History className="size-5" />}
+      icon={<History className="size-4" />}
       size="md"
       dismissible={busyId === null}
     >
       {held.length === 0 ? (
         <EmptyState
           compact
-          icon={<Clock className="size-5" />}
+          icon={<Clock className="size-4" />}
           title={s.held.emptyTitle}
           description={s.held.emptyDesc}
-          className="py-10"
+          className="py-8"
         />
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {held.map((cart) => {
             const payload = parseHeldPayload(cart.payload, cart.currency)
             const code = cart.currency
@@ -89,17 +89,17 @@ export function HeldCartsModal({
             return (
               <div
                 key={cart.id}
-                className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface-2 p-3.5"
+                className="flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-4"
               >
-                <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent">
-                  <Clock className="size-5" />
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
+                  <Clock className="size-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-[13px] font-semibold text-ink">{cart.label}</p>
+                    <p className="truncate text-sm font-semibold text-ink">{cart.label}</p>
                     <Badge tone="neutral">{formatItemCount(cart.itemCount, lang)}</Badge>
                   </div>
-                  <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted">
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                     <span>{formatRelativeTime(cart.createdAt, lang)}</span>
                     {qtyTotal > 0 ? (
                       <>
@@ -117,14 +117,14 @@ export function HeldCartsModal({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <div className="text-end">
-                    <p className="num text-[14px] font-semibold text-ink">
+                    <p className="num text-sm font-semibold text-ink">
                       {formatMoney(cart.totalMinor, code, lang)}
                     </p>
-                    <p className="text-[10px] text-muted">{meta.name[lang]}</p>
+                    <p className="text-xs text-muted">{meta.name[lang]}</p>
                   </div>
                   <Button
                     size="sm"
-                    icon={<Play className="size-3.5" />}
+                    icon={<Play className="size-4" />}
                     loading={busy}
                     disabled={busyId !== null}
                     aria-label={`${s.held.resume}: ${cart.label}`}
@@ -134,11 +134,11 @@ export function HeldCartsModal({
                   </Button>
                   <Button
                     size="icon-sm"
-                    variant="ghost"
+                    variant="secondary"
                     aria-label={`${s.held.deleteAria}: ${cart.label}`}
                     title={s.held.deleteTitle}
                     disabled={busyId !== null}
-                    className="text-muted hover:bg-danger-soft hover:text-danger"
+                    className="text-muted hover:border-danger/30 hover:bg-danger-soft hover:text-danger"
                     onClick={() => void handleDelete(cart.id)}
                   >
                     <Trash2 className="size-4" />
@@ -154,3 +154,4 @@ export function HeldCartsModal({
 }
 
 export default HeldCartsModal
+

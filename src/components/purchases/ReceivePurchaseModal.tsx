@@ -169,7 +169,7 @@ export function ReceivePurchaseModal({
       dismissible={!saving}
       title={s.title}
       description={allReceived ? poNo : `${poNo} — ${supplierName}`}
-      icon={<Truck className="size-5" />}
+      icon={<Truck className="size-4" />}
       closeLabel={strings.common.close}
       footer={
         allReceived ? (
@@ -196,7 +196,7 @@ export function ReceivePurchaseModal({
       {allReceived ? (
         <EmptyState
           compact
-          icon={<CircleCheck className="size-5" />}
+          icon={<CircleCheck className="size-4" />}
           title={s.allReceivedTitle}
           description={s.allReceivedDescription}
         />
@@ -207,8 +207,8 @@ export function ReceivePurchaseModal({
           noValidate
           className="space-y-4"
         >
-          <div className="flex items-start gap-2.5 rounded-xl border border-info/20 bg-info-soft px-3.5 py-3 text-[11.5px] leading-5 text-info">
-            <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <div className="flex items-start gap-3 rounded-control border border-info/20 bg-info-soft px-4 py-3 text-xs text-info">
+            <Info className="mt-1 size-4 shrink-0" aria-hidden="true" />
             <p>{s.info}</p>
           </div>
 
@@ -216,21 +216,21 @@ export function ReceivePurchaseModal({
             {outstanding.map(({ item, remaining }, index) => {
               const unitLabel = UNIT_LABELS[item.unit]?.[lang] ?? item.unit
               return (
-                <li key={item.id} className="rounded-2xl border border-line bg-surface-2/40 p-4">
+                <li key={item.id} className="rounded-card border border-line bg-surface-2/40 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-medium leading-5 text-ink">
+                      <p className="text-sm font-medium text-ink">
                         {displayName(item, lang, item.sku)}
                       </p>
                       {item.sku ? (
                         <p
                           dir="ltr"
-                          className="num mt-0.5 text-[10.5px] leading-4 text-muted"
+                          className="num mt-1 text-xs text-muted"
                         >
                           {item.sku}
                         </p>
                       ) : null}
-                      <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] leading-5 text-muted">
+                      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
                         <span>
                           {s.required}{' '}
                           <span className="num font-medium text-ink">
@@ -287,17 +287,17 @@ export function ReceivePurchaseModal({
             />
           </Field>
 
-          <div className="rounded-2xl border border-brand/15 bg-brand-soft/60 px-4 py-3.5">
-            <div className="flex items-start gap-2.5">
+          <div className="rounded-card border border-brand/15 bg-brand-soft/60 px-4 py-4">
+            <div className="flex items-start gap-3">
               <PackageCheck
-                className="mt-0.5 size-[18px] shrink-0 text-brand"
+                className="mt-1 size-4 shrink-0 text-brand"
                 aria-hidden="true"
               />
               <div className="min-w-0">
                 <p
                   role="status"
                   aria-live="polite"
-                  className="text-[12.5px] font-medium leading-5 text-ink"
+                  className="text-xs font-medium text-ink"
                 >
                   {fill(s.summary, {
                     receiving: formatNumber(receivingCount, 0, 0, lang),
@@ -305,7 +305,7 @@ export function ReceivePurchaseModal({
                   })}
                 </p>
                 {totalUnits > 0 ? (
-                  <p className="mt-0.5 text-[11.5px] leading-5 text-muted">
+                  <p className="mt-1 text-xs text-muted">
                     {fill(s.unitsHint, { qty: formatQty(totalUnits, lang) })}
                   </p>
                 ) : null}
@@ -317,10 +317,10 @@ export function ReceivePurchaseModal({
             <p
               role="alert"
               className={cn(
-                'flex items-start gap-1.5 rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-[11.5px] leading-5 text-danger',
+                'flex items-start gap-2 rounded-control border border-danger/20 bg-danger-soft px-4 py-3 text-xs  text-danger',
               )}
             >
-              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
               {formError}
             </p>
           ) : null}

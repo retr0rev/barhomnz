@@ -23,7 +23,7 @@ import {
 } from '../lib/openingImport'
 
 const INPUT_CLASS =
-  'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
+  'h-10 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink outline-none transition-colors duration-150 placeholder:text-muted hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/25 disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-muted disabled:opacity-60'
 
 const ERROR_KEYS: Record<OpeningError, 'errSupplier' | 'errName' | 'errQty' | 'errCost'> = {
   supplier: 'errSupplier',
@@ -144,14 +144,14 @@ export function OpeningImport({
   if (result) {
     return (
       <div className="mx-auto w-full max-w-3xl space-y-4 p-4 lg:p-6">
-        <section className="space-y-4 rounded-xl border border-border bg-card p-6 shadow-sm">
+        <section className="space-y-4 rounded-card border border-line bg-surface p-6">
           <div className="flex items-start gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-              <Icon name="purchases" className="h-5 w-5" />
+            <span className="grid size-10 shrink-0 place-items-center rounded-control bg-success-soft text-success">
+              <Icon name="purchases" className="size-4" />
             </span>
             <div>
-              <h1 className="text-lg font-semibold text-ink">{t.opening.successTitle}</h1>
-              <p className="mt-1 text-sm text-slate-600">{t.opening.successBody}</p>
+              <h1 className="text-base font-semibold text-ink">{t.opening.successTitle}</h1>
+              <p className="mt-1 text-sm text-muted">{t.opening.successBody}</p>
             </div>
           </div>
 
@@ -162,15 +162,15 @@ export function OpeningImport({
               { label: t.opening.statCategories, value: result.categoriesCreated },
               { label: t.opening.statLines, value: result.lines },
             ].map((stat) => (
-              <div key={stat.label} className="rounded-lg border border-border bg-canvas/50 px-3 py-2">
-                <dt className="text-[11px] text-slate-500">{stat.label}</dt>
-                <dd className="text-lg font-semibold tabular-nums text-ink">{stat.value}</dd>
+              <div key={stat.label} className="rounded-control border border-line bg-surface-2/60 px-3 py-2">
+                <dt className="text-xs text-muted">{stat.label}</dt>
+                <dd className="text-base font-semibold tabular-nums text-ink">{stat.value}</dd>
               </div>
             ))}
           </dl>
 
-          <div className="flex items-center justify-between border-t border-border pt-3">
-            <p className="text-sm text-slate-600">{t.opening.totalImported}</p>
+          <div className="flex items-center justify-between border-t border-line pt-3">
+            <p className="text-sm text-muted">{t.opening.totalImported}</p>
             <p className="text-base font-semibold tabular-nums text-ink">
               {formatUsdCents(result.totalCostUsdCents, lang)}
             </p>
@@ -197,20 +197,20 @@ export function OpeningImport({
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 p-4 lg:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="ghost" className="px-2.5 py-1.5 text-sm" onClick={onClose}>
-          <Icon name={lang === 'ar' ? 'chevron-right' : 'chevron-left'} className="h-4 w-4" />
+        <Button variant="ghost" className="px-3" onClick={onClose}>
+          <Icon name={lang === 'ar' ? 'chevron-right' : 'chevron-left'} className="size-4" />
           {t.opening.backToPurchases}
         </Button>
-        <p className="text-xs text-slate-400">{t.opening.title}</p>
+        <p className="text-xs text-muted">{t.opening.title}</p>
       </div>
 
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+      <section className="space-y-3 rounded-card border border-line bg-surface p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h1 className="text-base font-semibold text-ink">{t.opening.pasteTitle}</h1>
-            <p className="mt-0.5 text-sm text-slate-500">{t.opening.pasteHint}</p>
+            <p className="mt-1 text-sm text-muted">{t.opening.pasteHint}</p>
           </div>
-          <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={() => void copyHeader()}>
+          <Button variant="secondary" className="h-8 px-3 text-xs" onClick={() => void copyHeader()}>
             {copied ? t.opening.copied : t.opening.copyHeader}
           </Button>
         </div>
@@ -222,17 +222,17 @@ export function OpeningImport({
           dir="ltr"
           spellCheck={false}
           placeholder={t.opening.pastePlaceholder}
-          className={`${INPUT_CLASS} min-h-40 resize-y font-mono text-xs leading-relaxed`}
+          className={`${INPUT_CLASS} min-h-40 resize-y font-mono text-xs `}
         />
 
-        <p className="text-xs leading-relaxed text-slate-500">{t.opening.columnsHint}</p>
+        <p className="text-xs text-muted">{t.opening.columnsHint}</p>
       </section>
 
       {parsed.rows.length > 0 ? (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+        <section className="space-y-3 rounded-card border border-line bg-surface p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">{t.opening.previewTitle}</h2>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge tone="neutral">
                 {t.opening.statLines} {rows.length}
               </Badge>
@@ -252,7 +252,7 @@ export function OpeningImport({
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[46rem] text-sm">
-              <thead className="bg-canvas/60 text-[11px] text-slate-500">
+              <thead>
                 <tr>
                   <th scope="col" className="px-2 py-2 text-start font-medium">#</th>
                   <th scope="col" className="px-2 py-2 text-start font-medium">{t.purchases.supplier}</th>
@@ -264,7 +264,7 @@ export function OpeningImport({
                   <th scope="col" className="px-2 py-2 text-start font-medium">{t.opening.colStatus}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {rows.map(({ row, existing }) => {
                   const name =
                     (lang === 'ar' ? row.nameAr : row.nameEn) ||
@@ -273,24 +273,24 @@ export function OpeningImport({
                     '—'
                   const failed = row.errors.length > 0
                   return (
-                    <tr key={row.line} className={failed ? 'bg-rose-50/60' : undefined}>
-                      <td className="px-2 py-2 text-xs tabular-nums text-slate-400">{row.line}</td>
-                      <td className="px-2 py-2 text-slate-700">{row.supplier || '—'}</td>
+                    <tr key={row.line} className={failed ? 'bg-danger-soft' : undefined}>
+                      <td className="px-2 py-2 text-xs tabular-nums text-muted">{row.line}</td>
+                      <td className="px-2 py-2 text-ink">{row.supplier || '—'}</td>
                       <td className="px-2 py-2">
                         <p className="font-medium text-ink">{name}</p>
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-xs text-muted">
                           {[row.category, row.unit !== 'piece' ? row.unit : null]
                             .filter(Boolean)
                             .join(' · ') || '—'}
                         </p>
                       </td>
-                      <td className="px-2 py-2 font-mono text-[11px] text-slate-500">
+                      <td className="px-2 py-2 font-mono text-xs text-muted">
                         {row.sku ?? t.opening.autoSku}
                       </td>
-                      <td className="px-2 py-2 text-end tabular-nums text-slate-700">
+                      <td className="px-2 py-2 text-end tabular-nums text-ink">
                         {row.qty ?? '—'}
                       </td>
-                      <td className="px-2 py-2 text-end tabular-nums text-slate-700">
+                      <td className="px-2 py-2 text-end tabular-nums text-ink">
                         {row.unitCostUsdCents === null
                           ? '—'
                           : formatUsdCents(row.unitCostUsdCents, lang)}
@@ -302,7 +302,7 @@ export function OpeningImport({
                       </td>
                       <td className="px-2 py-2">
                         {failed ? (
-                          <span className="text-xs font-medium text-rose-600">
+                          <span className="text-xs font-medium text-danger">
                             {row.errors.map((error) => t.opening[ERROR_KEYS[error]]).join(' · ')}
                           </span>
                         ) : existing ? (
@@ -319,15 +319,15 @@ export function OpeningImport({
           </div>
 
           {parsed.extraCells > 0 ? (
-            <p className="text-xs text-amber-700">{t.opening.extraCellsHint}</p>
+            <p className="text-xs text-warning">{t.opening.extraCellsHint}</p>
           ) : null}
         </section>
       ) : null}
 
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+      <section className="space-y-3 rounded-card border border-line bg-surface p-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label htmlFor="opening-invoice" className="text-xs font-medium text-slate-600">
+          <div className="space-y-2">
+            <label htmlFor="opening-invoice" className="text-xs font-medium text-muted">
               {t.purchases.invoiceRef}
             </label>
             <input
@@ -338,8 +338,8 @@ export function OpeningImport({
               className={INPUT_CLASS}
             />
           </div>
-          <div className="space-y-1.5">
-            <label htmlFor="opening-note" className="text-xs font-medium text-slate-600">
+          <div className="space-y-2">
+            <label htmlFor="opening-note" className="text-xs font-medium text-muted">
               {t.purchases.note}
             </label>
             <input
@@ -353,21 +353,21 @@ export function OpeningImport({
         </div>
 
         {submitError ? (
-          <p role="alert" className="text-sm text-rose-600">
+          <p role="alert" className="text-sm text-danger">
             {submitError}
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
           <div className="text-sm">
-            <span className="text-slate-500">{t.purchases.total}: </span>
+            <span className="text-muted">{t.purchases.total}: </span>
             <span className="font-semibold tabular-nums text-ink">
               {formatUsdCents(totalCents, lang)}
             </span>
           </div>
           <div className="flex items-center gap-2">
             {invalidCount > 0 ? (
-              <span className="text-xs text-rose-600">{t.opening.fixErrorsHint}</span>
+              <span className="text-xs text-danger">{t.opening.fixErrorsHint}</span>
             ) : null}
             <Button onClick={() => void handleImport()} disabled={!canImport}>
               {submitting ? t.opening.submitting : t.opening.submit}

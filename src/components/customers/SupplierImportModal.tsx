@@ -83,7 +83,7 @@ export function SupplierImportModal({ open, onClose, onPick }: SupplierImportMod
       onClose={onClose}
       title={s.supplierImport.title}
       description={s.supplierImport.description}
-      icon={<Users className="size-5" />}
+      icon={<Users className="size-4" />}
       size="lg"
       closeLabel={s.close}
       footer={
@@ -93,7 +93,7 @@ export function SupplierImportModal({ open, onClose, onPick }: SupplierImportMod
       }
     >
       <div className="space-y-3">
-        <p className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-[11.5px] leading-5 text-muted">
+        <p className="rounded-control bg-surface-2 px-4 py-3 text-xs text-muted">
           {s.supplierImport.hint}
         </p>
 
@@ -113,9 +113,9 @@ export function SupplierImportModal({ open, onClose, onPick }: SupplierImportMod
                   aria-label={s.clearSearch}
                   title={s.clearSearch}
                   onClick={() => setSearch('')}
-                  className="pointer-events-auto flex size-5 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+                  className="pointer-events-auto flex size-5 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <X className="size-3.5" />
+                  <X className="size-4" />
                 </button>
               ) : null
             }
@@ -135,13 +135,13 @@ export function SupplierImportModal({ open, onClose, onPick }: SupplierImportMod
         {loadingInitial ? (
           <div className="space-y-2">
             {[0, 1, 2, 3].map((index) => (
-              <Skeleton key={index} className="h-[60px] w-full rounded-2xl" />
+              <Skeleton key={index} className="h-16 w-full rounded-card" />
             ))}
           </div>
         ) : error && suppliers.length === 0 ? (
           <EmptyState
             compact
-            icon={<TriangleAlert className="size-5" />}
+            icon={<TriangleAlert className="size-4" />}
             title={s.supplierImport.loadError}
             description={error}
             action={
@@ -153,14 +153,14 @@ export function SupplierImportModal({ open, onClose, onPick }: SupplierImportMod
         ) : suppliers.length === 0 ? (
           <EmptyState
             compact
-            icon={<Users className="size-5" />}
+            icon={<Users className="size-4" />}
             title={s.supplierImport.empty}
             description={s.supplierImport.emptyDesc}
           />
         ) : filtered.length === 0 ? (
           <EmptyState
             compact
-            icon={<Search className="size-5" />}
+            icon={<Search className="size-4" />}
             title={s.supplierImport.noMatch}
             description={s.supplierImport.noMatchDesc}
             action={
@@ -182,18 +182,18 @@ export function SupplierImportModal({ open, onClose, onPick }: SupplierImportMod
                   type="button"
                   onClick={() => onPick(supplier)}
                   aria-label={fill(s.supplierImport.chooseAria, { name: supplier.name })}
-                  className="flex w-full items-start justify-between gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-start transition hover:border-brand/30 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex w-full items-start justify-between gap-3 rounded-card border border-line bg-surface px-4 py-3 text-start transition-colors duration-150 hover:border-line-strong hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-semibold text-ink">{supplier.name}</p>
-                    <p className="mt-0.5 truncate text-[11.5px] text-muted">
+                    <p className="truncate text-sm font-semibold text-ink">{supplier.name}</p>
+                    <p className="mt-1 truncate text-xs text-muted">
                       {contact || s.supplierImport.noContact}
                     </p>
-                    <p className="mt-0.5 truncate text-[11px] text-muted">
+                    <p className="mt-1 truncate text-xs text-muted">
                       {supplier.notes?.trim() ? supplier.notes : s.supplierImport.noNotes}
                     </p>
                   </div>
-                  <Badge tone="brand" className="shrink-0">
+                  <Badge tone="accent" className="shrink-0">
                     {s.supplierImport.choose}
                   </Badge>
                 </button>

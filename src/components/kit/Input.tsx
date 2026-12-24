@@ -1,41 +1,52 @@
-import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react'
+﻿import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react'
+import { LoaderCircle } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { inputBase, inputInvalid } from './styles'
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   invalid?: boolean
+  loading?: boolean
   leading?: ReactNode
   trailing?: ReactNode
   wrapperClassName?: string
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { invalid, leading, trailing, className, wrapperClassName, ...props },
+  { invalid, loading, leading, trailing, className, wrapperClassName, disabled, ...props },
   ref,
 ) {
-  if (leading || trailing) {
+  const trailingSlot = loading ? (
+    <LoaderCircle className="pointer-events-none size-4 animate-spin" aria-hidden="true" />
+  ) : (
+    trailing
+  )
+
+  if (leading || trailingSlot) {
     return (
       <div className={cn('relative', wrapperClassName)}>
         {leading ? (
-          <span className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-muted">
+          <span className="pointer-events-none absolute inset-y-0 start-2 flex items-center text-muted">
             {leading}
           </span>
         ) : null}
         <input
           ref={ref}
+          disabled={disabled || loading}
+          aria-invalid={invalid || undefined}
+          aria-busy={loading || undefined}
           className={cn(
             inputBase,
-            'h-10 px-3.5',
-            leading && 'ps-9',
-            trailing && 'pe-9',
+            'h-10 px-3',
+            leading && 'ps-8',
+            trailingSlot && 'pe-8',
             invalid && inputInvalid,
             className,
           )}
           {...props}
         />
-        {trailing ? (
-          <span className="absolute inset-y-0 end-3 flex items-center text-muted">
-            {trailing}
+        {trailingSlot ? (
+          <span className="absolute inset-y-0 end-2 flex items-center text-muted">
+            {trailingSlot}
           </span>
         ) : null}
       </div>
@@ -44,7 +55,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   return (
     <input
       ref={ref}
-      className={cn(inputBase, 'h-10 px-3.5', invalid && inputInvalid, className)}
+      disabled={disabled || loading}
+      aria-invalid={invalid || undefined}
+      aria-busy={loading || undefined}
+      className={cn(inputBase, 'h-10 px-3', invalid && inputInvalid, className)}
       {...props}
     />
   )
@@ -53,3 +67,4 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 // Compatibility re-exports (Raseed-style single-module import).
 export { Textarea } from './Textarea'
 export { Select } from './Select'
+

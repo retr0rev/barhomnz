@@ -13,7 +13,7 @@ import { kgInputToGrams } from '../lib/inventory'
 import { Button, Icon, IconButton } from './ui'
 
 const INPUT_CLASS =
-  'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
+  'h-10 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink outline-none transition-colors duration-150 placeholder:text-muted hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/25'
 
 type DialogUnit = 'piece' | 'dozen' | 'set' | 'pack' | 'kg' | 'carton'
 
@@ -74,7 +74,7 @@ export function NewProductDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
       role="dialog"
       aria-modal="true"
       aria-label={t.purchases.newProduct}
@@ -84,21 +84,21 @@ export function NewProductDialog({
     >
       <form
         onSubmit={(event) => void handleSubmit(event)}
-        className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-pop animate-dialog-in"
+        className="w-full max-w-md animate-dialog-in space-y-4 rounded-card border border-line bg-surface p-4 shadow-overlay sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-ink">{t.purchases.newProduct}</h2>
-            <p className="mt-0.5 text-xs text-slate-500">{t.purchases.newProductHint}</p>
+            <p className="mt-1 text-xs text-muted">{t.purchases.newProductHint}</p>
           </div>
           <IconButton aria-label={t.purchases.cancel} onClick={onCancel} disabled={saving}>
-            <Icon name="close" className="h-4 w-4" />
+            <Icon name="close" className="size-4" />
           </IconButton>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1.5">
-            <span className="text-xs font-medium text-slate-600">{t.purchases.sku}</span>
+          <label className="space-y-2">
+            <span className="text-xs font-medium text-muted">{t.purchases.sku}</span>
             <input
               autoFocus
               value={sku}
@@ -106,10 +106,10 @@ export function NewProductDialog({
               placeholder={t.purchases.skuAutoPlaceholder}
               className={`${INPUT_CLASS} font-mono`}
             />
-            <span className="block text-xs text-slate-500">{t.purchases.skuAutoHint}</span>
+            <span className="block text-xs text-muted">{t.purchases.skuAutoHint}</span>
           </label>
-          <label className="space-y-1.5">
-            <span className="text-xs font-medium text-slate-600">{t.purchases.unitLabel}</span>
+          <label className="space-y-2">
+            <span className="text-xs font-medium text-muted">{t.purchases.unitLabel}</span>
             <select
               value={unit}
               onChange={(event) => {
@@ -128,8 +128,8 @@ export function NewProductDialog({
             </select>
           </label>
           {unit === 'kg' ? (
-            <label className="space-y-1.5 sm:col-span-2">
-              <span className="text-xs font-medium text-slate-600">{t.inventory.weightKg}</span>
+            <label className="space-y-2 sm:col-span-2">
+              <span className="text-xs font-medium text-muted">{t.inventory.weightKg}</span>
               <input
                 inputMode="decimal"
                 value={weight}
@@ -139,8 +139,8 @@ export function NewProductDialog({
               />
             </label>
           ) : null}
-          <label className="space-y-1.5">
-            <span className="text-xs font-medium text-slate-600">{t.purchases.nameAr}</span>
+          <label className="space-y-2">
+            <span className="text-xs font-medium text-muted">{t.purchases.nameAr}</span>
             <input
               value={nameAr}
               onChange={(event) => setNameAr(event.target.value)}
@@ -148,8 +148,8 @@ export function NewProductDialog({
               dir="rtl"
             />
           </label>
-          <label className="space-y-1.5">
-            <span className="text-xs font-medium text-slate-600">{t.purchases.nameEn}</span>
+          <label className="space-y-2">
+            <span className="text-xs font-medium text-muted">{t.purchases.nameEn}</span>
             <input
               value={nameEn}
               onChange={(event) => setNameEn(event.target.value)}
@@ -160,12 +160,12 @@ export function NewProductDialog({
         </div>
 
         {error ? (
-          <p role="alert" className="text-sm text-rose-600">
+          <p role="alert" className="text-sm text-danger">
             {error}
           </p>
         ) : null}
 
-        <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+        <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
           <Button variant="secondary" onClick={onCancel} disabled={saving}>
             {t.purchases.cancel}
           </Button>

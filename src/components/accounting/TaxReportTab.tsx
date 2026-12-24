@@ -358,7 +358,7 @@ export function TaxReportTab() {
 
   return (
     <div className="space-y-4">
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <form
           onSubmit={handleApply}
           className="flex flex-wrap items-end gap-3"
@@ -427,7 +427,7 @@ export function TaxReportTab() {
       {error !== null && report === null ? (
         <Card>
           <EmptyState
-            icon={<TriangleAlert className="size-6" />}
+            icon={<TriangleAlert className="size-4" />}
             title={s.states.loadErrorTitle}
             description={error || s.states.loadErrorDescription}
             action={
@@ -452,11 +452,11 @@ export function TaxReportTab() {
               </Card>
             ))}
           </div>
-          <Card className="p-5">
+          <Card className="p-4">
             <Skeleton className="h-4 w-36" />
             <div className="mt-4 space-y-2">
               {Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton key={index} className="h-9 w-full" />
+                <Skeleton key={index} className="h-10 w-full" />
               ))}
             </div>
           </Card>
@@ -466,16 +466,16 @@ export function TaxReportTab() {
           {error !== null ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-2.5 text-[12px] text-danger"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
             >
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-2">
                 <CircleAlert className="size-4 shrink-0" />
                 {error}
               </span>
               <Button
                 variant="ghost"
                 size="sm"
-                icon={<RefreshCw className="size-3.5" />}
+                icon={<RefreshCw className="size-4" />}
                 onClick={handleRefresh}
                 className="h-8 text-danger hover:bg-danger-soft"
               >
@@ -487,7 +487,7 @@ export function TaxReportTab() {
           {empty ? (
             <Card>
               <EmptyState
-                icon={<ReceiptText className="size-6" />}
+                icon={<ReceiptText className="size-4" />}
                 title={s.states.emptyTitle}
                 description={s.states.emptyDescription}
               />
@@ -498,7 +498,7 @@ export function TaxReportTab() {
                 <StatCard
                   label={s.stats.salesTax}
                   value={<span className="num">{formatMoney(report.salesTaxUsdCents, 'USD', lang)}</span>}
-                  icon={<ReceiptText className="size-5" />}
+                  icon={<ReceiptText className="size-4" />}
                   tone="info"
                   loading={loading}
                   hint={s.stats.salesTaxHint}
@@ -508,7 +508,7 @@ export function TaxReportTab() {
                   value={
                     <span className="num">{formatMoney(report.purchaseTaxUsdCents, 'USD', lang)}</span>
                   }
-                  icon={<Wallet className="size-5" />}
+                  icon={<Wallet className="size-4" />}
                   tone="warning"
                   loading={loading}
                   hint={s.stats.purchaseTaxHint}
@@ -529,7 +529,7 @@ export function TaxReportTab() {
                       {formatMoney(netCents, 'USD', lang)}
                     </span>
                   }
-                  icon={<Scale className="size-5" />}
+                  icon={<Scale className="size-4" />}
                   tone={netTone}
                   loading={loading}
                   hint={
@@ -554,7 +554,7 @@ export function TaxReportTab() {
                       {formatNumber(report.invoiceCount, 0, 0, lang)}
                     </span>
                   }
-                  icon={<Landmark className="size-5" />}
+                  icon={<Landmark className="size-4" />}
                   tone="brand"
                   loading={loading}
                   hint={s.stats.invoiceCountHint}
@@ -564,54 +564,54 @@ export function TaxReportTab() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Card className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="text-[11.5px] font-medium text-muted">
+                    <p className="text-xs font-medium text-muted">
                       {s.stats.taxableSales}
                     </p>
-                    <p className="text-[10.5px] leading-4 text-muted">
+                    <p className="text-xs text-muted">
                       {s.stats.taxableHint}
                     </p>
                   </div>
-                  <span className="num text-[14px] font-semibold text-ink">
+                  <span className="num text-sm font-semibold text-ink">
                     {formatMoney(report.salesTaxableUsdCents, 'USD', lang)}
                   </span>
                 </Card>
                 <Card className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="text-[11.5px] font-medium text-muted">
+                    <p className="text-xs font-medium text-muted">
                       {s.stats.taxablePurchases}
                     </p>
-                    <p className="text-[10.5px] leading-4 text-muted">
+                    <p className="text-xs text-muted">
                       {s.stats.taxableHint}
                     </p>
                   </div>
-                  <span className="num text-[14px] font-semibold text-ink">
+                  <span className="num text-sm font-semibold text-ink">
                     {formatMoney(report.purchaseTaxableUsdCents, 'USD', lang)}
                   </span>
                 </Card>
               </div>
 
               <Card className="overflow-hidden">
-                <div className="border-b border-line px-4 py-4 sm:px-5">
+                <div className="border-b border-line px-4 py-4 sm:px-4">
                   <CardHeader
                     title={s.table.title}
                     subtitle={`${periodText} · ${s.table.subtitle}`}
-                    icon={<Scale className="size-5" />}
+                    icon={<Scale className="size-4" />}
                   />
                 </div>
                 <div className="thin-scroll overflow-x-auto px-2 pb-2">
                   <table className="w-full min-w-[560px] text-start">
                     <thead>
-                      <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <tr className="bg-surface-2/60 text-xs text-muted">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                           {s.table.month}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                           {s.table.salesTax}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                           {s.table.purchaseTax}
                         </th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                        <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                           {s.table.net}
                         </th>
                       </tr>
@@ -625,22 +625,22 @@ export function TaxReportTab() {
                             className="border-t border-line/70 align-middle transition-colors hover:bg-surface-2/40"
                           >
                             <td className="whitespace-nowrap px-3 py-3">
-                              <span className="text-[12.5px] font-medium text-ink">
+                              <span className="text-xs font-medium text-ink">
                                 {formatMonthLabel(row.month, lang)}
                               </span>
-                              <span dir="ltr" className="num ms-2 text-[10.5px] text-muted">
+                              <span dir="ltr" className="num ms-2 text-xs text-muted">
                                 {row.month}
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-end">
-                              <span className="num text-[12px] text-ink">
+                              <span className="num text-xs text-ink">
                                 {row.salesTaxUsdCents === 0
                                   ? '—'
                                   : formatMoney(row.salesTaxUsdCents, 'USD', lang)}
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-end">
-                              <span className="num text-[12px] text-ink">
+                              <span className="num text-xs text-ink">
                                 {row.purchaseTaxUsdCents === 0
                                   ? '—'
                                   : formatMoney(row.purchaseTaxUsdCents, 'USD', lang)}
@@ -649,7 +649,7 @@ export function TaxReportTab() {
                             <td className="whitespace-nowrap px-3 py-3 text-end">
                               <span
                                 className={cn(
-                                  'num text-[12px] font-semibold',
+                                  'num text-xs font-semibold',
                                   rowNet > 0
                                     ? 'text-danger'
                                     : rowNet < 0
@@ -660,7 +660,7 @@ export function TaxReportTab() {
                                 {rowNet === 0 ? '—' : formatMoney(rowNet, 'USD', lang)}
                               </span>
                               {rowNet !== 0 ? (
-                                <span className="block text-[10px] leading-4 text-muted">
+                                <span className="block text-xs text-muted">
                                   {rowNet > 0 ? s.table.netPayable : s.table.netRefundable}
                                 </span>
                               ) : null}
@@ -671,18 +671,18 @@ export function TaxReportTab() {
                     </tbody>
                     <tfoot>
                       <tr className="border-t border-line bg-surface-2/60">
-                        <td className="px-3 py-3 text-[12px] font-semibold text-ink">
+                        <td className="px-3 py-3 text-xs font-semibold text-ink">
                           {s.table.total}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold text-ink">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                           {formatMoney(report.salesTaxUsdCents, 'USD', lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold text-ink">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                           {formatMoney(report.purchaseTaxUsdCents, 'USD', lang)}
                         </td>
                         <td
                           className={cn(
-                            'num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold',
+                            'num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold',
                             netCents > 0
                               ? 'text-danger'
                               : netCents < 0
@@ -699,11 +699,11 @@ export function TaxReportTab() {
               </Card>
 
               <Card className="border-line bg-surface-2/40 px-4 py-3">
-                <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+                <p className="flex items-center gap-2 text-xs font-semibold text-ink">
                   <CircleAlert className="size-4 shrink-0 text-muted" aria-hidden="true" />
                   {s.note.title}
                 </p>
-                <p className="mt-1 text-[11.5px] leading-6 text-muted">{s.note.body}</p>
+                <p className="mt-1 text-xs text-muted">{s.note.body}</p>
               </Card>
             </>
           )}

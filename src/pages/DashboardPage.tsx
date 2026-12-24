@@ -141,8 +141,8 @@ export default function DashboardPage() {
   )
 
   const currencyControl = (
-    <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-1.5 shadow-sm">
-      <span className="ps-2 text-[11px] font-medium text-muted">{s.viewCurrencyLabel}</span>
+    <div className="flex items-center gap-2 rounded-card border border-line bg-surface p-2">
+      <span className="whitespace-nowrap ps-2 text-xs font-medium text-muted">{s.viewCurrencyLabel}</span>
       <Segmented
         size="sm"
         value={viewCurrency}
@@ -158,7 +158,7 @@ export default function DashboardPage() {
 
   if (loading && !data) {
     return (
-      <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+      <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto w-full max-w-[1500px]">
           <PageHeader title={s.title} description={s.subtitle} actions={currencyControl} />
           <PageSkeleton />
@@ -169,12 +169,12 @@ export default function DashboardPage() {
 
   if (error && !data) {
     return (
-      <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+      <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto w-full max-w-[1500px]">
           <PageHeader title={s.title} description={s.subtitle} />
           <Card>
             <EmptyState
-              icon={<TriangleAlert className="size-6" />}
+              icon={<TriangleAlert className="size-4" />}
               title={s.loadError}
               description={error}
               action={
@@ -202,7 +202,7 @@ export default function DashboardPage() {
   const fallbackName = s.topProducts.unnamed
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1500px]">
         <PageHeader
           title={s.title}
@@ -220,7 +220,7 @@ export default function DashboardPage() {
         {error ? (
           <div
             role="alert"
-            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-2.5 text-[12px] text-danger"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/25 bg-danger-soft px-4 py-3 text-xs text-danger"
           >
             <span className="min-w-0 break-words">
               {s.refreshError} {error}
@@ -234,7 +234,7 @@ export default function DashboardPage() {
         {missingRate ? (
           <div
             role="status"
-            className="mb-4 rounded-2xl border border-warning/25 bg-warning-soft px-4 py-2.5 text-[12px] text-warning"
+            className="mb-4 rounded-card border border-warning/25 bg-warning-soft px-4 py-3 text-xs text-warning"
           >
             {fill(s.missingRate, { currency: viewCurrency })}
           </div>
@@ -242,30 +242,30 @@ export default function DashboardPage() {
 
         <section
           aria-label={s.hero.todaySales}
-          className="hero-pattern animate-fade-in relative overflow-hidden rounded-[24px] p-5 text-white shadow-lift sm:p-6"
+          className="hero-pattern animate-fade-in relative overflow-hidden rounded-card p-4 text-sidebar-ink sm:p-6"
         >
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-5">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="flex items-center gap-2 text-[11.5px] text-white/65">
-                <Clock className="size-3.5" />
+              <p className="flex items-center gap-2 text-xs text-sidebar-muted">
+                <Clock className="size-4" />
                 {s.hero.todaySales} · {formatDate(Date.now(), 'long', lang)}
               </p>
-              <p className="num mt-1.5 font-display text-[34px] font-semibold leading-[1.25] sm:text-[40px]">
+              <p className="num mt-2 font-display text-2xl font-semibold sm:text-2xl">
                 {fm(today.revenue)}
               </p>
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-white/75">
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-sidebar-muted">
                 <span>{s.hero.netAfterRefunds}</span>
                 <span className="opacity-40" aria-hidden="true">
                   •
                 </span>
                 <span>
-                  <b className="num text-white">{fmtCount(today.orders)}</b> {s.hero.ordersUnit}
+                  <b className="num text-sidebar-ink">{fmtCount(today.orders)}</b> {s.hero.ordersUnit}
                 </span>
                 <span className="opacity-40" aria-hidden="true">
                   •
                 </span>
                 <span>
-                  {s.hero.avgOrder} <b className="num text-white">{fm(today.avgOrder)}</b>
+                  {s.hero.avgOrder} <b className="num text-sidebar-ink">{fm(today.avgOrder)}</b>
                 </span>
                 {today.itemsSold > 0 ? (
                   <>
@@ -273,7 +273,7 @@ export default function DashboardPage() {
                       •
                     </span>
                     <span>
-                      <b className="num text-white">{formatQty(today.itemsSold, lang)}</b>{' '}
+                      <b className="num text-sidebar-ink">{formatQty(today.itemsSold, lang)}</b>{' '}
                       {s.hero.itemsSoldUnit}
                     </span>
                   </>
@@ -282,15 +282,16 @@ export default function DashboardPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
+                variant="secondary"
                 onClick={() => navigate('pos')}
-                className="border-0 bg-[#eef3f9] text-[#001b2e] shadow-md hover:bg-white dark:bg-[#eef3f9] dark:text-[#001b2e]"
+                className="border-sidebar-ink/15 bg-sidebar-ink text-sidebar hover:border-sidebar-ink hover:bg-sidebar-ink/90 focus-visible:ring-sidebar-ink focus-visible:ring-offset-sidebar"
                 icon={<ShoppingCart className="size-4" />}
               >
                 {s.openPos}
               </Button>
               <Button
                 variant="ghost"
-                className="text-white/85 hover:bg-white/10 hover:text-white"
+                className="text-sidebar-muted hover:bg-sidebar-ink/10 hover:text-sidebar-ink focus-visible:ring-sidebar-ink focus-visible:ring-offset-sidebar"
                 icon={<ReceiptText className="size-4" />}
                 onClick={() => navigate('sales')}
               >
@@ -298,14 +299,6 @@ export default function DashboardPage() {
               </Button>
             </div>
           </div>
-          <div
-            className="pointer-events-none absolute -left-16 -top-24 size-72 rounded-full border border-white/10"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute -left-4 -top-10 size-44 rounded-full border border-white/10"
-            aria-hidden="true"
-          />
         </section>
 
         <div className="stagger-children mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
@@ -313,7 +306,7 @@ export default function DashboardPage() {
             label={s.stats.revenue}
             countValue={conv(today.revenue)}
             formatCount={fmtMoneyMinor}
-            icon={<BadgeDollarSign className="size-5" />}
+            icon={<BadgeDollarSign className="size-4" />}
             tone="brand"
             hint={s.stats.revenueHint}
           />
@@ -321,7 +314,7 @@ export default function DashboardPage() {
             label={s.stats.profit}
             countValue={conv(today.profit)}
             formatCount={fmtMoneyMinor}
-            icon={<TrendingUp className="size-5" />}
+            icon={<TrendingUp className="size-4" />}
             tone="success"
             hint={s.stats.profitHint}
           />
@@ -329,7 +322,7 @@ export default function DashboardPage() {
             label={s.stats.orders}
             countValue={today.orders}
             formatCount={fmtCount}
-            icon={<ReceiptText className="size-5" />}
+            icon={<ReceiptText className="size-4" />}
             tone="info"
             hint={
               today.refunds > 0
@@ -341,7 +334,7 @@ export default function DashboardPage() {
             label={s.stats.avgOrder}
             countValue={conv(today.avgOrder)}
             formatCount={fmtMoneyMinor}
-            icon={<ChartNoAxesColumn className="size-5" />}
+            icon={<ChartNoAxesColumn className="size-4" />}
             tone="accent"
             hint={fill(s.stats.marginHint, {
               percent: formatShare(today.marginBp / 10000, lang),
@@ -350,17 +343,17 @@ export default function DashboardPage() {
         </div>
 
         {canViewShift ? (
-          <Card className="mt-4 border-brand/25 p-5">
+          <Card className="mt-4 border-brand/25 p-4">
             <CardHeader
               title={s.drawer.title}
               subtitle={openShift ? s.drawer.subtitleOpen : s.drawer.subtitleClosed}
-              icon={<Wallet className="size-5" />}
+              icon={<Wallet className="size-4" />}
               action={
                 openShift ? (
                   <Button
                     variant="ghost"
                     size="sm"
-                    iconEnd={<ForwardIcon className="size-3.5" />}
+                    iconEnd={<ForwardIcon className="size-4" />}
                     onClick={() => navigate('shifts')}
                   >
                     {s.drawer.openShifts}
@@ -370,13 +363,13 @@ export default function DashboardPage() {
             />
             {shiftLoad.loading && shiftLoad.data === null ? (
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <Skeleton className="h-24 rounded-2xl" />
-                <Skeleton className="h-24 rounded-2xl" />
-                <Skeleton className="h-24 rounded-2xl" />
+                <Skeleton className="h-24 rounded-card" />
+                <Skeleton className="h-24 rounded-card" />
+                <Skeleton className="h-24 rounded-card" />
               </div>
             ) : openShift ? (
               <div className="mt-4 space-y-3">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                   <Badge tone="success" dot>
                     {s.drawer.openBadge}
                   </Badge>
@@ -393,7 +386,7 @@ export default function DashboardPage() {
                     return (
                       <div
                         key={row.currency}
-                        className="rounded-2xl border border-line bg-surface-2/50 p-4"
+                        className="rounded-card border border-line bg-surface-2/50 p-4"
                       >
                         <div className="flex items-center gap-2">
                           <span
@@ -401,28 +394,28 @@ export default function DashboardPage() {
                             style={{ backgroundColor: meta.color }}
                             aria-hidden="true"
                           />
-                          <p className="truncate text-[12px] font-medium text-muted">
+                          <p className="truncate text-xs font-medium text-muted">
                             {tr(meta.name, lang)}{' '}
                             <span className="num" dir="ltr">
                               {row.currency}
                             </span>
                           </p>
                         </div>
-                        <p className="num mt-2 font-display text-[20px] font-semibold text-ink">
+                        <p className="num mt-2 font-display text-2xl font-semibold text-ink">
                           {formatMoney(row.expectedCashMinor, row.currency, lang)}
                         </p>
                       </div>
                     )
                   })}
-                  <div className="rounded-2xl border border-brand/20 bg-brand-soft/60 p-4">
-                    <p className="text-[12px] font-medium text-brand">{s.drawer.totalApprox}</p>
+                  <div className="rounded-card border border-line bg-surface-2 p-4">
+                    <p className="text-xs font-medium text-brand">{s.drawer.totalApprox}</p>
                     {drawer.totalUsdCents !== null ? (
-                      <p className="num mt-2 font-display text-[20px] font-semibold text-ink">
+                      <p className="num mt-2 font-display text-2xl font-semibold text-ink">
                         {drawer.sypCashMinor !== 0 ? '≈ ' : ''}
                         {formatMoney(drawer.totalUsdCents, 'USD', lang)}
                       </p>
                     ) : (
-                      <p className="mt-2 text-[11.5px] leading-5 text-warning">
+                      <p className="mt-2 text-xs text-warning">
                         {s.drawer.missingRate}
                       </p>
                     )}
@@ -432,7 +425,7 @@ export default function DashboardPage() {
             ) : (
               <EmptyState
                 compact
-                icon={<Wallet className="size-5" />}
+                icon={<Wallet className="size-4" />}
                 title={s.drawer.noOpenTitle}
                 description={s.drawer.noOpenDescription}
                 action={
@@ -450,16 +443,16 @@ export default function DashboardPage() {
         ) : null}
 
         <div className="stagger-children mt-4 grid gap-4 xl:grid-cols-3">
-          <Card className="p-5 xl:col-span-2">
+          <Card className="p-4 xl:col-span-2">
             <CardHeader
               title={s.chart.title}
               subtitle={s.chart.subtitle}
-              icon={<ChartNoAxesColumn className="size-5" />}
+              icon={<ChartNoAxesColumn className="size-4" />}
               action={
                 <Button
                   variant="ghost"
                   size="sm"
-                  iconEnd={<ForwardIcon className="size-3.5" />}
+                  iconEnd={<ForwardIcon className="size-4" />}
                   onClick={() => navigate('reports')}
                 >
                   {s.chart.reports}
@@ -484,17 +477,17 @@ export default function DashboardPage() {
             </div>
           </Card>
 
-          <Card className="flex flex-col p-5">
+          <Card className="flex flex-col p-4">
             <CardHeader
               title={s.payments.title}
               subtitle={s.payments.subtitle}
-              icon={<Wallet className="size-5" />}
+              icon={<Wallet className="size-4" />}
             />
             <div className="mt-4 flex-1">
               {paymentSlices.length === 0 ? (
                 <EmptyState
                   compact
-                  icon={<Wallet className="size-5" />}
+                  icon={<Wallet className="size-4" />}
                   title={s.payments.emptyTitle}
                   description={s.payments.emptyDescription}
                 />
@@ -513,25 +506,25 @@ export default function DashboardPage() {
         </div>
 
         <div className="stagger-children mt-4 grid gap-4 xl:grid-cols-3">
-          <Card className="p-5">
+          <Card className="p-4">
             <CardHeader
               title={s.topProducts.title}
               subtitle={s.topProducts.subtitle}
-              icon={<Star className="size-5" />}
+              icon={<Star className="size-4" />}
             />
-            <div className="mt-4 space-y-3.5">
+            <div className="mt-4 space-y-4">
               {data.topProducts.length === 0 ? (
-                <EmptyState compact icon={<Star className="size-5" />} title={s.topProducts.empty} />
+                <EmptyState compact icon={<Star className="size-4" />} title={s.topProducts.empty} />
               ) : (
                 data.topProducts.map((product, index) => (
                   <div key={`${product.productId ?? 'x'}-${product.sku}-${index}`}>
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-[11px] font-semibold text-muted">
+                    <div className="flex items-center gap-3">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-surface-2 text-xs font-semibold text-muted">
                         {index + 1}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
-                          <p className="truncate text-[12.5px] font-medium text-ink">
+                          <p className="truncate text-xs font-medium text-ink">
                             {localizedProductName(
                               lang,
                               product.nameAr,
@@ -539,14 +532,14 @@ export default function DashboardPage() {
                               product.sku || fallbackName,
                             )}
                           </p>
-                          <span className="num shrink-0 text-[12px] font-semibold text-ink">
+                          <span className="num shrink-0 text-xs font-semibold text-ink">
                             {fm(product.revenue)}
                           </span>
                         </div>
-                        <div className="mt-1.5 flex items-center gap-2">
+                        <div className="mt-2 flex items-center gap-2">
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                             <div
-                              className="h-full rounded-full bg-brand"
+                              className="h-full rounded-control bg-brand"
                               style={{
                                 width: `${Math.max(
                                   4,
@@ -555,7 +548,7 @@ export default function DashboardPage() {
                               }}
                             />
                           </div>
-                          <span className="num shrink-0 text-[10.5px] text-muted">
+                          <span className="num shrink-0 text-xs text-muted">
                             {fill(s.topProducts.qty, {
                               qty: formatQty(product.qty, lang),
                             })}
@@ -569,16 +562,16 @@ export default function DashboardPage() {
             </div>
           </Card>
 
-          <Card className="p-5">
+          <Card className="p-4">
             <CardHeader
               title={s.lowStock.title}
               subtitle={s.lowStock.subtitle}
-              icon={<Package className="size-5" />}
+              icon={<Package className="size-4" />}
               action={
                 <Button
                   variant="ghost"
                   size="sm"
-                  iconEnd={<ForwardIcon className="size-3.5" />}
+                  iconEnd={<ForwardIcon className="size-4" />}
                   onClick={() => navigate('inventory', { filter: 'low' })}
                 >
                   {s.lowStock.all}
@@ -597,7 +590,7 @@ export default function DashboardPage() {
               {lowStock.length === 0 ? (
                 <EmptyState
                   compact
-                  icon={<Package className="size-5" />}
+                  icon={<Package className="size-4" />}
                   title={s.lowStock.healthyTitle}
                   description={s.lowStock.healthyDescription}
                 />
@@ -614,18 +607,18 @@ export default function DashboardPage() {
                       key={product.id}
                       type="button"
                       onClick={() => navigate('inventory', { productId: String(product.id) })}
-                      className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-start transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex w-full items-center gap-3 rounded-control px-2 py-2 text-start transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span
                         className={cn(
-                          'flex size-9 shrink-0 items-center justify-center rounded-xl',
+                          'flex size-9 shrink-0 items-center justify-center rounded-control',
                           out ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning',
                         )}
                       >
                         <TriangleAlert className="size-4" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[12.5px] font-medium text-ink">
+                        <span className="block truncate text-xs font-medium text-ink">
                           {localizedProductName(
                             lang,
                             product.nameAr,
@@ -637,13 +630,13 @@ export default function DashboardPage() {
                           <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                             <span
                               className={cn(
-                                'block h-full rounded-full',
+                                'block h-full rounded-control',
                                 out ? 'bg-danger' : 'bg-warning',
                               )}
                               style={{ width: `${pct}%` }}
                             />
                           </span>
-                          <span className="num shrink-0 text-[10.5px] text-muted">
+                          <span className="num shrink-0 text-xs text-muted">
                             {fill(s.lowStock.stockOf, {
                               stock: formatQty(product.onHand, lang),
                               threshold: formatQty(threshold, lang),
@@ -658,16 +651,16 @@ export default function DashboardPage() {
             </div>
           </Card>
 
-          <Card className="p-5">
+          <Card className="p-4">
             <CardHeader
               title={s.recentSales.title}
               subtitle={s.recentSales.subtitle}
-              icon={<ReceiptText className="size-5" />}
+              icon={<ReceiptText className="size-4" />}
               action={
                 <Button
                   variant="ghost"
                   size="sm"
-                  iconEnd={<ForwardIcon className="size-3.5" />}
+                  iconEnd={<ForwardIcon className="size-4" />}
                   onClick={() => navigate('sales')}
                 >
                   {s.recentSales.all}
@@ -678,7 +671,7 @@ export default function DashboardPage() {
               {data.recentSales.length === 0 ? (
                 <EmptyState
                   compact
-                  icon={<ReceiptText className="size-5" />}
+                  icon={<ReceiptText className="size-4" />}
                   title={s.recentSales.emptyTitle}
                   description={s.recentSales.emptyDescription}
                 />
@@ -692,25 +685,25 @@ export default function DashboardPage() {
                       key={sale.id}
                       type="button"
                       onClick={() => navigate('sales')}
-                      className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-start transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex w-full items-center gap-3 rounded-control px-2 py-3 text-start transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand">
                         <ReceiptText className="size-4" />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-2">
-                          <span className="bidi-ltr truncate text-[12px] font-semibold text-ink">
+                          <span className="bidi-ltr truncate text-xs font-semibold text-ink">
                             {sale.receiptNo}
                           </span>
                           <Badge tone={SALE_STATE_TONES[state]}>
                             {SALE_STATE_LABELS[state][lang]}
                           </Badge>
                         </span>
-                        <span className="mt-0.5 block truncate text-[10.5px] text-muted">
+                        <span className="mt-1 block truncate text-xs text-muted">
                           {formatRelativeTime(sale.createdAt, lang)}
                         </span>
                       </span>
-                      <span className="num shrink-0 text-[12.5px] font-semibold text-ink">
+                      <span className="num shrink-0 text-xs font-semibold text-ink">
                         {formatMoney(sale.totalDueMinor, sale.paymentCurrency, lang)}
                       </span>
                     </button>
@@ -721,10 +714,10 @@ export default function DashboardPage() {
           </Card>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/60 px-4 py-3 text-[11px] text-muted">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface-2/60 px-4 py-3 text-xs text-muted">
           <span>{s.footer.baseNote}</span>
-          <span className="inline-flex items-center gap-1.5">
-            <Wallet className="size-3.5" />
+          <span className="inline-flex items-center gap-2">
+            <Wallet className="size-4" />
             {formatProductCount(data.totalProducts, lang)}
           </span>
         </div>

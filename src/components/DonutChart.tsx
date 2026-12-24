@@ -45,7 +45,7 @@ export function DonutChart({
   const animKey = positive.map(s => `${s.label}:${s.value}`).join('|')
 
   return (
-    <div className={cn('flex flex-wrap items-center gap-5', className)}>
+    <div className={cn('flex flex-wrap items-center gap-4', className)}>
       <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={label}>
         <svg
           key={animKey}
@@ -88,22 +88,22 @@ export function DonutChart({
           ) : null}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-          {centerLabel ? <span className="text-[10.5px] text-muted">{centerLabel}</span> : null}
+          {centerLabel ? <span className="text-xs text-muted">{centerLabel}</span> : null}
           {centerValue ? (
-            <span className="num font-display text-[16px] font-semibold leading-6 text-ink">
+            <span className="num font-display text-base font-semibold text-ink">
               {centerValue}
             </span>
           ) : null}
         </div>
       </div>
-      <div className="min-w-[150px] flex-1 space-y-2.5">
+      <div className="min-w-[150px] flex-1 space-y-3">
         {positive.length === 0 ? (
-          <p className="text-[12px] text-muted">{empty}</p>
+          <p className="text-xs text-muted">{empty}</p>
         ) : (
           positive.map((s, i) => {
             const pct = total > 0 ? s.value / total : 0
             return (
-              <div key={`${s.label}-${i}`} className="flex items-center gap-2.5 text-[12px]">
+              <div key={`${s.label}-${i}`} className="flex items-center gap-3 text-xs">
                 <span
                   className="size-2.5 shrink-0 rounded-full"
                   style={{ background: s.color ?? PIE_COLORS[i % PIE_COLORS.length] }}
@@ -111,9 +111,9 @@ export function DonutChart({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-medium text-ink">{s.label}</span>
-                    <span className="num text-[11px] text-muted">{formatShare(pct, lang)}</span>
+                    <span className="num text-xs text-muted">{formatShare(pct, lang)}</span>
                   </div>
-                  <div className="num text-[11px] text-muted">{formatValue(s.value)}</div>
+                  <div className="num text-xs text-muted">{formatValue(s.value)}</div>
                 </div>
               </div>
             )

@@ -245,12 +245,12 @@ export function ChequeModal({
       title={isEdit ? s.chequeForm.editTitle : s.chequeForm.createTitle}
       description={isEdit ? s.chequeForm.editDesc : s.chequeForm.createDesc}
       icon={
-        isEdit ? <Pencil className="size-5" /> : <Banknote className="size-5" />
+        isEdit ? <Pencil className="size-4" /> : <Banknote className="size-4" />
       }
       closeLabel={s.chequeForm.cancel}
       footer={
         <>
-          <p className="me-auto hidden text-[11.5px] text-muted sm:block">
+          <p className="me-auto hidden text-xs text-muted sm:block">
             {s.common.requiredNote}
           </p>
           <Button variant="secondary" onClick={handleClose} disabled={saving}>
@@ -267,10 +267,10 @@ export function ChequeModal({
         </>
       }
     >
-      <form id={formId} onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-5">
+      <form id={formId} onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         <section>
           <SectionTitle>{s.chequeForm.direction}</SectionTitle>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Segmented<ChequeDirection>
               fullWidth
               value={direction}
@@ -395,7 +395,7 @@ export function ChequeModal({
                 dir="ltr"
                 className="num text-start"
                 leading={
-                  <span className="text-[12px] font-medium text-muted">
+                  <span className="text-xs font-medium text-muted">
                     {CURRENCY_META[currency].symbol}
                   </span>
                 }
@@ -423,7 +423,7 @@ export function ChequeModal({
                 inputMode="decimal"
                 dir="ltr"
                 className="num text-start"
-                leading={<span className="text-[12px] font-medium text-muted">$</span>}
+                leading={<span className="text-xs font-medium text-muted">$</span>}
                 invalid={!!errors.usd}
                 disabled={currency === 'USD' || saving}
                 autoComplete="off"

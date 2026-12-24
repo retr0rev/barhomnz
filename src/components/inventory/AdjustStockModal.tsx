@@ -218,7 +218,7 @@ export function AdjustStockModal({
       dismissible={!saving}
       title={s.title}
       description={s.description}
-      icon={<SlidersHorizontal className="size-5" />}
+      icon={<SlidersHorizontal className="size-4" />}
       closeLabel={t.close}
       footer={
         <>
@@ -276,7 +276,7 @@ export function AdjustStockModal({
               fullWidth
             />
           </div>
-          <p className="mt-1 text-[11.5px] leading-5 text-muted">{s.kindHints[kind]}</p>
+          <p className="mt-1 text-xs text-muted">{s.kindHints[kind]}</p>
         </Field>
 
         <Field
@@ -310,22 +310,22 @@ export function AdjustStockModal({
         </Field>
 
         {selected ? (
-          <div className="rounded-2xl border border-brand/15 bg-brand-soft/60 px-4 py-3.5">
+          <div className="rounded-card border border-brand/15 bg-brand-soft/60 px-4 py-4">
             <div className="grid grid-cols-3 text-center">
               <div className="px-2">
-                <p className="text-[11px] leading-4 text-muted">{s.previewCurrent}</p>
-                <p className="num mt-1 font-display text-[20px] font-semibold leading-7 text-ink">
+                <p className="text-xs text-muted">{s.previewCurrent}</p>
+                <p className="num mt-1 font-display text-2xl font-semibold text-ink">
                   {formatQty(current, lang)}
-                  <span className="ms-1 text-[10.5px] font-normal text-muted">
+                  <span className="ms-1 text-xs font-normal text-muted">
                     {unitLabel}
                   </span>
                 </p>
               </div>
               <div className="border-x border-line/70 px-2">
-                <p className="text-[11px] leading-4 text-muted">{s.previewChange}</p>
+                <p className="text-xs text-muted">{s.previewChange}</p>
                 <p
                   className={cn(
-                    'mt-1 flex items-center justify-center gap-1 font-display text-[14.5px] font-semibold leading-7',
+                    'mt-1 flex items-center justify-center gap-1 font-display text-sm font-semibold ',
                     deltaNum === null || deltaNum === 0
                       ? 'text-muted'
                       : deltaNum > 0
@@ -355,16 +355,16 @@ export function AdjustStockModal({
                 </p>
               </div>
               <div className="px-2">
-                <p className="text-[11px] leading-4 text-muted">{s.previewAfter}</p>
+                <p className="text-xs text-muted">{s.previewAfter}</p>
                 <p
                   className={cn(
-                    'num mt-1 font-display text-[20px] font-semibold leading-7',
+                    'num mt-1 font-display text-2xl font-semibold ',
                     nextNum !== null && nextNum < 0 ? 'text-danger' : 'text-ink',
                   )}
                 >
                   {nextNum === null ? '—' : formatQty(nextNum, lang)}
                   {nextNum !== null ? (
-                    <span className="ms-1 text-[10.5px] font-normal text-muted">
+                    <span className="ms-1 text-xs font-normal text-muted">
                       {unitLabel}
                     </span>
                   ) : null}
@@ -373,7 +373,7 @@ export function AdjustStockModal({
             </div>
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-line bg-surface-2/50 px-4 py-6 text-center text-[12px] leading-6 text-muted">
+          <div className="rounded-card border border-dashed border-line bg-surface-2/50 px-4 py-6 text-center text-xs text-muted">
             {s.previewPlaceholder}
           </div>
         )}

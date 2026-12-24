@@ -237,7 +237,8 @@ export async function onRequestExportCsv(
     ]),
   );
 
-  return new Response(csv, {
+  // UTF-8 BOM so Excel on Windows shows Arabic text correctly.
+  return new Response(`\uFEFF${csv}`, {
     status: 200,
     headers: {
       'content-type': 'text/csv; charset=utf-8',

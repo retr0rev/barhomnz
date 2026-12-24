@@ -46,10 +46,10 @@ import { PurchaseReturnModal } from './purchases/PurchaseReturnModal'
 
 function MetaTile({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="min-w-0 rounded-xl border border-line bg-surface-2/50 px-3 py-2">
-      <p className="text-[10.5px] font-medium leading-4 text-muted">{label}</p>
+    <div className="min-w-0 rounded-control border border-line bg-surface-2/50 px-3 py-2">
+      <p className="text-xs font-medium text-muted">{label}</p>
       <p
-        className={`mt-0.5 truncate text-[12.5px] font-medium leading-5 text-ink ${mono ? 'num' : ''}`}
+        className={`mt-1 truncate text-xs font-medium text-ink ${mono ? 'num' : ''}`}
         title={value}
       >
         {value}
@@ -288,25 +288,25 @@ export function PurchaseDetail({
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4 p-4 lg:p-6">
+    <div className="mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button variant="ghost" size="sm" onClick={onBack} className="text-muted hover:text-ink">
           {t.purchases.backToList}
         </Button>
-        <span className="text-[11px] text-muted">{t.purchases.receiptDetail}</span>
+        <span className="text-xs text-muted">{t.purchases.receiptDetail}</span>
       </div>
 
-      <section className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line p-5">
+      <section className="overflow-hidden rounded-card border border-line bg-surface">
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line p-4">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand ring-1 ring-inset ring-brand/15">
-              <Building2 className="size-5" aria-hidden="true" />
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand">
+              <Building2 className="size-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h1 className="truncate text-[17px] font-semibold leading-7 text-ink">
+              <h1 className="truncate text-base font-semibold text-ink">
                 {purchase.supplierName}
               </h1>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Badge tone="neutral" className="num">
                   {t.purchases.receiptNo} {purchase.id}
                 </Badge>
@@ -324,14 +324,14 @@ export function PurchaseDetail({
             </div>
           </div>
           <div className="text-end">
-            <p className="text-[11px] font-medium text-muted">
+            <p className="text-xs font-medium text-muted">
               {taxTotal > 0
                 ? f.totalWithTax
                 : landedTotal > 0
                   ? f.grandTotal
                   : t.purchases.total}
             </p>
-            <p className="num text-[22px] font-semibold leading-8 text-ink">
+            <p className="num text-2xl font-semibold text-ink">
               {formatMoney(grandTotal, 'USD', lang)}
             </p>
           </div>
@@ -381,8 +381,8 @@ export function PurchaseDetail({
         </div>
 
         {hasReturns ? (
-          <p className="flex items-center gap-1.5 border-b border-line bg-surface-2/40 px-4 py-2 text-[11.5px] leading-5 text-muted">
-            <CircleAlert className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
+          <p className="flex items-center gap-2 border-b border-line bg-surface-2/40 px-4 py-2 text-xs text-muted">
+            <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
             {blockedHint}
           </p>
         ) : null}
@@ -421,36 +421,36 @@ export function PurchaseDetail({
         {actionError ? (
           <p
             role="alert"
-            className="mx-4 mb-3 flex items-start gap-1.5 rounded-xl bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger"
+            className="mx-4 mb-3 flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2 text-xs text-danger"
           >
-            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
             <span>{actionError}</span>
           </p>
         ) : null}
         {notice ? (
           <p
             role="status"
-            className="mx-4 mb-3 flex items-start gap-1.5 rounded-xl bg-success-soft px-3 py-2 text-[12px] leading-5 text-success"
+            className="mx-4 mb-3 flex items-start gap-2 rounded-control bg-success-soft px-3 py-2 text-xs text-success"
           >
-            <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <CircleCheck className="mt-1 size-4 shrink-0" aria-hidden="true" />
             <span>{notice}</span>
           </p>
         ) : null}
 
         <div className="thin-scroll overflow-x-auto border-t border-line">
           <table className="w-full min-w-[560px] text-sm">
-            <thead className="bg-surface-2/60 text-[10.5px] text-muted">
+            <thead className="bg-surface-2/60 text-xs text-muted">
               <tr>
-                <th scope="col" className="px-4 py-2.5 text-start font-medium">
+                <th scope="col" className="px-4 py-3 text-start font-medium">
                   {t.purchases.product}
                 </th>
-                <th scope="col" className="px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="px-3 py-3 text-end font-medium">
                   {t.purchases.qty}
                 </th>
-                <th scope="col" className="px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="px-3 py-3 text-end font-medium">
                   {t.purchases.unitCost}
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-end font-medium">
+                <th scope="col" className="px-4 py-3 text-end font-medium">
                   {t.purchases.lineTotal}
                 </th>
               </tr>
@@ -461,48 +461,48 @@ export function PurchaseDetail({
                 const baseUnitLabel = UNIT_LABELS[lineBaseUnit(line)][lang]
                 return (
                   <tr key={`${line.productId}-${index}`} className="align-top transition-colors hover:bg-surface-2/40">
-                    <td className="px-4 py-2.5">
-                      <p className="text-[12.5px] font-medium leading-5 text-ink">
+                    <td className="px-4 py-3">
+                      <p className="text-xs font-medium text-ink">
                         {displayName(line, lang, line.sku)}
                       </p>
-                      <p dir="ltr" className="num mt-0.5 text-[10.5px] leading-4 text-muted">
+                      <p dir="ltr" className="num mt-1 text-xs text-muted">
                         {line.sku}
                       </p>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-end">
-                      <span className="num text-[12px] text-ink">
+                    <td className="whitespace-nowrap px-3 py-3 text-end">
+                      <span className="num text-xs text-ink">
                         {formatQty(line.qty, lang)} {unitLabel}
                       </span>
                       {line.unitFactor > 1 && line.baseQty ? (
-                        <span className="num block text-[10px] leading-4 text-muted">
+                        <span className="num block text-xs text-muted">
                           = {formatQty(line.baseQty, lang)} {baseUnitLabel}
                         </span>
                       ) : null}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-end">
-                      <span dir="ltr" className="num text-[12px] text-ink">
+                    <td className="whitespace-nowrap px-3 py-3 text-end">
+                      <span dir="ltr" className="num text-xs text-ink">
                         {formatMoney(line.unitCostUsdCents, 'USD', lang)}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-end">
+                    <td className="px-4 py-3 text-end">
                       {landedShare > 0 ? (
                         <>
-                          <p className="num text-[12.5px] font-semibold leading-5 text-ink">
+                          <p className="num text-xs font-semibold text-ink">
                             {formatMoney(effectiveTotal, 'USD', lang)}
                           </p>
-                          <p className="text-[10px] leading-4 text-brand">{f.inclLanded}</p>
-                          <p className="num text-[10px] leading-4 text-muted">
+                          <p className="text-xs text-brand">{f.inclLanded}</p>
+                          <p className="num text-xs text-muted">
                             {formatMoney(goodsTotal, 'USD', lang)} +{' '}
                             {formatMoney(landedShare, 'USD', lang)}
                           </p>
                           {baseQty > 0 ? (
-                            <p className="num text-[10px] leading-4 text-muted">
+                            <p className="num text-xs text-muted">
                               {formatMoney(perBase, 'USD', lang)} / {baseUnitLabel}
                             </p>
                           ) : null}
                         </>
                       ) : (
-                        <span className="num text-[12.5px] font-medium leading-5 text-ink">
+                        <span className="num text-xs font-medium text-ink">
                           {formatMoney(goodsTotal, 'USD', lang)}
                         </span>
                       )}
@@ -513,53 +513,53 @@ export function PurchaseDetail({
             </tbody>
             <tfoot>
               <tr className="border-t border-line bg-surface-2/60">
-                <td className="px-4 py-3 text-[11px] text-muted" colSpan={2}>
+                <td className="px-4 py-3 text-xs text-muted" colSpan={2}>
                   {t.purchases.linesLabel}: {purchase.lines.length} ({t.purchases.qty}: {totalQty})
                 </td>
-                <td className="px-3 py-3 text-end text-[12px] font-semibold text-ink">
+                <td className="px-3 py-3 text-end text-xs font-semibold text-ink">
                   {t.purchases.total}
                 </td>
-                <td className="num px-4 py-3 text-end text-[13px] font-semibold text-ink">
+                <td className="num px-4 py-3 text-end text-sm font-semibold text-ink">
                   {formatMoney(purchase.totalCostUsdCents, 'USD', lang)}
                 </td>
               </tr>
               {taxTotal > 0 ? (
                 <tr className="border-t border-line/70 bg-surface-2/40">
-                  <td colSpan={3} className="px-4 py-2 text-end text-[11.5px] text-muted">
+                  <td colSpan={3} className="px-4 py-2 text-end text-xs text-muted">
                     {f.taxRow}
                     {taxRateLabel ? ` (${taxRateLabel})` : ''}
                   </td>
-                  <td className="num px-4 py-2 text-end text-[12px] font-medium text-ink">
+                  <td className="num px-4 py-2 text-end text-xs font-medium text-ink">
                     {formatMoney(taxTotal, 'USD', lang)}
                   </td>
                 </tr>
               ) : null}
               {landedTotal > 0 ? (
                 <tr className="border-t border-line/70 bg-surface-2/40">
-                  <td colSpan={3} className="px-4 py-2 text-end text-[11.5px] text-muted">
+                  <td colSpan={3} className="px-4 py-2 text-end text-xs text-muted">
                     {f.landedRow}
                   </td>
-                  <td className="num px-4 py-2 text-end text-[12px] font-medium text-ink">
+                  <td className="num px-4 py-2 text-end text-xs font-medium text-ink">
                     {formatMoney(landedTotal, 'USD', lang)}
                   </td>
                 </tr>
               ) : null}
               {landedTotal > 0 || taxTotal > 0 ? (
                 <tr className="border-t border-line bg-surface-2/60">
-                  <td colSpan={3} className="px-4 py-2.5 text-end text-[12px] font-semibold text-ink">
+                  <td colSpan={3} className="px-4 py-3 text-end text-xs font-semibold text-ink">
                     {taxTotal > 0 ? f.totalWithTax : f.grandTotal}
                   </td>
-                  <td className="num px-4 py-2.5 text-end text-[14px] font-semibold text-ink">
+                  <td className="num px-4 py-3 text-end text-sm font-semibold text-ink">
                     {formatMoney(grandTotal, 'USD', lang)}
                   </td>
                 </tr>
               ) : null}
               {returnsTotal > 0 ? (
                 <tr className="border-t border-line/70 bg-surface-2/40">
-                  <td colSpan={3} className="px-4 py-2 text-end text-[11.5px] text-muted">
+                  <td colSpan={3} className="px-4 py-2 text-end text-xs text-muted">
                     {strings.returns.returnsTotalRow}
                   </td>
-                  <td className="num px-4 py-2 text-end text-[12px] font-medium text-danger">
+                  <td className="num px-4 py-2 text-end text-xs font-medium text-danger">
                     −{formatMoney(returnsTotal, 'USD', lang)}
                   </td>
                 </tr>
@@ -570,8 +570,8 @@ export function PurchaseDetail({
 
         {landedTotal > 0 && purchase.landedCostNote ? (
           <div className="border-t border-line px-4 py-3">
-            <p className="text-[10.5px] font-medium leading-4 text-muted">{f.landedNote}</p>
-            <p className="mt-1 whitespace-pre-wrap text-[12px] leading-5 text-ink">
+            <p className="text-xs font-medium text-muted">{f.landedNote}</p>
+            <p className="mt-1 whitespace-pre-wrap text-xs text-ink">
               {purchase.landedCostNote}
             </p>
           </div>
@@ -579,8 +579,8 @@ export function PurchaseDetail({
 
         {purchase.note ? (
           <div className="border-t border-line p-4">
-            <p className="text-[10.5px] font-medium leading-4 text-muted">{t.purchases.note}</p>
-            <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-6 text-ink">
+            <p className="text-xs font-medium text-muted">{t.purchases.note}</p>
+            <p className="mt-1 whitespace-pre-wrap text-xs text-ink">
               {purchase.note}
             </p>
           </div>
@@ -590,7 +590,7 @@ export function PurchaseDetail({
         {returnsList.length > 0 || returnsError !== null ? (
           <div className="border-t border-line p-4">
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <h2 className="flex items-center gap-1.5 font-display text-[13px] font-semibold text-ink">
+              <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
                 <RotateCcw className="size-4 text-brand" aria-hidden="true" />
                 {strings.returns.sectionTitle}
               </h2>
@@ -613,7 +613,7 @@ export function PurchaseDetail({
             {returnsError !== null ? (
               <p
                 role="alert"
-                className="flex items-center gap-1.5 rounded-xl bg-danger-soft px-3 py-2 text-[12px] text-danger"
+                className="flex items-center gap-2 rounded-control bg-danger-soft px-3 py-2 text-xs text-danger"
               >
                 <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
                 {returnsError}
@@ -632,29 +632,29 @@ export function PurchaseDetail({
                   return (
                     <li
                       key={ret.id}
-                      className="rounded-xl border border-line bg-surface-2/40 p-3"
+                      className="rounded-control border border-line bg-surface-2/40 p-3"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span
                               dir="ltr"
-                              className="num inline-flex items-center rounded-lg bg-surface px-2 py-0.5 text-[11px] font-semibold leading-5 text-ink ring-1 ring-inset ring-line"
+                              className="num inline-flex items-center rounded-control border border-line bg-surface px-2 py-1 text-xs font-semibold text-ink"
                             >
                               {ret.returnNo}
                             </span>
-                            <span className="num text-[11.5px] text-muted">
+                            <span className="num text-xs text-muted">
                               {formatBusinessDate(ret.businessDate, lang)}
                             </span>
-                            <span className="num text-[12px] font-semibold text-ink">
+                            <span className="num text-xs font-semibold text-ink">
                               {formatMoney(ret.totalUsdCents, 'USD', lang)}
                             </span>
                           </div>
-                          <p className="mt-1.5 text-[11px] leading-5 text-muted" title={itemsSummary}>
+                          <p className="mt-2 text-xs text-muted" title={itemsSummary}>
                             {itemsSummary}
                           </p>
                           {reasonText || ret.note ? (
-                            <p className="mt-1 text-[11px] leading-5 text-muted">
+                            <p className="mt-1 text-xs text-muted">
                               {reasonText ? (
                                 <>
                                   <span className="font-medium text-ink">
@@ -690,28 +690,28 @@ export function PurchaseDetail({
 
         <div className="border-t border-line p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="font-display text-[13px] font-semibold text-ink">
+            <h2 className="font-display text-sm font-semibold text-ink">
               {t.purchases.payments}
             </h2>
           </div>
           {payments.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-line bg-surface-2/40 px-3 py-4 text-center text-[11.5px] leading-5 text-muted">
+            <p className="rounded-control border border-dashed border-line bg-surface-2/40 px-3 py-4 text-center text-xs text-muted">
               {t.purchases.paymentsEmpty}
             </p>
           ) : (
-            <ul className="divide-y divide-line/70 overflow-hidden rounded-xl border border-line">
+            <ul className="divide-y divide-line/70 overflow-hidden rounded-control border border-line">
               {payments.map((payment) => (
                 <li key={payment.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                   <div className="min-w-0 flex-1">
-                    <p className="num text-[12.5px] font-medium text-ink">
+                    <p className="num text-xs font-medium text-ink">
                       {formatMoney(payment.amountUsdCents, 'USD', lang)}
-                      <span className="ms-2 text-[11px] font-normal text-muted">
+                      <span className="ms-2 text-xs font-normal text-muted">
                         {payment.method === 'shamcash'
                           ? t.history.methodShamcash
                           : t.history.methodCash}
                       </span>
                     </p>
-                    <p className="text-[11px] leading-5 text-muted">
+                    <p className="text-xs text-muted">
                       <span className="num">{formatTimestamp(payment.paidAt, lang)}</span>
                       {payment.reference ? ` · ${payment.reference}` : ''}
                       {payment.note ? ` · ${payment.note}` : ''}
@@ -821,8 +821,8 @@ export function PurchaseDetail({
             />
           </Field>
           {paymentError ? (
-            <p role="alert" className="flex items-start gap-1.5 text-[12px] leading-5 text-danger">
-              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p role="alert" className="flex items-start gap-2 text-xs text-danger">
+              <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
               <span>{paymentError}</span>
             </p>
           ) : null}

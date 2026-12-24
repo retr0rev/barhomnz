@@ -44,11 +44,11 @@ export function UpdateNotice() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 start-4 z-40 w-[min(23rem,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 shadow-xl"
+      className="fixed bottom-4 start-4 z-40 w-[min(23rem,calc(100vw-2rem))] rounded-card border border-line bg-surface p-4 shadow-overlay"
     >
       <div className="flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/20">
-          <Icon name="pos" className="h-4 w-4" />
+        <span className="grid size-10 shrink-0 place-items-center rounded-control bg-accent-soft text-accent">
+          <Icon name="pos" className="size-4" />
         </span>
 
         <div className="min-w-0 flex-1">
@@ -58,32 +58,32 @@ export function UpdateNotice() {
           </p>
 
           {busy ? (
-            <div className="mt-2 space-y-1.5">
-              <p className="text-xs text-slate-600">
+            <div className="mt-2 space-y-2">
+              <p className="text-xs text-muted">
                 {update.phase === 'installing' ? t.updates.installing : t.updates.downloading}
                 {update.phase === 'downloading' && percent !== null ? ` ${percent}%` : ''}
               </p>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                 <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-300"
+                  className="h-full rounded-control bg-accent transition-[width] duration-150"
                   style={{ width: `${percent ?? 100}%` }}
                 />
               </div>
             </div>
           ) : (
             <>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+              <p className="mt-1 text-xs text-muted">
                 {t.updates.readyHint}
               </p>
               {needsShiftClose ? (
-                <p className="mt-1.5 text-xs font-medium text-amber-700">
+                <p className="mt-2 text-xs font-medium text-warning">
                   {t.updates.shiftOpenBlock}
                 </p>
               ) : null}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {needsShiftClose ? (
                   <Button
-                    className="px-3 py-1.5 text-xs"
+                    className="h-8 px-3 text-xs"
                     onClick={() => {
                       setNeedsShiftClose(false)
                       requestCloseShift()
@@ -92,13 +92,13 @@ export function UpdateNotice() {
                     {t.updates.closeShift}
                   </Button>
                 ) : (
-                  <Button className="px-3 py-1.5 text-xs" onClick={handleInstall}>
+                  <Button className="h-8 px-3 text-xs" onClick={handleInstall}>
                     {t.updates.install}
                   </Button>
                 )}
                 <Button
                   variant="ghost"
-                  className="px-2.5 py-1.5 text-xs"
+                  className="h-8 px-3 text-xs"
                   onClick={() => setHidden(true)}
                 >
                   {t.updates.later}

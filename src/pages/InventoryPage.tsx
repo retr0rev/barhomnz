@@ -80,16 +80,6 @@ type InventoryView = 'stock' | 'valuation' | 'warehouses'
 /*  Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
-/** Tint derived from the category colour stored in the database. */
-function categorySoft(color: string | null | undefined, percent = 14): string {
-  return `color-mix(in srgb, ${color || 'var(--brand)'} ${percent}%, transparent)`
-}
-
-/** Category colour that stays legible on both light and dark surfaces. */
-function categoryInk(color: string | null | undefined): string {
-  return color ? `color-mix(in srgb, ${color} 72%, var(--ink))` : 'var(--brand)'
-}
-
 /** Effective low-stock threshold (SCHEMA.md rule). */
 function effectiveThreshold(product: ProductSummary, globalThreshold: number): number {
   return (
@@ -167,16 +157,16 @@ function InlineRefreshError({
   return (
     <div
       role="alert"
-      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-2.5 text-[12px] text-danger"
+      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
     >
-      <span className="inline-flex items-center gap-1.5">
+      <span className="inline-flex items-center gap-2">
         <CircleAlert className="size-4 shrink-0" />
         {message}
       </span>
       <Button
         variant="ghost"
         size="sm"
-        icon={<RefreshCw className="size-3.5" />}
+        icon={<RefreshCw className="size-4" />}
         onClick={onRetry}
         className="h-8 text-danger hover:bg-danger-soft"
       >
@@ -397,7 +387,7 @@ export default function InventoryPage({
   })
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1500px]">
         <PageHeader
           title={t.header.title}
@@ -440,17 +430,17 @@ export default function InventoryPage({
                 {
                   value: 'stock',
                   label: adv.views.stock,
-                  icon: <PackageSearch className="size-3.5" />,
+                  icon: <PackageSearch className="size-4" />,
                 },
                 {
                   value: 'valuation',
                   label: adv.views.valuation,
-                  icon: <Layers className="size-3.5" />,
+                  icon: <Layers className="size-4" />,
                 },
                 {
                   value: 'warehouses',
                   label: adv.views.warehouses,
-                  icon: <Warehouse className="size-3.5" />,
+                  icon: <Warehouse className="size-4" />,
                 },
               ]}
             />
@@ -474,7 +464,7 @@ export default function InventoryPage({
             {productsFatal ? (
               <Card>
                 <EmptyState
-                  icon={<TriangleAlert className="size-6" />}
+                  icon={<TriangleAlert className="size-4" />}
                   title={t.errors.loadFailed}
                   description={productsState.error ?? undefined}
                   action={
@@ -495,7 +485,7 @@ export default function InventoryPage({
                 label={t.stats.costValue}
                 countValue={stats.cost}
                 formatCount={(n) => formatMoney(n, 'USD', lang)}
-                icon={<Warehouse className="size-5" />}
+                icon={<Warehouse className="size-4" />}
                 tone="brand"
                 loading={statsLoading}
                 hint={statsLoading ? loadingHint : costHint}
@@ -504,7 +494,7 @@ export default function InventoryPage({
                 label={t.stats.retailValue}
                 countValue={stats.retail}
                 formatCount={(n) => formatMoney(n, 'USD', lang)}
-                icon={<Banknote className="size-5" />}
+                icon={<Banknote className="size-4" />}
                 tone="info"
                 loading={statsLoading}
                 hint={statsLoading ? loadingHint : retailHint}
@@ -513,7 +503,7 @@ export default function InventoryPage({
                 label={t.stats.low}
                 countValue={stats.low}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<TriangleAlert className="size-5" />}
+                icon={<TriangleAlert className="size-4" />}
                 tone="warning"
                 loading={statsLoading}
                 hint={statsLoading ? loadingHint : t.stats.lowHint}
@@ -522,7 +512,7 @@ export default function InventoryPage({
                 label={t.stats.out}
                 countValue={stats.out}
                 formatCount={(n) => formatNumber(n, 0, 0, lang)}
-                icon={<PackageX className="size-5" />}
+                icon={<PackageX className="size-4" />}
                 tone="danger"
                 loading={statsLoading}
                 hint={statsLoading ? loadingHint : t.stats.outHint}
@@ -532,11 +522,11 @@ export default function InventoryPage({
             <div className="mt-4 grid gap-4 xl:grid-cols-3">
               {/* Movements ledger ----------------------------------------------- */}
               <Card className="min-w-0 overflow-hidden xl:col-span-2">
-                <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
+                <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
                   <CardHeader
                     title={t.movements.title}
                     subtitle={t.movements.subtitle}
-                    icon={<History className="size-5" />}
+                    icon={<History className="size-4" />}
                     action={
                       <Badge tone="neutral" className="num whitespace-nowrap">
                         {movementsFatal || movementsLoading
@@ -552,7 +542,7 @@ export default function InventoryPage({
                       </Badge>
                     }
                   />
-                  <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
                     <Input
                       leading={<Search className="size-4" />}
                       wrapperClassName="min-w-[200px] flex-1"
@@ -584,7 +574,7 @@ export default function InventoryPage({
                       onClick={() => setOnlyLow((v) => !v)}
                       title={t.movements.onlyLowTitle}
                       className={cn(
-                        'inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        'inline-flex h-10 shrink-0 items-center gap-2 rounded-control border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         onlyLow
                           ? 'border-warning/25 bg-warning-soft text-warning'
                           : 'border-line bg-surface text-muted hover:bg-surface-2 hover:text-ink',
@@ -594,7 +584,7 @@ export default function InventoryPage({
                       {t.movements.onlyLow}
                       <span
                         className={cn(
-                          'num inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-5',
+                          'num inline-flex min-w-5 items-center justify-center rounded-control px-2 text-xs ',
                           onlyLow
                             ? 'bg-surface/70 text-warning'
                             : 'bg-surface-2 text-muted',
@@ -608,7 +598,7 @@ export default function InventoryPage({
 
                 {movementsFatal ? (
                   <EmptyState
-                    icon={<TriangleAlert className="size-6" />}
+                    icon={<TriangleAlert className="size-4" />}
                     title={t.movements.loadFailed}
                     description={movementsState.error ?? undefined}
                     action={
@@ -623,13 +613,13 @@ export default function InventoryPage({
                   />
                 ) : !movementsLoading && movements.length === 0 ? (
                   <EmptyState
-                    icon={<History className="size-6" />}
+                    icon={<History className="size-4" />}
                     title={t.movements.emptyTitle}
                     description={t.movements.emptyDescription}
                   />
                 ) : !movementsLoading && filteredMovements.length === 0 ? (
                   <EmptyState
-                    icon={<PackageSearch className="size-6" />}
+                    icon={<PackageSearch className="size-4" />}
                     title={t.movements.noMatchTitle}
                     description={t.movements.noMatchDescription}
                     action={
@@ -641,7 +631,7 @@ export default function InventoryPage({
                     }
                   />
                 ) : (
-                  <div className="thin-scroll max-h-[560px] overflow-auto px-1.5 pb-1.5">
+                  <div className="thin-scroll max-h-[560px] overflow-auto px-2 pb-2">
                     <table className="w-full min-w-[736px] table-fixed text-start">
                       <colgroup>
                         <col />
@@ -653,26 +643,26 @@ export default function InventoryPage({
                         <col className="w-[122px]" />
                       </colgroup>
                       <thead className="sticky top-0 z-10">
-                        <tr className="bg-surface-2 text-[11px] leading-4 text-muted">
-                          <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                        <tr className="bg-surface-2 text-xs text-muted">
+                          <th scope="col" className="px-2 py-3 text-start font-medium">
                             {t.movements.colProduct}
                           </th>
-                          <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                          <th scope="col" className="px-2 py-3 text-start font-medium">
                             {t.movements.colKind}
                           </th>
-                          <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                          <th scope="col" className="px-2 py-3 text-start font-medium">
                             {t.movements.colChange}
                           </th>
-                          <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                          <th scope="col" className="px-2 py-3 text-start font-medium">
                             {t.movements.colBalance}
                           </th>
-                          <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                          <th scope="col" className="px-2 py-3 text-start font-medium">
                             {t.movements.colCost}
                           </th>
-                          <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                          <th scope="col" className="px-2 py-3 text-start font-medium">
                             {t.movements.colReference}
                           </th>
-                          <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                          <th scope="col" className="px-2 py-3 text-start font-medium">
                             {t.movements.colDate}
                           </th>
                         </tr>
@@ -687,8 +677,7 @@ export default function InventoryPage({
                             const nameAr = m.productNameAr ?? product?.nameAr ?? null
                             const sku = m.sku || product?.sku || ''
                             const name = displayName(nameEn, nameAr, sku, lang)
-                            const color = m.categoryColor ?? product?.categoryColor ?? null
-                            const icon = m.categoryIcon ?? product?.categoryIcon ?? null
+                                const icon = m.categoryIcon ?? product?.categoryIcon ?? null
                             const ref = referenceLabel(m, t.references)
                             const actor = m.actor || t.movements.systemActor
                             return (
@@ -699,27 +688,23 @@ export default function InventoryPage({
                                   m.qtyChange < 0 && 'bg-danger-soft/20',
                                 )}
                               >
-                                <td className="px-2 py-2.5 align-middle">
-                                  <div className="flex items-center gap-2.5">
+                                <td className="px-2 py-3 align-middle">
+                                  <div className="flex items-center gap-3">
                                     <span
-                                      className="flex size-8 shrink-0 items-center justify-center rounded-[10px]"
-                                      style={{
-                                        backgroundColor: categorySoft(color, 14),
-                                        color: categoryInk(color),
-                                      }}
+                                      className="flex size-8 shrink-0 items-center justify-center rounded-control bg-surface-2 text-muted"
                                       aria-hidden="true"
                                     >
                                       <CategoryIcon name={icon} className="size-4" />
                                     </span>
                                     <div className="min-w-0 flex-1">
                                       <p
-                                        className="truncate text-[12.5px] font-medium leading-5 text-ink"
+                                        className="truncate text-xs font-medium text-ink"
                                         title={name}
                                       >
                                         {name}
                                       </p>
                                       <p
-                                        className="truncate text-[10.5px] leading-4 text-muted"
+                                        className="truncate text-xs text-muted"
                                         title={sku || undefined}
                                       >
                                         {sku ? (
@@ -733,19 +718,19 @@ export default function InventoryPage({
                                     </div>
                                   </div>
                                 </td>
-                                <td className="px-2 py-2.5 align-middle">
+                                <td className="px-2 py-3 align-middle">
                                   <Badge
                                     tone={MOVEMENT_KIND_TONES[m.kind]}
-                                    className="px-2 py-0.5 text-[10.5px] font-medium leading-4"
+                                    className="px-2 py-1 text-xs font-medium"
                                   >
                                     {tr(MOVEMENT_KIND_LABELS[m.kind], lang)}
                                   </Badge>
                                 </td>
-                                <td className="px-2 py-2.5 align-middle">
+                                <td className="px-2 py-3 align-middle">
                                   <span
                                     dir="ltr"
                                     className={cn(
-                                      'num whitespace-nowrap text-[12px] font-semibold',
+                                      'num whitespace-nowrap text-xs font-semibold',
                                       m.qtyChange > 0
                                         ? 'text-success'
                                         : m.qtyChange < 0
@@ -756,32 +741,32 @@ export default function InventoryPage({
                                     {signedQty(m.qtyChange, lang)}
                                   </span>
                                 </td>
-                                <td className="px-2 py-2.5 align-middle">
-                                  <p className="num text-[12px] font-semibold leading-4 text-ink">
+                                <td className="px-2 py-3 align-middle">
+                                  <p className="num text-xs font-semibold text-ink">
                                     {formatQty(m.qtyAfter, lang)}
                                   </p>
-                                  <p className="num mt-0.5 text-[10px] leading-4 text-muted">
+                                  <p className="num mt-1 text-xs text-muted">
                                     {fill(t.movements.fromBefore, {
                                       qty: formatQty(m.qtyBefore, lang),
                                     })}
                                   </p>
                                 </td>
-                                <td className="px-2 py-2.5 align-middle">
+                                <td className="px-2 py-3 align-middle">
                                   <span
                                     dir="ltr"
-                                    className="num block text-[12px] font-medium leading-4 text-ink"
+                                    className="num block text-xs font-medium text-ink"
                                   >
                                     {formatMoney(m.unitCostUsdCents, 'USD', lang)}
                                   </span>
-                                  <span className="mt-0.5 block text-[10px] leading-4 text-muted">
+                                  <span className="mt-1 block text-xs text-muted">
                                     {t.movements.perUnit}
                                   </span>
                                 </td>
-                                <td className="px-2 py-2.5 align-middle">
+                                <td className="px-2 py-3 align-middle">
                                   <div className="min-w-0">
                                     {m.note ? (
                                       <p
-                                        className="truncate text-[11.5px] leading-4 text-ink"
+                                        className="truncate text-xs text-ink"
                                         title={m.note}
                                       >
                                         {m.note}
@@ -790,8 +775,8 @@ export default function InventoryPage({
                                     {ref ? (
                                       <p
                                         className={cn(
-                                          'truncate text-[10.5px] leading-4 text-muted',
-                                          m.note && 'mt-0.5',
+                                          'truncate text-xs  text-muted',
+                                          m.note && 'mt-1',
                                         )}
                                         title={ref}
                                       >
@@ -799,21 +784,21 @@ export default function InventoryPage({
                                       </p>
                                     ) : null}
                                     {!m.note && !ref ? (
-                                      <span className="text-[11.5px] text-muted">—</span>
+                                      <span className="text-xs text-muted">—</span>
                                     ) : null}
                                   </div>
                                 </td>
-                                <td className="px-2 py-2.5 align-middle">
+                                <td className="px-2 py-3 align-middle">
                                   <div className="min-w-0">
-                                    <p className="num whitespace-nowrap text-[10.5px] leading-4 text-ink">
+                                    <p className="num whitespace-nowrap text-xs text-ink">
                                       {formatDateTime(m.createdAt, lang)}
                                     </p>
                                     <p
-                                      className="mt-0.5 flex items-center gap-1 text-[10px] leading-4 text-muted"
+                                      className="mt-1 flex items-center gap-1 text-xs text-muted"
                                       title={actor}
                                     >
                                       <UserRound
-                                        className="size-3 shrink-0"
+                                        className="size-4 shrink-0"
                                         aria-hidden="true"
                                       />
                                       <span className="truncate">{actor}</span>
@@ -833,7 +818,7 @@ export default function InventoryPage({
               {/* Alerts + info -------------------------------------------------- */}
               <div className="min-w-0 space-y-4">
                 <Card className="overflow-hidden">
-                  <div className="border-b border-line px-4 py-4 sm:px-5">
+                  <div className="border-b border-line px-4 py-4 sm:px-4">
                     <CardHeader
                       title={t.alerts.title}
                       subtitle={
@@ -843,7 +828,7 @@ export default function InventoryPage({
                             ? t.alerts.subtitleSafe
                             : t.alerts.subtitleAttention
                       }
-                      icon={<TriangleAlert className="size-5" />}
+                      icon={<TriangleAlert className="size-4" />}
                       action={
                         <Badge
                           tone={alerts.length === 0 ? 'success' : 'warning'}
@@ -863,7 +848,7 @@ export default function InventoryPage({
                   ) : alerts.length === 0 ? (
                     <EmptyState
                       compact
-                      icon={<CircleCheck className="size-5" />}
+                      icon={<CircleCheck className="size-4" />}
                       title={t.alerts.safeTitle}
                       description={t.alerts.safeDescription}
                     />
@@ -876,24 +861,20 @@ export default function InventoryPage({
                         return (
                           <li
                             key={p.id}
-                            className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-2/50 sm:px-5"
+                            className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-2/50 sm:px-4"
                           >
                             <span
-                              className="flex size-9 shrink-0 items-center justify-center rounded-xl"
-                              style={{
-                                backgroundColor: categorySoft(p.categoryColor, 14),
-                                color: categoryInk(p.categoryColor),
-                              }}
+                              className="flex size-8 shrink-0 items-center justify-center rounded-control bg-surface-2 text-muted"
                               aria-hidden="true"
                             >
                               <CategoryIcon
                                 name={p.categoryIcon}
-                                className="size-[18px]"
+                                className="size-4"
                               />
                             </span>
                             <div className="min-w-0 flex-1">
                               <p
-                                className="truncate text-[12.5px] font-medium text-ink"
+                                className="truncate text-xs font-medium text-ink"
                                 title={name}
                               >
                                 {name}
@@ -902,11 +883,11 @@ export default function InventoryPage({
                                 <Badge
                                   tone={out ? 'danger' : 'warning'}
                                   dot
-                                  className="px-2 py-0.5 text-[10.5px] leading-4"
+                                  className="px-2 py-1 text-xs"
                                 >
                                   {out ? t.alerts.outBadge : t.alerts.lowBadge}
                                 </Badge>
-                                <span className="num text-[10.5px] leading-4 text-muted">
+                                <span className="num text-xs text-muted">
                                   {fill(t.alerts.stockHint, {
                                     stock: formatQty(p.onHand, lang),
                                     threshold: formatQty(threshold, lang),
@@ -920,7 +901,7 @@ export default function InventoryPage({
                               aria-label={fill(t.alerts.adjustAria, { name })}
                               title={t.alerts.adjustTitle}
                               onClick={() => setAdjust({ productId: p.id })}
-                              className="h-8 shrink-0 px-2.5 text-[12px]"
+                              className="h-8 shrink-0 px-3 text-xs"
                             >
                               {t.alerts.adjustButton}
                             </Button>
@@ -931,16 +912,16 @@ export default function InventoryPage({
                   )}
                 </Card>
 
-                <Card className="border-brand/15 bg-brand-soft p-4 shadow-none">
+                <Card className="border-line bg-surface-2 p-4">
                   <div className="flex items-start gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface/70 text-brand">
-                      <ShieldCheck className="size-[18px]" aria-hidden="true" />
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-surface/70 text-brand">
+                      <ShieldCheck className="size-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-[12.5px] font-semibold text-ink">
+                      <p className="text-xs font-semibold text-ink">
                         {t.audit.title}
                       </p>
-                      <p className="mt-1 text-[11.5px] leading-5 text-muted">
+                      <p className="mt-1 text-xs text-muted">
                         {t.audit.description}
                       </p>
                     </div>
@@ -976,40 +957,40 @@ function MovementTableSkeleton() {
       {Array.from({ length: 8 }).map((_, i) => (
         <tr key={i} className="border-t border-line/60">
           <td className="px-2 py-3">
-            <div className="flex items-center gap-2.5">
-              <Skeleton className="size-8 shrink-0 rounded-[10px]" />
-              <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-4 shrink-0 rounded-control" />
+              <div className="min-w-0 flex-1 space-y-2">
                 <Skeleton className="h-3 w-28" />
                 <Skeleton className="h-2.5 w-16" />
               </div>
             </div>
           </td>
           <td className="px-2 py-3">
-            <Skeleton className="h-5 w-14 rounded-full" />
+            <Skeleton className="h-5 w-14 rounded-control" />
           </td>
           <td className="px-2 py-3">
             <Skeleton className="h-3 w-9" />
           </td>
           <td className="px-2 py-3">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Skeleton className="h-3 w-8" />
               <Skeleton className="h-2.5 w-10" />
             </div>
           </td>
           <td className="px-2 py-3">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Skeleton className="h-3 w-10" />
               <Skeleton className="h-2.5 w-8" />
             </div>
           </td>
           <td className="px-2 py-3">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Skeleton className="h-3 w-20" />
               <Skeleton className="h-2.5 w-14" />
             </div>
           </td>
           <td className="px-2 py-3">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Skeleton className="h-3 w-[92px]" />
               <Skeleton className="h-2.5 w-14" />
             </div>
@@ -1024,13 +1005,13 @@ function AlertsSkeleton() {
   return (
     <div className="space-y-1 p-3">
       {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="flex items-center gap-3 px-1.5 py-2.5">
-          <Skeleton className="size-9 shrink-0 rounded-xl" />
-          <div className="min-w-0 flex-1 space-y-1.5">
+        <div key={i} className="flex items-center gap-3 px-2 py-3">
+          <Skeleton className="size-4 shrink-0 rounded-control" />
+          <div className="min-w-0 flex-1 space-y-2">
             <Skeleton className="h-3 w-32" />
             <Skeleton className="h-2.5 w-24" />
           </div>
-          <Skeleton className="h-8 w-14 shrink-0 rounded-[10px]" />
+          <Skeleton className="h-8 w-14 shrink-0 rounded-control" />
         </div>
       ))}
     </div>

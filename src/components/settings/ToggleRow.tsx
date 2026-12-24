@@ -20,10 +20,10 @@ export function ToggleRow({
   id?: string
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface-2/60 px-4 py-3.5">
+    <div className="flex items-center justify-between gap-4 rounded-card border border-line bg-surface-2/60 px-4 py-4">
       <div className="min-w-0">
-        <p className="text-[13px] font-medium text-ink">{label}</p>
-        {hint ? <p className="mt-0.5 text-[11.5px] leading-5 text-muted">{hint}</p> : null}
+        <p className="text-sm font-medium text-ink">{label}</p>
+        {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
       </div>
       <Switch
         id={id}

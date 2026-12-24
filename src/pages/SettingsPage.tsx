@@ -147,7 +147,7 @@ export default function SettingsPage({
   }
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1120px]">
         <PageHeader title={s.title} description={s.subtitle} />
 
@@ -156,7 +156,7 @@ export default function SettingsPage({
           role="tablist"
           aria-label={s.tabsAria}
           onKeyDown={handleTabKeyDown}
-          className="thin-scroll mb-4 flex gap-1 overflow-x-auto rounded-2xl border border-line bg-surface p-1.5 shadow-soft"
+          className="mb-4 flex flex-wrap gap-1 rounded-card border border-line bg-surface p-2"
         >
           {visibleSections.map(({ key, icon: Icon }) => {
             const active = activeSection === key
@@ -171,9 +171,9 @@ export default function SettingsPage({
                 tabIndex={active ? 0 : -1}
                 onClick={() => setActiveSection(key)}
                 className={cn(
-                  'inline-flex h-9 shrink-0 items-center gap-2 rounded-xl px-3 text-[12.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
+                  'inline-flex h-8 shrink-0 items-center gap-2 rounded-control px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
                   active
-                    ? 'bg-brand-soft text-brand shadow-sm'
+                    ? 'bg-accent-soft text-accent'
                     : 'text-muted hover:bg-surface-2 hover:text-ink',
                 )}
               >
@@ -234,7 +234,7 @@ export default function SettingsPage({
               />
             )
           ) : (
-            <Skeleton className="h-64 w-full rounded-[20px]" />
+            <Skeleton className="h-64 w-full rounded-card" />
           )}
         </div>
       </div>

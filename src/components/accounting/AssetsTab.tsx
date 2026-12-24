@@ -193,7 +193,7 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
         <StatCard
           label={s.assets.summaryActive}
           value={formatNumber(summary.activeCount, 0, 0, lang)}
-          icon={<Layers className="size-5" />}
+          icon={<Layers className="size-4" />}
           tone="brand"
           hint={fill(s.assets.summaryActiveHint, { total: assets.length })}
           loading={showSkeleton}
@@ -201,7 +201,7 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
         <StatCard
           label={s.assets.summaryCost}
           value={formatUsd(summary.totalCost, lang)}
-          icon={<Coins className="size-5" />}
+          icon={<Coins className="size-4" />}
           tone="accent"
           hint={s.assets.summaryForActive}
           loading={showSkeleton}
@@ -209,7 +209,7 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
         <StatCard
           label={s.assets.summaryAccumulated}
           value={formatUsd(summary.totalAccumulated, lang)}
-          icon={<TrendingDown className="size-5" />}
+          icon={<TrendingDown className="size-4" />}
           tone="warning"
           hint={s.assets.summaryForActive}
           loading={showSkeleton}
@@ -217,7 +217,7 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
         <StatCard
           label={s.assets.summaryNetBook}
           value={formatUsd(summary.totalNet, lang)}
-          icon={<PiggyBank className="size-5" />}
+          icon={<PiggyBank className="size-4" />}
           tone="success"
           hint={s.assets.summaryForActive}
           loading={showSkeleton}
@@ -225,13 +225,13 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
       </div>
 
       {canManage ? (
-        <Card className="p-4 sm:p-5">
+        <Card className="p-4 sm:p-4">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0 flex-1 basis-full lg:basis-auto">
               <CardHeader
                 title={s.assets.depreciationTitle}
                 subtitle={s.assets.depreciationHint}
-                icon={<Calculator className="size-5" />}
+                icon={<Calculator className="size-4" />}
               />
             </div>
             <div className="flex flex-wrap items-end gap-2">
@@ -269,9 +269,9 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
       ) : null}
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
-            <h2 className="font-display text-[16px] font-semibold text-ink">
+            <h2 className="font-display text-base font-semibold text-ink">
               {s.tabs.assets}
             </h2>
             {!showSkeleton ? (
@@ -304,10 +304,10 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
         </div>
 
         {showSkeleton ? (
-          <div className="space-y-4 p-4 sm:p-5">
+          <div className="space-y-4 p-4 sm:p-4">
             <div className="grid gap-3 sm:grid-cols-3">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-20 rounded-2xl" />
+                <Skeleton key={i} className="h-20 rounded-card" />
               ))}
             </div>
             <div className="thin-scroll overflow-x-auto">
@@ -319,7 +319,7 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
             </div>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={s.assets.loadErrorTitle}
               description={accountingErrorText(
@@ -333,7 +333,7 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
           </div>
         ) : assets.length === 0 ? (
           <EmptyState
-            icon={<Building2 className="size-6" />}
+            icon={<Building2 className="size-4" />}
             title={s.assets.emptyTitle}
             description={s.assets.emptyDescription}
             action={
@@ -351,35 +351,35 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[1180px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                     {s.assets.thAsset}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.assets.thPurchaseDate}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.assets.thCost}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.assets.thSalvage}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.assets.thLife}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.assets.thMonthly}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.assets.thAccumulated}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.assets.thNetBook}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.assets.thStatus}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                     {s.assets.thActions}
                   </th>
                 </tr>
@@ -397,61 +397,61 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
                       key={asset.id}
                       className="border-t border-line/70 align-top transition-colors hover:bg-surface-2/50"
                     >
-                      <td className="px-4 py-3.5 align-top">
-                        <p className="max-w-[220px] truncate text-[13px] font-medium text-ink" title={name}>
+                      <td className="px-4 py-4 align-top">
+                        <p className="max-w-[220px] truncate text-sm font-medium text-ink" title={name}>
                           {name}
                         </p>
-                        <p className="mt-0.5 max-w-[240px] truncate text-[11px] text-muted">
+                        <p className="mt-1 max-w-[240px] truncate text-xs text-muted">
                           {subParts.length > 0
                             ? subParts.join(' · ')
                             : s.assets.categoryFallback}
                         </p>
                         {funding ? (
                           <p
-                            className="mt-0.5 max-w-[240px] truncate text-[11px] text-muted"
+                            className="mt-1 max-w-[240px] truncate text-xs text-muted"
                             title={fill(s.assets.fundingAccount, { account: funding })}
                           >
                             {fill(s.assets.fundingAccount, { account: funding })}
                           </p>
                         ) : null}
                         {hasDeps ? (
-                          <p className="mt-1 text-[11px] text-muted">
+                          <p className="mt-1 text-xs text-muted">
                             {fill(s.assets.depreciationsCount, {
                               count: formatNumber(asset.depreciations.length, 0, 0, lang),
                             })}
                           </p>
                         ) : null}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 align-top text-[12px] text-muted">
+                      <td className="num whitespace-nowrap px-3 py-4 align-top text-xs text-muted">
                         {formatBusinessDate(asset.purchaseDate, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 text-end align-top text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-4 text-end align-top text-xs text-ink">
                         {formatUsd(asset.costUsdCents, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 text-end align-top text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-4 text-end align-top text-xs text-ink">
                         {formatUsd(asset.salvageUsdCents, lang)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3.5 align-top text-[12px] text-ink">
+                      <td className="whitespace-nowrap px-3 py-4 align-top text-xs text-ink">
                         {fill(s.assets.months, {
                           n: formatNumber(asset.usefulLifeMonths, 0, 0, lang),
                         })}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 text-end align-top text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-4 text-end align-top text-xs text-ink">
                         {formatUsd(asset.monthlyDepreciationUsdCents, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 text-end align-top text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-4 text-end align-top text-xs text-ink">
                         {formatUsd(asset.accumulatedDepreciationUsdCents, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 text-end align-top text-[12.5px] font-semibold text-ink">
+                      <td className="num whitespace-nowrap px-3 py-4 text-end align-top text-xs font-semibold text-ink">
                         {formatUsd(asset.netBookValueUsdCents, lang)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3.5 align-top">
+                      <td className="whitespace-nowrap px-3 py-4 align-top">
                         <Badge tone={asset.status === 'active' ? 'success' : 'neutral'} dot>
                           {s.assets.status[asset.status]}
                         </Badge>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-end align-top">
-                        <div className="flex items-center justify-end gap-0.5">
+                      <td className="whitespace-nowrap px-4 py-4 text-end align-top">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -504,8 +504,8 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
           </div>
         )}
 
-        <div className="flex items-start gap-2 border-t border-line bg-surface-2/30 px-4 py-3 text-[11.5px] leading-5 text-muted sm:px-5">
-          <Info className="mt-0.5 size-3.5 shrink-0" />
+        <div className="flex items-start gap-2 border-t border-line bg-surface-2/30 px-4 py-3 text-xs text-muted sm:px-4">
+          <Info className="mt-1 size-4 shrink-0" />
           <span>{s.assets.lockedHint}</span>
         </div>
       </Card>
@@ -544,7 +544,7 @@ export function AssetsTab({ canManage }: { canManage: boolean }) {
                 name: localizedPair(deleteTarget, lang),
               })}
             </p>
-            <p className="text-[12.5px] leading-6 text-muted">
+            <p className="text-xs text-muted">
               {s.assets.deleteDialog.warning}
             </p>
           </div>
@@ -586,7 +586,7 @@ function DepreciationHistoryModal({
         amount: formatUsd(asset.accumulatedDepreciationUsdCents, lang),
         net: formatUsd(asset.netBookValueUsdCents, lang),
       })}
-      icon={<CalendarDays className="size-5" />}
+      icon={<CalendarDays className="size-4" />}
       closeLabel={s.assets.depreciationDialog.close}
       footer={
         <Button variant="secondary" onClick={onClose}>
@@ -597,24 +597,24 @@ function DepreciationHistoryModal({
       {asset.depreciations.length === 0 ? (
         <EmptyState
           compact
-          icon={<CalendarDays className="size-5" />}
+          icon={<CalendarDays className="size-4" />}
           title={s.assets.depreciationDialog.empty}
         />
       ) : (
-        <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
+        <div className="thin-scroll overflow-x-auto rounded-card border border-line">
           <table className="w-full min-w-[520px] text-start text-sm">
             <thead>
-              <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+              <tr className="bg-surface-2/60 text-xs text-muted">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                   {s.assets.depreciationDialog.thPeriod}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.assets.depreciationDialog.thAmount}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                   {s.assets.depreciationDialog.thEntry}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                   {s.assets.depreciationDialog.thDate}
                 </th>
               </tr>
@@ -622,13 +622,13 @@ function DepreciationHistoryModal({
             <tbody>
               {asset.depreciations.map((dep) => (
                 <tr key={dep.id} className="border-t border-line/70">
-                  <td className="num whitespace-nowrap px-4 py-2.5 text-[12.5px] font-medium text-ink">
+                  <td className="num whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                     {dep.period}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                     {formatUsd(dep.amountUsdCents, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-[12px]">
+                  <td className="num whitespace-nowrap px-3 py-3 text-xs">
                     {dep.journalEntryId !== null ? (
                       <span className="text-brand">
                         {fill(s.assets.depreciationDialog.entryRef, {
@@ -641,7 +641,7 @@ function DepreciationHistoryModal({
                       </span>
                     )}
                   </td>
-                  <td className="num whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+                  <td className="num whitespace-nowrap px-4 py-3 text-xs text-muted">
                     {formatDateTime(dep.createdAt, lang) || '—'}
                   </td>
                 </tr>

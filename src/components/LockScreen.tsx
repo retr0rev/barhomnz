@@ -104,24 +104,24 @@ export function LockScreen() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-bg text-ink" dir={dir}>
-      <div className="hero-pattern relative hidden w-[46%] flex-col justify-between overflow-hidden p-10 text-white lg:flex">
+      <div className="hero-pattern relative hidden w-[46%] flex-col justify-between overflow-hidden p-8 text-sidebar-ink lg:flex">
         <div className="flex items-center gap-3">
           <BrandMark size={46} />
           <div>
-            <div className="font-display text-[23px] font-bold leading-7">{s.app.name}</div>
-            <div className="text-[11px] text-white/60">{s.app.tagline}</div>
+            <div className="font-display text-2xl font-semibold">{s.app.name}</div>
+            <div className="text-xs text-sidebar-muted">{s.app.tagline}</div>
           </div>
         </div>
         <div>
-          <p className="text-[11px] font-medium tracking-[0.22em] text-white/55">
+          <p className="text-xs font-medium text-sidebar-muted">
             {s.lock.heroEyebrow}
           </p>
-          <h1 className="mt-4 max-w-md font-display text-[38px] font-semibold leading-[1.35]">
+          <h1 className="mt-4 max-w-md font-display text-2xl font-semibold">
             {s.lock.heroTitleLine1}
             <br />
             {s.lock.heroTitleLine2}
           </h1>
-          <p className="mt-4 max-w-sm text-[13.5px] leading-7 text-white/70">
+          <p className="mt-4 max-w-sm text-sm text-sidebar-muted">
             {s.lock.heroText}
           </p>
         </div>
@@ -129,7 +129,7 @@ export function LockScreen() {
           {[s.lock.featureOffline, s.lock.featureCurrencies, s.lock.featureLocal].map((text) => (
             <span
               key={text}
-              className="rounded-full border border-white/15 bg-white/[0.07] px-3 py-1 text-[11px] text-white/80"
+              className="rounded-control border border-sidebar-ink/15 bg-sidebar-ink/10 px-3 py-1 text-xs text-sidebar-muted"
             >
               {text}
             </span>
@@ -144,9 +144,9 @@ export function LockScreen() {
             onClick={toggleLang}
             aria-label={s.lock.langToggleLabel}
             title={s.lock.langToggleLabel}
-            className="flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+            className="flex h-10 items-center gap-2 rounded-control px-3 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
           >
-            <Globe className="size-[17px]" />
+            <Globe className="size-4" />
             {s.lock.langToggle}
           </button>
           <button
@@ -154,19 +154,19 @@ export function LockScreen() {
             onClick={toggleTheme}
             aria-label={s.lock.themeToggleAria}
             title={theme === 'dark' ? s.topbar.themeToLight : s.topbar.themeToDark}
-            className="flex size-10 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
+            className="flex size-10 items-center justify-center rounded-control text-muted transition hover:bg-surface-2 hover:text-ink"
           >
-            {theme === 'dark' ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
+            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
         </div>
 
         <div className="w-full max-w-[360px]">
           <div className="mb-6 flex flex-col items-center text-center lg:items-start lg:text-start">
             <BrandMark size={52} className="mb-4" />
-            <h2 className="font-display text-[25px] font-semibold leading-9 text-ink">
+            <h2 className="font-display text-2xl font-semibold text-ink">
               {s.lock.welcomeBack}
             </h2>
-            <p className="mt-1 text-[13px] leading-6 text-muted">
+            <p className="mt-1 text-sm text-muted">
               {fill(s.lock.enterPin, { store: storeName }).split(storeName).map((part, index, parts) =>
                 index < parts.length - 1 ? (
                   <span key={index}>
@@ -197,13 +197,13 @@ export function LockScreen() {
                 aria-label={s.lock.pinAria}
                 placeholder="••••"
                 className={cn(
-                  'h-14 w-full rounded-2xl border bg-surface px-4 text-center text-[22px] font-semibold tracking-[0.5em] text-ink shadow-soft outline-none transition placeholder:text-muted/35 focus:border-brand/60 focus:ring-2 focus:ring-ring/25 disabled:opacity-60',
+                  'h-14 w-full rounded-card border bg-surface px-4 text-center text-2xl font-semibold  text-ink  outline-none transition placeholder:text-muted/35 focus:border-brand/60 focus:ring-2 focus:ring-ring/25 disabled:opacity-60',
                   error ? 'border-danger/70' : 'border-line',
                 )}
               />
-              <Lock className="pointer-events-none absolute inset-y-0 start-4 my-auto size-[18px] text-muted/70" />
+              <Lock className="pointer-events-none absolute inset-y-0 start-4 my-auto size-4 text-muted/70" />
             </div>
-            <div className="mt-2 min-h-[22px] text-center text-[12px] text-danger">
+            <div className="mt-2 min-h-[22px] text-center text-xs text-danger">
               {error ? (
                 <span key={shakeKey} className="animate-shake inline-block">
                   {error}
@@ -228,12 +228,12 @@ export function LockScreen() {
                         : fill(s.lock.digitAria, { d: key })
                   }
                   className={cn(
-                    'flex h-12 items-center justify-center rounded-xl border border-line bg-surface text-[17px] font-medium text-ink shadow-sm transition hover:border-brand/30 hover:bg-surface-2 active:scale-[0.97] disabled:opacity-40',
-                    key === 'C' && 'text-[12px] text-muted',
+                    'flex h-12 items-center justify-center rounded-control border border-line bg-surface text-base font-medium text-ink  transition hover:border-brand/30 hover:bg-surface-2  disabled:opacity-40',
+                    key === 'C' && 'text-xs text-muted',
                   )}
                 >
                   {key === 'back' ? (
-                    <Delete className="size-5 text-muted" />
+                    <Delete className="size-4 text-muted" />
                   ) : key === 'C' ? (
                     s.lock.clearKey
                   ) : (
@@ -249,17 +249,17 @@ export function LockScreen() {
               loading={verifying}
               disabled={disabled || pin.length < 4}
               className="mt-4 w-full"
-              icon={<ShieldCheck className="size-[18px]" />}
+              icon={<ShieldCheck className="size-4" />}
             >
               {s.lock.enterStore}
             </Button>
           </form>
 
-          <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[11px] text-muted">
+          <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-muted">
             <Lock className="size-3" />
             {s.lock.pinProtectedNote}
           </p>
-          <p className="mt-2 text-center text-[10.5px] text-muted/60">Barhomnz</p>
+          <p className="mt-2 text-center text-xs text-muted/60">Barhomnz</p>
         </div>
       </div>
     </div>

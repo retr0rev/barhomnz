@@ -251,20 +251,20 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
     emptyLabel: string,
   ) => (
     <div className="thin-scroll overflow-x-auto">
-      <table className="w-full min-w-[680px] border-collapse text-[12px]">
+      <table className="w-full min-w-[680px] border-collapse text-xs">
         <thead>
-          <tr className="bg-surface-2/60 text-[11px] text-muted">
-            <th className="px-3 py-2.5 text-start font-medium">{s.table.date}</th>
-            <th className="px-3 py-2.5 text-start font-medium">{s.table.kind}</th>
-            <th className="px-3 py-2.5 text-start font-medium">{s.table.party}</th>
-            <th className="px-3 py-2.5 text-start font-medium">{s.table.reference}</th>
-            <th className="px-3 py-2.5 text-end font-medium">{s.table.amount}</th>
+          <tr className="bg-surface-2/60 text-xs text-muted">
+            <th className="px-3 py-3 text-start font-medium">{s.table.date}</th>
+            <th className="px-3 py-3 text-start font-medium">{s.table.kind}</th>
+            <th className="px-3 py-3 text-start font-medium">{s.table.party}</th>
+            <th className="px-3 py-3 text-start font-medium">{s.table.reference}</th>
+            <th className="px-3 py-3 text-end font-medium">{s.table.amount}</th>
           </tr>
         </thead>
         <tbody>
           {items.length === 0 ? (
             <tr className="border-t border-line/70">
-              <td colSpan={5} className="px-3 py-6 text-center text-[12px] text-muted">
+              <td colSpan={5} className="px-3 py-6 text-center text-xs text-muted">
                 {emptyLabel}
               </td>
             </tr>
@@ -274,26 +274,26 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
                 key={`${item.kind}-${item.ref ?? ''}-${item.date}-${index}`}
                 className="border-t border-line/70 align-top transition-colors hover:bg-surface-2/40"
               >
-                <td className="num whitespace-nowrap px-3 py-2.5 text-ink">
+                <td className="num whitespace-nowrap px-3 py-3 text-ink">
                   {formatBusinessDate(item.date, lang)}
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5">
+                <td className="whitespace-nowrap px-3 py-3">
                   <Badge
                     tone={item.kind === 'cheque' ? 'brand' : 'info'}
-                    className="px-1.5 py-0 text-[10.5px] leading-4"
+                    className="px-2 py-0 text-xs"
                   >
                     {kindLabel(item.kind)}
                   </Badge>
                 </td>
-                <td className="max-w-[180px] truncate px-3 py-2.5 text-ink">
+                <td className="max-w-[180px] truncate px-3 py-3 text-ink">
                   {item.partyName?.trim() ? item.partyName : s.table.unnamed}
                 </td>
-                <td className="max-w-[280px] break-words px-3 py-2.5 text-muted">
+                <td className="max-w-[280px] break-words px-3 py-3 text-muted">
                   {item.ref ? <span className="num font-medium text-ink">{item.ref}</span> : null}
                   {item.ref && item.description ? ' — ' : ''}
                   {item.description ?? (!item.ref ? '—' : '')}
                 </td>
-                <td className="num whitespace-nowrap px-3 py-2.5 text-end font-semibold text-ink">
+                <td className="num whitespace-nowrap px-3 py-3 text-end font-semibold text-ink">
                   {formatUsd(item.amountUsdCents, lang)}
                 </td>
               </tr>
@@ -302,10 +302,10 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
         </tbody>
         <tfoot>
           <tr className="border-t-2 border-line bg-surface-2/70 font-semibold text-ink">
-            <td colSpan={4} className="px-3 py-2.5 text-start">
+            <td colSpan={4} className="px-3 py-3 text-start">
               {totalLabel}
             </td>
-            <td className="num whitespace-nowrap px-3 py-2.5 text-end">
+            <td className="num whitespace-nowrap px-3 py-3 text-end">
               {formatUsd(total, lang)}
             </td>
           </tr>
@@ -325,11 +325,11 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
       ) : null}
 
       <Card className="overflow-hidden">
-        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="font-display text-[16px] font-semibold text-ink">{s.title}</h2>
-              <p className="mt-0.5 text-[12px] text-muted">{s.subtitle}</p>
+              <h2 className="font-display text-base font-semibold text-ink">{s.title}</h2>
+              <p className="mt-1 text-xs text-muted">{s.subtitle}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -367,7 +367,7 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
               />
             </Field>
             {data ? (
-              <div className="flex flex-wrap gap-x-3 gap-y-1 pb-1 text-[11.5px] text-muted">
+              <div className="flex flex-wrap gap-x-3 gap-y-1 pb-1 text-xs text-muted">
                 <span>
                   {s.notes.asOf}:{' '}
                   <span className="num font-medium text-ink">
@@ -381,14 +381,14 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
         </div>
 
         {loadingInitial ? (
-          <div className="space-y-4 p-4 sm:p-5">
+          <div className="space-y-4 p-4 sm:p-4">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
               {[0, 1, 2, 3, 4].map((index) => (
-                <Skeleton key={index} className="h-[92px] rounded-[20px]" />
+                <Skeleton key={index} className="h-[92px] rounded-card" />
               ))}
             </div>
-            <Skeleton className="h-[180px] w-full rounded-2xl" />
-            <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
+            <Skeleton className="h-[180px] w-full rounded-card" />
+            <div className="thin-scroll overflow-x-auto rounded-card border border-line">
               <table className="w-full min-w-[680px] text-start text-sm">
                 <tbody>
                   <TableSkeleton rows={4} cols={5} />
@@ -397,7 +397,7 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
             </div>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={s.states.loadError}
               description={forecastErrorText(state.error, s)}
@@ -406,41 +406,41 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
             />
           </div>
         ) : data === null ? null : (
-          <div className="space-y-4 p-4 sm:p-5">
+          <div className="space-y-4 p-4 sm:p-4">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
               <StatCard
                 label={s.stats.opening}
                 value={formatUsd(data.openingCashUsdCents, lang)}
                 hint={s.stats.openingHint}
-                icon={<Wallet className="size-5" />}
+                icon={<Wallet className="size-4" />}
                 tone="brand"
               />
               <StatCard
                 label={s.stats.inflows}
                 value={formatUsd(data.expectedInflowsUsdCents, lang)}
                 hint={s.stats.inflowsHint}
-                icon={<ArrowDownLeft className="size-5" />}
+                icon={<ArrowDownLeft className="size-4" />}
                 tone="success"
               />
               <StatCard
                 label={s.stats.outflows}
                 value={formatUsd(data.expectedOutflowsUsdCents, lang)}
                 hint={s.stats.outflowsHint}
-                icon={<ArrowUpRight className="size-5" />}
+                icon={<ArrowUpRight className="size-4" />}
                 tone="danger"
               />
               <StatCard
                 label={s.stats.net}
                 value={formatUsd(data.netUsdCents, lang)}
                 hint={s.stats.netHint}
-                icon={<TrendingUp className="size-5" />}
+                icon={<TrendingUp className="size-4" />}
                 tone={data.netUsdCents < 0 ? 'warning' : 'info'}
               />
               <StatCard
                 label={s.stats.closing}
                 value={formatUsd(data.projectedClosingUsdCents, lang)}
                 hint={s.stats.closingHint}
-                icon={<CircleDollarSign className="size-5" />}
+                icon={<CircleDollarSign className="size-4" />}
                 tone={data.projectedClosingUsdCents < 0 ? 'danger' : 'accent'}
               />
             </div>
@@ -455,36 +455,36 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
               <CardHeader
                 title={s.buckets.title}
                 subtitle={s.buckets.subtitle}
-                icon={<Banknote className="size-5" />}
-                className="border-b border-line px-4 py-3.5 sm:px-5"
+                icon={<Banknote className="size-4" />}
+                className="border-b border-line px-4 py-4 sm:px-4"
               />
               <div className="thin-scroll overflow-x-auto">
-                <table className="w-full min-w-[760px] border-collapse text-[12.5px]">
+                <table className="w-full min-w-[760px] border-collapse text-xs">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                      <th className="px-4 py-2.5 text-start font-medium">{s.buckets.period}</th>
-                      <th className="px-3 py-2.5 text-end font-medium">{s.buckets.inflows}</th>
-                      <th className="px-3 py-2.5 text-end font-medium">{s.buckets.outflows}</th>
-                      <th className="px-3 py-2.5 text-end font-medium">{s.buckets.net}</th>
-                      <th className="px-4 py-2.5 text-end font-medium">{s.buckets.closing}</th>
+                    <tr className="bg-surface-2/60 text-xs text-muted">
+                      <th className="px-4 py-3 text-start font-medium">{s.buckets.period}</th>
+                      <th className="px-3 py-3 text-end font-medium">{s.buckets.inflows}</th>
+                      <th className="px-3 py-3 text-end font-medium">{s.buckets.outflows}</th>
+                      <th className="px-3 py-3 text-end font-medium">{s.buckets.net}</th>
+                      <th className="px-4 py-3 text-end font-medium">{s.buckets.closing}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.buckets.map((bucket) => (
                       <tr key={bucket.index} className="border-t border-line/70">
-                        <td className="num whitespace-nowrap px-4 py-2.5 text-ink">
+                        <td className="num whitespace-nowrap px-4 py-3 text-ink">
                           {formatBusinessDate(bucket.from, lang)} —{' '}
                           {formatBusinessDate(bucket.to, lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end text-success">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end text-success">
                           {formatUsd(bucket.inflowsUsdCents, lang)}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-end text-danger">
+                        <td className="num whitespace-nowrap px-3 py-3 text-end text-danger">
                           {formatUsd(bucket.outflowsUsdCents, lang)}
                         </td>
                         <td
                           className={
-                            'num whitespace-nowrap px-3 py-2.5 text-end font-medium ' +
+                            'num whitespace-nowrap px-3 py-3 text-end font-medium ' +
                             (bucket.netUsdCents < 0 ? 'text-danger' : 'text-ink')
                           }
                         >
@@ -492,7 +492,7 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
                         </td>
                         <td
                           className={
-                            'num whitespace-nowrap px-4 py-2.5 text-end font-semibold ' +
+                            'num whitespace-nowrap px-4 py-3 text-end font-semibold ' +
                             (bucket.closingUsdCents < 0 ? 'text-danger' : 'text-ink')
                           }
                         >
@@ -510,8 +510,8 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
                 <CardHeader
                   title={s.inflows.title}
                   subtitle={s.inflows.subtitle}
-                  icon={<ArrowDownLeft className="size-5" />}
-                  className="border-b border-line px-4 py-3.5 sm:px-5"
+                  icon={<ArrowDownLeft className="size-4" />}
+                  className="border-b border-line px-4 py-4 sm:px-4"
                 />
                 {renderItemsTable(
                   data.inflows,
@@ -524,8 +524,8 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
                 <CardHeader
                   title={s.outflows.title}
                   subtitle={s.outflows.subtitle}
-                  icon={<ArrowUpRight className="size-5" />}
-                  className="border-b border-line px-4 py-3.5 sm:px-5"
+                  icon={<ArrowUpRight className="size-4" />}
+                  className="border-b border-line px-4 py-4 sm:px-4"
                 />
                 {renderItemsTable(
                   data.outflows,
@@ -536,8 +536,8 @@ export function CashForecastTab({ canManage: _canManage }: { canManage?: boolean
               </Card>
             </div>
 
-            <p className="flex items-start gap-1.5 text-[11px] text-muted">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+            <p className="flex items-start gap-2 text-xs text-muted">
+              <TriangleAlert className="mt-1 size-4 shrink-0" />
               {s.notes.overdueMapped}
             </p>
           </div>

@@ -44,13 +44,13 @@ const DASH = '—'
 const FONT = "'Segoe UI', Tahoma, Arial, sans-serif"
 const KNOWN_UNITS: readonly string[] = ['piece', 'dozen', 'set', 'pack', 'kg', 'carton']
 
-const TH = 'whitespace-nowrap px-4 py-2.5 text-start text-[11px] font-medium text-muted'
-const TH_END = 'whitespace-nowrap px-4 py-2.5 text-end text-[11px] font-medium text-muted'
-const TD_MUTED = 'num whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted'
-const TD_END = 'num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] text-ink'
-const TD_END_MUTED = 'num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] text-muted'
+const TH = 'whitespace-nowrap px-4 py-3 text-start text-xs font-medium text-muted'
+const TH_END = 'whitespace-nowrap px-4 py-3 text-end text-xs font-medium text-muted'
+const TD_MUTED = 'num whitespace-nowrap px-4 py-3 text-xs text-muted'
+const TD_END = 'num whitespace-nowrap px-4 py-3 text-end text-xs text-ink'
+const TD_END_MUTED = 'num whitespace-nowrap px-4 py-3 text-end text-xs text-muted'
 const TD_END_STRONG =
-  'num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] font-semibold text-ink'
+  'num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink'
 
 /** Product/category name with cross-language fallback. */
 function displayName(
@@ -173,31 +173,31 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
     {
       label: s.skuCount,
       value: formatNumber(report.rows.length, 0, 0, lang),
-      icon: <Package className="size-5" />,
-      tone: 'brand' as const,
+      icon: <Package className="size-4" />,
+      tone: 'accent' as const,
     },
     {
       label: `${s.inventory.columns.openingValue} (USD)`,
       value: money(report.totals.openingValueUsdCents),
-      icon: <Wallet className="size-5" />,
+      icon: <Wallet className="size-4" />,
       tone: 'info' as const,
     },
     {
       label: `${s.inventory.columns.inQty}`,
       value: formatQty(report.totals.inQty, lang),
-      icon: <ArrowDownToLine className="size-5" />,
+      icon: <ArrowDownToLine className="size-4" />,
       tone: 'info' as const,
     },
     {
       label: `${s.inventory.columns.outQty}`,
       value: formatQty(report.totals.outQty, lang),
-      icon: <ArrowUpFromLine className="size-5" />,
+      icon: <ArrowUpFromLine className="size-4" />,
       tone: 'warning' as const,
     },
     {
       label: `${s.inventory.columns.closingValue} (USD)`,
       value: money(report.totals.closingValueUsdCents),
-      icon: <BadgeDollarSign className="size-5" />,
+      icon: <BadgeDollarSign className="size-4" />,
       tone: 'success' as const,
     },
   ]
@@ -208,9 +208,9 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
       return (
         <div role="status" className="space-y-2 py-1">
           <span className="sr-only">{s.inventory.loadingMovements}</span>
-          <p className="text-[11.5px] text-muted">{s.inventory.loadingMovements}</p>
+          <p className="text-xs text-muted">{s.inventory.loadingMovements}</p>
           {[0, 1, 2].map((index) => (
-            <Skeleton key={index} className="h-7" />
+            <Skeleton key={index} className="h-8" />
           ))}
         </div>
       )
@@ -219,7 +219,7 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
       return (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2.5 text-[12px] text-danger"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/30 bg-danger-soft px-3 py-3 text-xs text-danger"
         >
           <span className="flex items-center gap-2">
             <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
@@ -228,7 +228,7 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
           <Button
             size="sm"
             variant="secondary"
-            icon={<RefreshCw className="size-3.5" />}
+            icon={<RefreshCw className="size-4" />}
             onClick={() => void loadMovements(row.productId)}
           >
             {s.retry}
@@ -245,10 +245,10 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
 
     return (
       <div className="space-y-2">
-        <p className="text-[12px] font-semibold text-ink">{s.inventory.title}</p>
-        <div className="thin-scroll overflow-x-auto rounded-xl border border-line bg-surface">
-          <table className="w-full min-w-[980px] text-start text-[12px]">
-            <thead className="border-b border-line bg-surface-2/60">
+        <p className="text-xs font-semibold text-ink">{s.inventory.title}</p>
+        <div className="thin-scroll overflow-x-auto rounded-control border border-line bg-surface">
+          <table className="w-full min-w-[980px] text-start text-xs">
+            <thead>
               <tr>
                 <th scope="col" className={TH}>
                   {s.inventory.movementColumns.date}
@@ -279,11 +279,11 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {/* Opening balance line */}
               <tr className="bg-surface-2/30">
                 <td className={TD_MUTED}>{DASH}</td>
-                <td className="whitespace-nowrap px-4 py-2.5 text-[12px] font-medium text-ink">
+                <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                   {s.inventory.openingBalance}
                 </td>
                 <td className={TD_MUTED}>{DASH}</td>
@@ -298,7 +298,7 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
                 <tr>
                   <td
                     colSpan={9}
-                    className="px-4 py-4 text-center text-[12px] text-muted"
+                    className="px-4 py-4 text-center text-xs text-muted"
                   >
                     {s.inventory.noMovements}
                   </td>
@@ -308,17 +308,17 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
                   const isIn = move.direction === 'in'
                   const qty = formatQty(Math.abs(move.qtyDelta), lang)
                   return (
-                    <tr key={move.id} className="transition-colors hover:bg-surface-2/40">
+                    <tr key={move.id}>
                       <td className={TD_MUTED}>
                         {formatBusinessDate(move.date, lang) || move.date || DASH}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-ink">
+                      <td className="whitespace-nowrap px-4 py-3 text-xs text-ink">
                         {movementTypeLabel(move.kind, move.rawType, s)}
                       </td>
-                      <td className="num whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+                      <td className="num whitespace-nowrap px-4 py-3 text-xs text-muted">
                         <span dir="ltr">{movementRefLabel(move)}</span>
                       </td>
-                      <td className="max-w-[320px] px-4 py-2.5 text-[12px] text-muted">
+                      <td className="max-w-[320px] px-4 py-3 text-xs text-muted">
                         <span className="block truncate" title={movementDescription(move)}>
                           {movementDescription(move)}
                         </span>
@@ -345,7 +345,7 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
               <tr>
                 <td
                   colSpan={4}
-                  className="px-4 py-2.5 text-[12px] font-semibold text-ink"
+                  className="px-4 py-3 text-xs font-semibold text-ink"
                 >
                   {s.inventory.movementsTotals}
                 </td>
@@ -377,7 +377,7 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
       </div>
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12px] text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
           <span>
             {fill(s.inventory.filtersSummary, {
               from: formatBusinessDate(report.from, lang),
@@ -394,14 +394,14 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
         </div>
 
         {report.rows.length === 0 ? (
-          <div className="px-4 py-10 text-center">
-            <p className="text-[13px] font-medium text-ink">{s.inventory.emptyTitle}</p>
-            <p className="mt-1 text-[12px] text-muted">{s.inventory.emptyDesc}</p>
+          <div className="px-4 py-8 text-center">
+            <p className="text-sm font-medium text-ink">{s.inventory.emptyTitle}</p>
+            <p className="mt-1 text-xs text-muted">{s.inventory.emptyDesc}</p>
           </div>
         ) : (
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[1320px] text-start text-[12.5px]">
-              <thead className="border-b border-line bg-surface-2/60">
+            <table className="w-full min-w-[1320px] text-start text-xs">
+              <thead>
                 <tr>
                   <th scope="col" className={TH}>
                     <span className="sr-only">{s.inventory.expand}</span>
@@ -441,14 +441,14 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {report.rows.map((row) => {
                   const isOpen = expanded.has(row.productId)
                   const name = displayName(row, lang, row.sku || DASH)
                   return (
                     <Fragment key={row.productId}>
-                      <tr className="transition-colors hover:bg-surface-2/40">
-                        <td className="px-2 py-2.5">
+                      <tr>
+                        <td className="px-2 py-3">
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -472,13 +472,13 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
                         <td className={TD_MUTED}>
                           <span dir="ltr">{row.sku || DASH}</span>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] font-medium text-ink">
+                        <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                           {name}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                           {categoryLabel(row, lang)}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                           {unitLabel(row.unit, lang)}
                         </td>
                         <td className={TD_END_MUTED}>{formatQty(row.openingQty, lang)}</td>
@@ -504,7 +504,7 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
                 <tr>
                   <td
                     colSpan={5}
-                    className="px-4 py-2.5 text-[12.5px] font-semibold text-ink"
+                    className="px-4 py-3 text-xs font-semibold text-ink"
                   >
                     {s.inventory.totals}
                   </td>
@@ -524,7 +524,7 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
             </table>
           </div>
         )}
-        <p className="border-t border-line px-4 py-2.5 text-[11px] text-muted">
+        <p className="border-t border-line px-4 py-3 text-xs text-muted">
           {s.inventory.valuationNote}
         </p>
       </Card>

@@ -273,7 +273,7 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
             (isGroup ? ' bg-surface-2/30' : '')
           }
         >
-          <td className="px-4 py-3.5 align-middle">
+          <td className="px-4 py-4 align-middle">
             <div
               className="flex items-center gap-2"
               style={{ paddingInlineStart: depth * 20 }}
@@ -291,7 +291,7 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                     isCollapsed ? s.accounts.expandAria : s.accounts.collapseAria,
                     { name },
                   )}
-                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-control text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {isCollapsed ? (
                     <ChevronRight className="size-4 rtl:rotate-180" />
@@ -300,32 +300,32 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                   )}
                 </button>
               ) : (
-                <span className="inline-block size-7 shrink-0" aria-hidden="true" />
+                <span className="inline-block size-8 shrink-0" aria-hidden="true" />
               )}
-              <span className="num inline-flex items-center rounded-lg border border-line bg-surface-2 px-2 py-0.5 text-[12px] font-semibold text-ink">
+              <span className="num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-ink">
                 {account.code}
               </span>
             </div>
           </td>
-          <td className="px-3 py-3.5 align-middle">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <td className="px-3 py-4 align-middle">
+            <div className="flex flex-wrap items-center gap-2">
               <p
                 className={
-                  'text-[13px] text-ink ' + (isGroup ? 'font-semibold' : 'font-medium')
+                  'text-sm text-ink ' + (isGroup ? 'font-semibold' : 'font-medium')
                 }
               >
                 {name}
               </p>
               {isGroup ? <Badge tone="accent">{s.accounts.groupBadge}</Badge> : null}
               {isGroup && descendants > 0 ? (
-                <span className="num text-[10.5px] text-muted">
+                <span className="num text-xs text-muted">
                   {fill(s.accounts.childrenCount, { count: descendants })}
                 </span>
               ) : null}
             </div>
             {otherDiffers ? (
               <p
-                className="mt-0.5 max-w-[260px] truncate text-[11px] text-muted"
+                className="mt-1 max-w-[260px] truncate text-xs text-muted"
                 dir={lang === 'ar' ? 'ltr' : 'rtl'}
               >
                 {otherName}
@@ -333,33 +333,33 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
             ) : null}
             {account.note ? (
               <p
-                className="mt-0.5 max-w-[260px] truncate text-[11px] text-muted"
+                className="mt-1 max-w-[260px] truncate text-xs text-muted"
                 title={account.note}
               >
                 {account.note}
               </p>
             ) : null}
           </td>
-          <td className="whitespace-nowrap px-3 py-3.5 align-middle">
+          <td className="whitespace-nowrap px-3 py-4 align-middle">
             <TypeBadge type={account.type} s={s} />
           </td>
-          <td className="num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] text-ink">
+          <td className="num whitespace-nowrap px-3 py-4 text-end align-middle text-xs text-ink">
             {formatUsd(debit, lang)}
           </td>
-          <td className="num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] text-ink">
+          <td className="num whitespace-nowrap px-3 py-4 text-end align-middle text-xs text-ink">
             {formatUsd(credit, lang)}
           </td>
           <td
             className={
-              'num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] font-semibold ' +
+              'num whitespace-nowrap px-3 py-4 text-end align-middle text-xs font-semibold ' +
               (balance === 0 ? 'text-muted' : 'text-ink')
             }
             title={useRollup ? s.accounts.groupRollupHint : s.accounts.balanceHint}
           >
             {formatUsd(balance, lang)}
           </td>
-          <td className="whitespace-nowrap px-3 py-3.5 align-middle">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <td className="whitespace-nowrap px-3 py-4 align-middle">
+            <div className="flex flex-wrap items-center gap-2">
               {account.isSystem ? (
                 <Badge tone="brand">{s.accounts.systemBadge}</Badge>
               ) : null}
@@ -375,7 +375,7 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
             </div>
           </td>
           {canManage ? (
-            <td className="whitespace-nowrap px-4 py-3.5 text-end align-middle">
+            <td className="whitespace-nowrap px-4 py-4 text-end align-middle">
               <div className="flex items-center justify-end gap-1">
                 <Button
                   variant="ghost"
@@ -422,12 +422,12 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
   if (showSkeleton) {
     return (
       <Card className="overflow-hidden">
-        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="skeleton h-6 w-44" />
-            <div className="skeleton h-10 w-64 rounded-xl" />
+            <div className="skeleton h-10 w-64 rounded-control" />
           </div>
-          <div className="skeleton h-9 w-full max-w-xl rounded-xl" />
+          <div className="skeleton h-10 w-full max-w-xl rounded-control" />
         </div>
         <div className="thin-scroll overflow-x-auto">
           <table className="w-full min-w-[960px] text-start text-sm">
@@ -452,30 +452,30 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
   }
 
   const tableHeaders = (
-    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+    <tr className="bg-surface-2/60 text-xs text-muted">
+      <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
         {s.accounts.thCode}
       </th>
-      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
         {s.accounts.thName}
       </th>
-      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
         {s.accounts.thType}
       </th>
-      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
         {s.accounts.thDebit}
       </th>
-      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
         {s.accounts.thCredit}
       </th>
-      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
         {s.accounts.thBalance}
       </th>
-      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
         {s.accounts.thStatus}
       </th>
       {canManage ? (
-        <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+        <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
           {s.accounts.thActions}
         </th>
       ) : null}
@@ -493,10 +493,10 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
       ) : null}
 
       <Card className="overflow-hidden">
-        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
-              <h2 className="font-display text-[16px] font-semibold text-ink">
+              <h2 className="font-display text-base font-semibold text-ink">
                 {s.tabs.accounts}
               </h2>
               <Badge tone="neutral" className="num">
@@ -515,12 +515,12 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                     {
                       value: 'tree',
                       label: s.accounts.viewTree,
-                      icon: <Network className="size-3.5" />,
+                      icon: <Network className="size-4" />,
                     },
                     {
                       value: 'table',
                       label: s.accounts.viewTable,
-                      icon: <Table2 className="size-3.5" />,
+                      icon: <Table2 className="size-4" />,
                     },
                   ]}
                 />
@@ -538,9 +538,9 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                       onClick={() => setQuery('')}
                       aria-label={s.common.clear}
                       title={s.common.clear}
-                      className="rounded p-0.5 text-muted transition hover:text-ink"
+                      className="rounded-control p-1 text-muted transition hover:text-ink"
                     >
-                      <X className="size-3.5" />
+                      <X className="size-4" />
                     </button>
                   ) : undefined
                 }
@@ -570,7 +570,7 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
           <div
             role="group"
             aria-label={s.accounts.thType}
-            className="thin-scroll flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface-2/50 p-1"
+            className="thin-scroll flex gap-1 overflow-x-auto rounded-control border border-line bg-surface-2/50 p-1"
           >
             {TYPE_FILTERS.map((key) => {
               const active = typeFilter === key
@@ -581,9 +581,9 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                   aria-pressed={active}
                   onClick={() => setTypeFilter(key)}
                   className={
-                    'inline-flex h-8 shrink-0 items-center rounded-lg px-3 text-[12px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
+                    'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
                     (active
-                      ? 'bg-surface text-ink shadow-sm'
+                      ? 'bg-surface text-ink '
                       : 'text-muted hover:text-ink')
                   }
                 >
@@ -596,7 +596,7 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
 
         {accounts.length === 0 ? (
           <EmptyState
-            icon={<ListTree className="size-6" />}
+            icon={<ListTree className="size-4" />}
             title={s.accounts.emptyTitle}
             description={s.accounts.emptyDescription}
             action={
@@ -612,7 +612,7 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
           />
         ) : filtered.length === 0 ? (
           <EmptyState
-            icon={<Search className="size-6" />}
+            icon={<Search className="size-4" />}
             title={s.accounts.noMatchTitle}
             description={s.accounts.noMatchDescription}
             action={
@@ -644,21 +644,21 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                       key={a.id}
                       className="border-t border-line/70 align-middle transition-colors hover:bg-surface-2/50"
                     >
-                      <td className="whitespace-nowrap px-4 py-3.5 align-middle">
-                        <span className="num inline-flex items-center rounded-lg border border-line bg-surface-2 px-2 py-0.5 text-[12px] font-semibold text-ink">
+                      <td className="whitespace-nowrap px-4 py-4 align-middle">
+                        <span className="num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-ink">
                           {a.code}
                         </span>
                       </td>
-                      <td className="px-3 py-3.5 align-middle">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="text-[13px] font-medium text-ink">{name}</p>
+                      <td className="px-3 py-4 align-middle">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-medium text-ink">{name}</p>
                           {isGroup ? (
                             <Badge tone="accent">{s.accounts.groupBadge}</Badge>
                           ) : null}
                         </div>
                         {otherDiffers ? (
                           <p
-                            className="mt-0.5 max-w-[260px] truncate text-[11px] text-muted"
+                            className="mt-1 max-w-[260px] truncate text-xs text-muted"
                             dir={lang === 'ar' ? 'ltr' : 'rtl'}
                           >
                             {otherName}
@@ -666,33 +666,33 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                         ) : null}
                         {a.note ? (
                           <p
-                            className="mt-0.5 max-w-[260px] truncate text-[11px] text-muted"
+                            className="mt-1 max-w-[260px] truncate text-xs text-muted"
                             title={a.note}
                           >
                             {a.note}
                           </p>
                         ) : null}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3.5 align-middle">
+                      <td className="whitespace-nowrap px-3 py-4 align-middle">
                         <TypeBadge type={a.type} s={s} />
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-4 text-end align-middle text-xs text-ink">
                         {formatUsd(a.debitUsdCents, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-4 text-end align-middle text-xs text-ink">
                         {formatUsd(a.creditUsdCents, lang)}
                       </td>
                       <td
                         className={
-                          'num whitespace-nowrap px-3 py-3.5 text-end align-middle text-[12.5px] font-semibold ' +
+                          'num whitespace-nowrap px-3 py-4 text-end align-middle text-xs font-semibold ' +
                           (a.balanceUsdCents === 0 ? 'text-muted' : 'text-ink')
                         }
                         title={s.accounts.balanceHint}
                       >
                         {formatUsd(a.balanceUsdCents, lang)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3.5 align-middle">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                      <td className="whitespace-nowrap px-3 py-4 align-middle">
+                        <div className="flex flex-wrap items-center gap-2">
                           {a.isSystem ? (
                             <Badge tone="brand">{s.accounts.systemBadge}</Badge>
                           ) : null}
@@ -708,7 +708,7 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                         </div>
                       </td>
                       {canManage ? (
-                        <td className="whitespace-nowrap px-4 py-3.5 text-end align-middle">
+                        <td className="whitespace-nowrap px-4 py-4 text-end align-middle">
                           <div className="flex items-center justify-end gap-1">
                             <Button
                               variant="ghost"
@@ -752,8 +752,8 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
           </div>
         )}
 
-        <div className="flex items-start gap-2 border-t border-line bg-surface-2/30 px-4 py-3 text-[11.5px] leading-5 text-muted sm:px-5">
-          <Info className="mt-0.5 size-3.5 shrink-0" />
+        <div className="flex items-start gap-2 border-t border-line bg-surface-2/30 px-4 py-3 text-xs text-muted sm:px-4">
+          <Info className="mt-1 size-4 shrink-0" />
           <span>{canManage ? s.accounts.footerNote : s.overview.syncHintReadOnly}</span>
         </div>
       </Card>
@@ -791,7 +791,7 @@ export function AccountsTab({ canManage }: { canManage: boolean }) {
                 name: localizedPair(deleteTarget, lang),
               })}
             </p>
-            <p className="text-[12.5px] leading-6 text-muted">
+            <p className="text-xs text-muted">
               {s.accounts.deleteDialog.warning}
             </p>
           </div>

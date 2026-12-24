@@ -6,7 +6,7 @@
  *   optional reason.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ReceiptText, TriangleAlert } from 'lucide-react'
+import { LoaderCircle, ReceiptText, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
   CurrencyCode,
@@ -206,7 +206,7 @@ export function AddExpenseModal({
       onClose={onClose}
       title={s.title}
       description={s.description}
-      icon={<ReceiptText className="size-5" />}
+      icon={<ReceiptText className="size-4" />}
       size="md"
       dismissible={!saving}
       closeLabel={s.cancel}
@@ -229,24 +229,21 @@ export function AddExpenseModal({
         {shiftLoading ? (
           <div
             role="status"
-            className="flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-[12px] text-muted"
+            className="flex items-center gap-2 rounded-control border border-line bg-surface-2 px-4 py-3 text-xs text-muted"
           >
-            <span
-              className="size-4 shrink-0 animate-spin rounded-full border-2 border-line border-t-brand"
-              aria-hidden="true"
-            />
+            <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />
             {s.shiftLoading}
           </div>
         ) : noShift ? (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-3 text-[12.5px] leading-5 text-danger"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger"
           >
             <div className="flex min-w-0 items-start gap-2">
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <TriangleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="font-semibold">{s.noShiftTitle}</p>
-                <p className="mt-0.5 text-[12px] opacity-90">{s.noShiftDesc}</p>
+                <p className="mt-1 text-xs">{s.noShiftDesc}</p>
               </div>
             </div>
             <Button
@@ -261,7 +258,7 @@ export function AddExpenseModal({
             </Button>
           </div>
         ) : shift ? (
-          <div className="flex items-center gap-2 rounded-xl border border-success/30 bg-success-soft px-3.5 py-2 text-[12px] text-success">
+          <div className="flex items-center gap-2 rounded-card border border-success/30 bg-success-soft px-4 py-2 text-xs text-success">
             <span className="size-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
             {fill(s.openShiftOn, { date: formatBusinessDate(shift.businessDate, lang) })}
           </div>
@@ -344,7 +341,7 @@ export function AddExpenseModal({
               }}
               placeholder={currency === 'SYP' ? '0' : '0.00'}
               leading={
-                <span className="text-[12px] text-muted">{CURRENCY_META[currency].symbol}</span>
+                <span className="text-xs text-muted">{CURRENCY_META[currency].symbol}</span>
               }
               className="num"
             />
@@ -375,7 +372,7 @@ export function AddExpenseModal({
         {error ? (
           <p
             role="alert"
-            className="rounded-xl border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger"
+            className="rounded-card border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger"
           >
             {error}
           </p>
@@ -452,7 +449,7 @@ export function VoidExpenseModal({
       onClose={onClose}
       title={s.title}
       description={s.description}
-      icon={<TriangleAlert className="size-5" />}
+      icon={<TriangleAlert className="size-4" />}
       size="sm"
       dismissible={!saving}
       closeLabel={s.cancel}
@@ -469,7 +466,7 @@ export function VoidExpenseModal({
     >
       {expense ? (
         <div className="space-y-4">
-          <dl className="space-y-1.5 rounded-xl border border-line bg-surface-2 px-4 py-3 text-[12.5px]">
+          <dl className="space-y-2 rounded-card border border-line bg-surface-2 px-4 py-3 text-xs">
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted">{strings.expense.category}</dt>
               <dd className="font-medium text-ink">
@@ -516,7 +513,7 @@ export function VoidExpenseModal({
           {error ? (
             <p
               role="alert"
-              className="rounded-xl border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger"
+              className="rounded-card border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger"
             >
               {error}
             </p>

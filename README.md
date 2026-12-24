@@ -1,4 +1,4 @@
-# Barhomnz برهومنز — v5.0.0
+# Barhomnz برهومنز — v5.1.0
 
 نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
@@ -6,6 +6,31 @@
 A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 5.1.0
+
+- **Unified visual system across every screen:** one navy accent (light/dark), neutral gray surfaces, separate
+  success/warning/danger colors, IBM Plex Sans Arabic bundled at 400/500/600, four text sizes (12/14/16/24),
+  one control radius (6px) and one card radius (12px), 16px Lucide icons at 1.75 stroke, a single spacing scale,
+  and flat surfaces with a single overlay shadow only on modals/drawers/popovers.
+- **Shared components updated:** Button (primary/secondary/danger + clear hover/focus/disabled/loading states),
+  Card, Modal, Drawer (logical inline-start side), Input/Select/Textarea (hover/focus/disabled/loading),
+  Field, Badge, Segmented, Switch, StatCard, PageHeader, EmptyState, Skeleton, Sidebar and Topbar.
+- **POS redesigned** on the shared tokens: flat product cards, neutral category chips, shared cart controls,
+  overflow scroll cue, consistent payment/discount/customer/held-carts modals.
+- **All other screens passed through the same tokens:** dashboard, sales, customers, products, inventory,
+  stocktakes, purchases, accounting, reports, shifts, expenses, promotions, settings, customer display,
+  login/lock/splash, plus standardized tables (sticky header, 44px rows, tabular numbers) and full RTL/LTR
+  logical properties. Category color injection removed from UI; category data untouched.
+- **Themes unified:** the five stored theme ids keep working but resolve to the same navy light/dark palette;
+  Settings → Appearance now shows light/dark/system plus the single palette preview.
+- **Exports everywhere (Arabic-safe):** CSV exports now carry a UTF-8 BOM so Arabic opens correctly in Excel on
+  Windows; every detailed report and the inventory statement export to CSV, Excel (.xlsx) and PDF; the audit log
+  exports to CSV/Excel/PDF; Settings → Data can export all datasets as one multi-sheet Excel workbook or a
+  summary PDF, or export any single dataset as CSV/Excel/PDF.
+- **Website refreshed:** new app screenshots, simplified hero with real captures (decorative mockups removed),
+  version and download metadata.
+- No logic, calculation, database or migration changes. See `docs/release-5.1.0-ar.md`.
 
 ## What's new in 5.0.0
 

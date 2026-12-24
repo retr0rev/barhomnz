@@ -61,15 +61,15 @@ function PartyTable({
   const creditTotal = rows.reduce((sum, row) => sum + row.creditUsdCents, 0)
   return (
     <Card className="overflow-hidden">
-      <div className="border-b border-line px-4 py-4 sm:px-5">
+      <div className="border-b border-line px-4 py-4 sm:px-4">
         <CardHeader
           title={title}
           subtitle={subtitle}
           icon={icon}
           action={
             <div className="text-end">
-              <p className="text-[11px] text-muted">{totalLabel}</p>
-              <p className="num mt-0.5 whitespace-nowrap font-display text-[16px] font-semibold leading-6 text-ink">
+              <p className="text-xs text-muted">{totalLabel}</p>
+              <p className="num mt-1 whitespace-nowrap font-display text-base font-semibold text-ink">
                 {formatUsd(totalCents, lang)}
               </p>
             </div>
@@ -87,20 +87,20 @@ function PartyTable({
         <div className="thin-scroll overflow-x-auto">
           <table className="w-full min-w-[500px] text-start text-sm">
             <thead>
-              <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+              <tr className="bg-surface-2/60 text-xs text-muted">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                   {s.parties.thParty}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.parties.thDebit}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.parties.thCredit}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.parties.thBalance}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                   {s.parties.thActions}
                 </th>
               </tr>
@@ -117,22 +117,22 @@ function PartyTable({
                     <td className="px-4 py-3 align-middle">
                       <span
                         className={
-                          'text-[12.5px] ' +
+                          'text-xs ' +
                           (partyName ? 'font-medium text-ink' : 'text-muted')
                         }
                       >
                         {display}
                       </span>
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-end align-middle text-[12.5px] text-ink">
+                    <td className="num whitespace-nowrap px-3 py-3 text-end align-middle text-xs text-ink">
                       {formatUsd(row.debitUsdCents, lang)}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-end align-middle text-[12.5px] text-ink">
+                    <td className="num whitespace-nowrap px-3 py-3 text-end align-middle text-xs text-ink">
                       {formatUsd(row.creditUsdCents, lang)}
                     </td>
                     <td
                       className={
-                        'num whitespace-nowrap px-3 py-3 text-end align-middle text-[12.5px] font-semibold ' +
+                        'num whitespace-nowrap px-3 py-3 text-end align-middle text-xs font-semibold ' +
                         (row.balanceUsdCents === 0
                           ? 'text-muted'
                           : row.balanceUsdCents < 0
@@ -174,16 +174,16 @@ function PartyTable({
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-line bg-surface-2/60">
-                <td className="px-4 py-2.5 text-[12px] font-semibold text-ink">
+                <td className="px-4 py-3 text-xs font-semibold text-ink">
                   {s.common.totals}
                 </td>
-                <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                   {formatUsd(debitTotal, lang)}
                 </td>
-                <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                   {formatUsd(creditTotal, lang)}
                 </td>
-                <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                   {formatUsd(totalCents, lang)}
                 </td>
                 <td />
@@ -267,14 +267,14 @@ export function PartiesTab({
 
       <div
         role="note"
-        className="flex items-start gap-3 rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3"
+        className="flex items-start gap-3 rounded-card border border-brand/30 bg-brand-soft px-4 py-3"
       >
-        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface/80 text-brand">
+        <span className="mt-1 flex size-8 shrink-0 items-center justify-center rounded-control bg-surface text-brand">
           <Info className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold text-ink">{s.parties.hintTitle}</p>
-          <p className="mt-0.5 text-[12.5px] leading-6 text-ink/75">
+          <p className="text-sm font-semibold text-ink">{s.parties.hintTitle}</p>
+          <p className="mt-1 text-xs text-ink/75">
             {s.parties.hintBody}
           </p>
         </div>
@@ -293,14 +293,14 @@ export function PartiesTab({
       {showSkeleton ? (
         <div className="grid gap-4 lg:grid-cols-2">
           {[0, 1].map((i) => (
-            <Card key={i} className="p-4 sm:p-5">
+            <Card key={i} className="p-4 sm:p-4">
               <div className="flex items-center justify-between gap-3">
                 <Skeleton className="h-6 w-44" />
                 <Skeleton className="h-8 w-28" />
               </div>
-              <div className="mt-4 space-y-2.5">
+              <div className="mt-4 space-y-3">
                 {[0, 1, 2, 3].map((row) => (
-                  <Skeleton key={row} className="h-11 rounded-xl" />
+                  <Skeleton key={row} className="h-11 rounded-control" />
                 ))}
               </div>
             </Card>
@@ -316,10 +316,10 @@ export function PartiesTab({
       ) : data === null ? null : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12px] text-muted">
+            <p className="text-xs text-muted">
               {fill(s.parties.asOf, { date: formatBusinessDate(data.asOf, lang) })}
             </p>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge tone="info" className="num">
                 {fill(s.parties.countBadge, { count: data.customers.length })}
               </Badge>
@@ -338,7 +338,7 @@ export function PartiesTab({
               totalLabel={s.parties.totalReceivable}
               emptyTitle={s.parties.customersEmpty}
               emptyDescription={s.parties.customersEmptyDesc}
-              icon={<Users className="size-5" />}
+              icon={<Users className="size-4" />}
               lang={lang}
               s={s}
               partyKind="customer"
@@ -354,7 +354,7 @@ export function PartiesTab({
               totalLabel={s.parties.totalPayable}
               emptyTitle={s.parties.suppliersEmpty}
               emptyDescription={s.parties.suppliersEmptyDesc}
-              icon={<Truck className="size-5" />}
+              icon={<Truck className="size-4" />}
               lang={lang}
               s={s}
               partyKind="supplier"
@@ -377,7 +377,7 @@ export function PartiesTab({
               ? s.statement.customerLabel
               : s.statement.supplierLabel
           }
-          icon={<FileText className="size-5" />}
+          icon={<FileText className="size-4" />}
           closeLabel={s.parties.statementModalClose}
           footer={
             <Button variant="secondary" onClick={() => setStatementTarget(null)}>

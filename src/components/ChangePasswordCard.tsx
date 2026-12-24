@@ -14,7 +14,7 @@ import { AuthError, changePassword } from '../lib/auth'
 import { Button } from './ui'
 
 const INPUT_CLASS =
-  'w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:bg-slate-50'
+  'h-10 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink outline-none transition-colors duration-150 placeholder:text-muted hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/25 disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-muted disabled:opacity-60'
 
 const MIN_LENGTH = 8
 
@@ -71,13 +71,13 @@ export function ChangePasswordCard() {
   }
 
   return (
-    <section className="rounded-xl border border-border bg-card p-5 shadow-card">
+    <section className="rounded-card border border-line bg-surface p-4">
       <h2 className="text-base font-semibold text-ink">{t.auth.changePassword}</h2>
-      <p className="mt-1 text-xs text-slate-500">{t.auth.changePasswordHint}</p>
+      <p className="mt-1 text-xs text-muted">{t.auth.changePasswordHint}</p>
 
       <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 space-y-4">
-        <div className="space-y-1.5">
-          <label htmlFor="pw-current" className="block text-xs font-medium text-slate-600">
+        <div className="space-y-2">
+          <label htmlFor="pw-current" className="block text-xs font-medium text-muted">
             {t.auth.currentPassword}
           </label>
           <input
@@ -93,8 +93,8 @@ export function ChangePasswordCard() {
           />
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="pw-new" className="block text-xs font-medium text-slate-600">
+        <div className="space-y-2">
+          <label htmlFor="pw-new" className="block text-xs font-medium text-muted">
             {t.auth.newPassword}
           </label>
           <input
@@ -111,8 +111,8 @@ export function ChangePasswordCard() {
           />
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="pw-confirm" className="block text-xs font-medium text-slate-600">
+        <div className="space-y-2">
+          <label htmlFor="pw-confirm" className="block text-xs font-medium text-muted">
             {t.auth.confirmPassword}
           </label>
           <input
@@ -130,17 +130,17 @@ export function ChangePasswordCard() {
         </div>
 
         {error ? (
-          <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-inset ring-rose-600/20">
+          <p role="alert" className="rounded-card bg-danger-soft px-3 py-2 text-sm text-danger ring-1 ring-inset ring-danger/20">
             {error}
           </p>
         ) : null}
 
-        <div className="flex items-center gap-3 border-t border-border pt-3">
+        <div className="flex items-center gap-3 border-t border-line pt-3">
           <Button type="submit" disabled={saving}>
             {saving ? t.auth.saving : t.auth.savePassword}
           </Button>
           {saved ? (
-            <span role="status" className="text-xs font-medium text-emerald-600">
+            <span role="status" className="text-xs font-medium text-success">
               {t.auth.passwordChanged}
             </span>
           ) : null}

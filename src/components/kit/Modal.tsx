@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+﻿import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '../../lib/cn'
@@ -114,7 +114,7 @@ export function Modal({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
       <div
-        className="absolute inset-0 animate-fade-in bg-[#001b2e]/50 backdrop-blur-[2px] dark:bg-black/60"
+        className="absolute inset-0 animate-fade-in bg-overlay"
         onClick={dismissible ? onClose : undefined}
         aria-hidden="true"
       />
@@ -125,40 +125,37 @@ export function Modal({
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative z-10 flex max-h-[92vh] w-full animate-scale-in flex-col overflow-hidden rounded-[24px] border border-line bg-surface text-ink shadow-lift outline-none',
+          'relative z-10 flex max-h-[92vh] w-full animate-scale-in flex-col overflow-hidden rounded-card border border-line bg-surface text-ink shadow-overlay outline-none',
           SIZES[size] ?? SIZES.md,
           className,
         )}
       >
         {title || description || !hideClose ? (
-          <div className="flex items-start justify-between gap-4 border-b border-line px-5 pb-4 pt-5 sm:px-6">
+          <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-6 sm:py-6">
             <div className="flex min-w-0 items-start gap-3">
               {icon ? (
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
                   {icon}
                 </div>
               ) : null}
               <div className="min-w-0">
                 {title ? (
-                  <h2
-                    id={titleId}
-                    className="font-display text-[18px] font-semibold leading-7 text-ink"
-                  >
+                  <h2 id={titleId} className="font-display text-base font-semibold text-ink">
                     {title}
                   </h2>
                 ) : null}
                 {description ? (
-                  <p className="mt-0.5 text-[12.5px] leading-5 text-muted">{description}</p>
+                  <p className="mt-1 text-xs text-muted">{description}</p>
                 ) : null}
               </div>
             </div>
             {!hideClose ? (
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="icon-sm"
                 aria-label={closeLabel}
                 onClick={onClose}
-                className="-me-1 -mt-1 shrink-0 text-muted"
+                className="shrink-0 text-muted"
                 disabled={!dismissible}
               >
                 <X className="size-4" />
@@ -166,13 +163,13 @@ export function Modal({
             ) : null}
           </div>
         ) : null}
-        <div className={cn('thin-scroll min-h-0 flex-1 overflow-y-auto p-5 sm:p-6', bodyClassName)}>
+        <div className={cn('thin-scroll min-h-0 flex-1 overflow-y-auto p-4 sm:p-6', bodyClassName)}>
           {children}
         </div>
         {footer ? (
           <div
             className={cn(
-              'flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2 px-5 py-4 sm:px-6',
+              'flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2 px-4 py-4 sm:px-6',
               footerClassName,
             )}
           >
@@ -184,3 +181,4 @@ export function Modal({
     document.body,
   )
 }
+

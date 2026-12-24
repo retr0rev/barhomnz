@@ -180,7 +180,7 @@ export function CustomerModal({
       onClose={onClose}
       title={isEdit ? s.modal.editTitle : s.modal.createTitle}
       description={isEdit ? s.modal.editDesc : s.modal.createDesc}
-      icon={<UserRound className="size-5" />}
+      icon={<UserRound className="size-4" />}
       size="md"
       dismissible={!submitting}
       closeLabel={s.close}
@@ -337,7 +337,7 @@ export function CustomerModal({
         {apiError ? (
           <div
             role="alert"
-            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-[12px] text-danger"
+            className="rounded-control bg-danger-soft px-4 py-3 text-xs text-danger"
           >
             {apiError}
           </div>

@@ -3,7 +3,7 @@
  * with a details modal (before/after/metadata JSON) and CSV export.
  */
 import { useState, type FormEvent } from 'react'
-import { Download, Filter, RefreshCw, ScrollText, Search, X } from 'lucide-react'
+import { Download, FileSpreadsheet, FileText, Filter, RefreshCw, ScrollText, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
@@ -24,6 +24,7 @@ import { auditApi, type AuditListParams, type AuditRowDto } from '../../lib/api'
 import { useLoad } from '../../lib/hooks'
 import { formatDateTime } from '../../lib/format'
 import { saveUrl } from '../../lib/download'
+import { fetchCsvTable, saveTablePdf, saveXlsxTable } from '../../lib/exporting'
 import { localDateStamp, roleLabel, type SettingsStrings } from './shared'
 
 const AUDIT_ACTIONS = [
@@ -64,16 +65,16 @@ function JsonBlock({
 }) {
   return (
     <div>
-      <h4 className="mb-1.5 text-[12.5px] font-semibold text-ink">{label}</h4>
+      <h4 className="mb-2 text-xs font-semibold text-ink">{label}</h4>
       {value ? (
         <pre
           dir="ltr"
-          className="thin-scroll max-h-64 overflow-auto rounded-xl border border-line bg-surface-2 p-3 text-start font-mono text-[11px] leading-5 text-ink"
+          className="thin-scroll max-h-64 overflow-auto rounded-control border border-line bg-surface-2 p-3 text-start font-mono text-xs text-ink"
         >
           {JSON.stringify(value, null, 2)}
         </pre>
       ) : (
-        <p className="rounded-xl border border-line bg-surface-2/60 px-3 py-2 text-[12px] text-muted">
+        <p className="rounded-control border border-line bg-surface-2/60 px-3 py-2 text-xs text-muted">
           {noneLabel}
         </p>
       )}
@@ -94,7 +95,7 @@ export function AuditTab() {
   const [limit, setLimit] = useState(200)
   const [applied, setApplied] = useState<AuditListParams>({ limit: 200 })
   const [selected, setSelected] = useState<AuditRowDto | null>(null)
-  const [exporting, setExporting] = useState(false)
+  const [exporting, setExporting] = useState<'csv' | 'xlsx' | 'pdf' | null>(null)
 
   const list = useLoad(() => auditApi.list(applied), [applied])
   const rows = list.data
@@ -126,39 +127,79 @@ export function AuditTab() {
     setApplied({ limit: 200 })
   }
 
-  async function handleExport() {
+  async function handleExport(format: 'csv' | 'xlsx' | 'pdf') {
     if (exporting) return
-    setExporting(true)
+    setExporting(format)
+    const url = auditApi.exportCsvUrl(applied)
+    const base = `barhomnz-audit-${localDateStamp()}`
     try {
-      const saved = await saveUrl(
-        auditApi.exportCsvUrl(applied),
-        `barhomnz-audit-${localDateStamp()}.csv`,
-      )
+      let saved = false
+      if (format === 'csv') {
+        saved = await saveUrl(url, `${base}.csv`)
+      } else {
+        const table = await fetchCsvTable(url)
+        if (format === 'xlsx') {
+          saved = await saveXlsxTable(`${base}.xlsx`, {
+            sheetName: s.tabs.audit,
+            headers: table.headers,
+            rows: table.rows,
+            rtl: lang === 'ar',
+          })
+        } else {
+          saved = await saveTablePdf(`${base}.pdf`, table, {
+            title: s.tabs.audit,
+            rtl: lang === 'ar',
+            maxRows: 600,
+            moreNote: s.data.exportMoreNote,
+          })
+        }
+      }
       if (saved) toast.success(s.audit.exportSaved)
     } catch {
       toast.error(s.audit.exportError)
     } finally {
-      setExporting(false)
+      setExporting(null)
     }
   }
 
   return (
     <div className="space-y-4">
-      <Card className="p-5 sm:p-6">
+      <Card className="p-4 sm:p-6">
         <CardHeader
           title={s.audit.title}
           subtitle={s.audit.subtitle}
-          icon={<ScrollText className="size-5" />}
+          icon={<ScrollText className="size-4" />}
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="secondary"
                 size="sm"
-                icon={<Download className="size-3.5" />}
-                loading={exporting}
-                onClick={() => void handleExport()}
+                icon={<Download className="size-4" />}
+                loading={exporting === 'csv'}
+                disabled={exporting !== null}
+                onClick={() => void handleExport('csv')}
               >
                 {s.audit.exportCsv}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<FileSpreadsheet className="size-4" />}
+                loading={exporting === 'xlsx'}
+                disabled={exporting !== null}
+                onClick={() => void handleExport('xlsx')}
+              >
+                {s.audit.exportXlsx}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<FileText className="size-4" />}
+                loading={exporting === 'pdf'}
+                disabled={exporting !== null}
+                onClick={() => void handleExport('pdf')}
+              >
+                {s.audit.exportPdf}
               </Button>
               <Button
                 variant="ghost"
@@ -174,7 +215,7 @@ export function AuditTab() {
             </div>
           }
         />
-        <form onSubmit={handleApply} noValidate className="mt-5 space-y-4">
+        <form onSubmit={handleApply} noValidate className="mt-4 space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Field label={s.audit.qLabel} htmlFor="audit-q">
               <Input
@@ -263,16 +304,16 @@ export function AuditTab() {
 
       <Card className="overflow-hidden">
         {rows ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
-            <p className="text-[12px] text-muted">{fill(s.audit.count, { count: rows.length })}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-4">
+            <p className="text-xs text-muted">{fill(s.audit.count, { count: rows.length })}</p>
           </div>
         ) : null}
 
         {list.error ? (
-          <div className="p-5">
+          <div className="p-4">
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12.5px] text-danger"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
             >
               <span>{s.audit.loadError}</span>
               <Button size="sm" variant="secondary" onClick={() => void list.reload()}>
@@ -283,39 +324,36 @@ export function AuditTab() {
         ) : null}
 
         {list.loading && !rows ? (
-          <div className="space-y-2 p-5">
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
+          <div className="space-y-2 p-4">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
           </div>
         ) : rows && rows.length === 0 ? (
           <EmptyState
             compact
-            icon={<ScrollText className="size-6" />}
+            icon={<ScrollText className="size-4" />}
             title={s.audit.emptyTitle}
             description={s.audit.emptyDesc}
           />
         ) : rows ? (
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[900px] text-start text-[12.5px]">
+            <table className="w-full min-w-[900px] text-start text-xs">
               <thead>
-                <tr className="border-b border-line bg-surface-2/40 text-[11px] text-muted">
-                  <th className="px-4 py-2.5 text-start font-medium">{s.audit.colDateTime}</th>
-                  <th className="px-4 py-2.5 text-start font-medium">{s.audit.colUser}</th>
-                  <th className="px-4 py-2.5 text-start font-medium">{s.audit.colAction}</th>
-                  <th className="px-4 py-2.5 text-start font-medium">{s.audit.colEntity}</th>
-                  <th className="px-4 py-2.5 text-start font-medium">{s.audit.colSummary}</th>
-                  <th className="px-4 py-2.5 text-end font-medium">{s.audit.colDetails}</th>
+                <tr>
+                  <th className="px-4 py-3 text-start font-medium">{s.audit.colDateTime}</th>
+                  <th className="px-4 py-3 text-start font-medium">{s.audit.colUser}</th>
+                  <th className="px-4 py-3 text-start font-medium">{s.audit.colAction}</th>
+                  <th className="px-4 py-3 text-start font-medium">{s.audit.colEntity}</th>
+                  <th className="px-4 py-3 text-start font-medium">{s.audit.colSummary}</th>
+                  <th className="px-4 py-3 text-end font-medium">{s.audit.colDetails}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => {
                   const label = actionLabel(row.action)
                   return (
-                    <tr
-                      key={row.id}
-                      className="border-b border-line/70 align-top last:border-b-0 hover:bg-surface-2/40"
-                    >
+                    <tr key={row.id}>
                       <td className="num whitespace-nowrap px-4 py-3 text-muted">
                         {row.createdAt ? formatDateTime(row.createdAt, lang) : '—'}
                       </td>
@@ -331,18 +369,18 @@ export function AuditTab() {
                         {label ? (
                           <>
                             <p className="font-medium text-ink">{label}</p>
-                            <p dir="ltr" className="mt-0.5 font-mono text-[10.5px] text-muted">
+                            <p dir="ltr" className="mt-1 font-mono text-xs text-muted">
                               {row.action}
                             </p>
                           </>
                         ) : (
-                          <span dir="ltr" className="font-mono text-[11.5px] text-ink">
+                          <span dir="ltr" className="font-mono text-xs text-ink">
                             {row.action}
                           </span>
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <span dir="ltr" className="font-mono text-[11px] text-muted">
+                        <span dir="ltr" className="font-mono text-xs text-muted">
                           {entityText(row)}
                         </span>
                       </td>
@@ -377,7 +415,7 @@ export function AuditTab() {
           selected ? fill(s.audit.detailsDesc, { id: selected.id }) : undefined
         }
         size="lg"
-        icon={<ScrollText className="size-5" />}
+        icon={<ScrollText className="size-4" />}
         closeLabel={s.common.close}
         footer={
           <Button variant="secondary" onClick={() => setSelected(null)}>
@@ -387,32 +425,32 @@ export function AuditTab() {
       >
         {selected ? (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 rounded-2xl border border-line bg-surface-2/60 px-4 py-3 text-[12px] sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 rounded-card border border-line bg-surface-2/60 px-4 py-3 text-xs sm:grid-cols-2">
               <div>
                 <p className="text-muted">{s.audit.colDateTime}</p>
-                <p className="num mt-0.5 text-ink">
+                <p className="num mt-1 text-ink">
                   {selected.createdAt ? formatDateTime(selected.createdAt, lang) : '—'}
                 </p>
               </div>
               <div>
                 <p className="text-muted">{s.audit.colUser}</p>
-                <p className="mt-0.5 text-ink">
+                <p className="mt-1 text-ink">
                   {selected.username ?? '—'}
                   {selected.role ? ` · ${roleLabel(selected.role, s)}` : ''}
                 </p>
               </div>
               <div>
                 <p className="text-muted">{s.audit.colAction}</p>
-                <p className="mt-0.5 text-ink">
+                <p className="mt-1 text-ink">
                   {actionLabel(selected.action) ?? selected.action}{' '}
-                  <span dir="ltr" className="font-mono text-[10.5px] text-muted">
+                  <span dir="ltr" className="font-mono text-xs text-muted">
                     {selected.action}
                   </span>
                 </p>
               </div>
               <div>
                 <p className="text-muted">{s.audit.colEntity}</p>
-                <p dir="ltr" className="mt-0.5 font-mono text-[11.5px] text-ink">
+                <p dir="ltr" className="mt-1 font-mono text-xs text-ink">
                   {entityText(selected)}
                 </p>
               </div>
@@ -420,8 +458,8 @@ export function AuditTab() {
 
             {selected.summary ? (
               <div>
-                <h4 className="text-[12.5px] font-semibold text-ink">{s.audit.summaryLabel}</h4>
-                <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-6 text-ink">
+                <h4 className="text-xs font-semibold text-ink">{s.audit.summaryLabel}</h4>
+                <p className="mt-1 whitespace-pre-wrap text-xs text-ink">
                   {selected.summary}
                 </p>
               </div>

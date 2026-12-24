@@ -130,10 +130,10 @@ export function PayrollTab({ canManage = false }: { canManage?: boolean }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-display text-[17px] font-semibold text-ink">
+          <h2 className="font-display text-base font-semibold text-ink">
             {p.tabs[subTab]}
           </h2>
-          <p className="mt-0.5 text-[12.5px] leading-5 text-muted">{p.subtitle}</p>
+          <p className="mt-1 text-xs text-muted">{p.subtitle}</p>
         </div>
         <Segmented<'employees' | 'runs'>
           value={subTab}
@@ -242,7 +242,7 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
         <StatCard
           label={p.employees.summaryActive}
           value={formatNumber(summary.activeCount, 0, 0, lang)}
-          icon={<Users className="size-5" />}
+          icon={<Users className="size-4" />}
           tone="brand"
           hint={fill(p.employees.summaryActiveHint, { total: employees.length })}
           loading={showSkeleton}
@@ -250,7 +250,7 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
         <StatCard
           label={p.employees.summaryBase}
           value={formatUsd(summary.base, lang)}
-          icon={<Coins className="size-5" />}
+          icon={<Coins className="size-4" />}
           tone="accent"
           hint={p.employees.summaryForActive}
           loading={showSkeleton}
@@ -258,7 +258,7 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
         <StatCard
           label={p.employees.summaryNet}
           value={formatUsd(summary.net, lang)}
-          icon={<Wallet className="size-5" />}
+          icon={<Wallet className="size-4" />}
           tone="success"
           hint={p.employees.summaryForActive}
           loading={showSkeleton}
@@ -266,11 +266,11 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
       </div>
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <CardHeader
               title={p.employees.listTitle}
-              icon={<Users className="size-5" />}
+              icon={<Users className="size-4" />}
             />
             {!showSkeleton ? (
               <Badge tone="neutral" className="num">
@@ -310,7 +310,7 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
             </table>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={p.employees.loadErrorTitle}
               description={payrollErrorText(
@@ -324,7 +324,7 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
           </div>
         ) : employees.length === 0 ? (
           <EmptyState
-            icon={<UserPlus className="size-6" />}
+            icon={<UserPlus className="size-4" />}
             title={p.employees.emptyTitle}
             description={p.employees.emptyDescription}
             action={
@@ -342,32 +342,32 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[920px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                     {p.employees.thName}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {p.employees.thCode}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {p.employees.thPosition}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {p.employees.thBase}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {p.employees.thAllowances}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {p.employees.thDeductions}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {p.employees.thNet}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {p.employees.thStatus}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                     {p.employees.thActions}
                   </th>
                 </tr>
@@ -383,33 +383,33 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
                     >
                       <td className="px-4 py-3">
                         <p
-                          className="max-w-[220px] truncate text-[13px] font-medium text-ink"
+                          className="max-w-[220px] truncate text-sm font-medium text-ink"
                           title={employee.name}
                         >
                           {employee.name}
                         </p>
                         {employee.phone ? (
-                          <p className="num mt-0.5 text-[11px] text-muted" dir="ltr">
+                          <p className="num mt-1 text-xs text-muted" dir="ltr">
                             {employee.phone}
                           </p>
                         ) : null}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3 text-[12px] text-muted">
+                      <td className="num whitespace-nowrap px-3 py-3 text-xs text-muted">
                         {employee.code || p.employees.noCode}
                       </td>
-                      <td className="px-3 py-3 text-[12px] text-ink">
+                      <td className="px-3 py-3 text-xs text-ink">
                         {employee.position || p.employees.noPosition}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                         {formatUsd(employee.baseSalaryUsdCents, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                         {formatUsd(employee.allowancesUsdCents, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                         {formatUsd(employee.deductionsUsdCents, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold text-ink">
+                      <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                         {formatUsd(net, lang)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3">
@@ -418,7 +418,7 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
                         </Badge>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-end">
-                        <div className="flex items-center justify-end gap-0.5">
+                        <div className="flex items-center justify-end gap-1">
                           {canManage ? (
                             <>
                               <Button
@@ -504,7 +504,7 @@ function EmployeesSection({ canManage }: { canManage: boolean }) {
             <p className="font-medium text-ink">
               {fill(p.employees.deleteDialog.message, { name: deleteTarget.name })}
             </p>
-            <p className="text-[12.5px] leading-6 text-muted">
+            <p className="text-xs text-muted">
               {p.employees.deleteDialog.warning}
             </p>
           </div>
@@ -665,7 +665,7 @@ function EmployeeFormModal({
       dismissible={!saving}
       title={isEdit ? f.editTitle : f.createTitle}
       description={isEdit ? f.editSubtitle : f.createSubtitle}
-      icon={<UserPlus className="size-5" />}
+      icon={<UserPlus className="size-4" />}
       closeLabel={p.close}
       footer={
         <>
@@ -816,22 +816,22 @@ function EmployeeFormModal({
           </Field>
         </div>
 
-        <div className="rounded-2xl border border-line bg-surface-2/60 px-4 py-3">
-          <p className="text-[11.5px] text-muted">{f.netPreview}</p>
+        <div className="rounded-card border border-line bg-surface-2/60 px-4 py-3">
+          <p className="text-xs text-muted">{f.netPreview}</p>
           <p
             className={cn(
-              'num mt-0.5 font-display text-[20px] font-semibold',
+              'num mt-1 font-display text-2xl font-semibold',
               netPreview !== null && netPreview < 0 ? 'text-danger' : 'text-ink',
             )}
           >
             {netPreview !== null ? formatUsd(netPreview, lang) : '—'}
           </p>
           {netPreview !== null && netPreview < 0 ? (
-            <p className="mt-1 text-[11.5px] text-danger">{f.errors.deductionsTooHigh}</p>
+            <p className="mt-1 text-xs text-danger">{f.errors.deductionsTooHigh}</p>
           ) : null}
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] text-ink">
+        <label className="flex cursor-pointer items-center gap-3 text-xs text-ink">
           <input
             type="checkbox"
             checked={active}
@@ -945,11 +945,11 @@ function RunsSection({ canManage }: { canManage: boolean }) {
       ) : null}
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <CardHeader
               title={p.runs.listTitle}
-              icon={<ListChecks className="size-5" />}
+              icon={<ListChecks className="size-4" />}
             />
             {!showSkeleton ? (
               <Badge tone="neutral" className="num">
@@ -989,7 +989,7 @@ function RunsSection({ canManage }: { canManage: boolean }) {
             </table>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={p.runs.loadErrorTitle}
               description={payrollErrorText(runsState.error, p, p.runs.loadErrorDescription)}
@@ -999,7 +999,7 @@ function RunsSection({ canManage }: { canManage: boolean }) {
           </div>
         ) : runs.length === 0 ? (
           <EmptyState
-            icon={<ListChecks className="size-6" />}
+            icon={<ListChecks className="size-4" />}
             title={p.runs.emptyTitle}
             description={p.runs.emptyDescription}
             action={
@@ -1017,32 +1017,32 @@ function RunsSection({ canManage }: { canManage: boolean }) {
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[960px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                     {p.runs.thNo}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {p.runs.thPeriod}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {p.runs.thPayDate}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {p.runs.thStatus}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {p.runs.thGross}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {p.runs.thDeductions}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {p.runs.thNet}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {p.runs.thEmployees}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                     {p.runs.thActions}
                   </th>
                 </tr>
@@ -1053,13 +1053,13 @@ function RunsSection({ canManage }: { canManage: boolean }) {
                     key={run.id}
                     className="border-t border-line/70 align-top transition-colors hover:bg-surface-2/50"
                   >
-                    <td className="num whitespace-nowrap px-4 py-3 text-[12.5px] font-medium text-ink">
+                    <td className="num whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                       {run.runNo}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-[12.5px] text-ink">
+                    <td className="num whitespace-nowrap px-3 py-3 text-xs text-ink">
                       {run.period}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-[12px] text-muted">
+                    <td className="num whitespace-nowrap px-3 py-3 text-xs text-muted">
                       {formatBusinessDate(run.payDate, lang)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
@@ -1067,20 +1067,20 @@ function RunsSection({ canManage }: { canManage: boolean }) {
                         {p.status[run.status]}
                       </Badge>
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                    <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                       {formatUsd(run.grossUsdCents, lang)}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                    <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                       {formatUsd(run.deductionsUsdCents, lang)}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold text-ink">
+                    <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                       {formatUsd(run.netUsdCents, lang)}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                    <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                       {formatNumber(run.employeeCount, 0, 0, lang)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-end">
-                      <div className="flex items-center justify-end gap-0.5">
+                      <div className="flex items-center justify-end gap-1">
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -1111,7 +1111,7 @@ function RunsSection({ canManage }: { canManage: boolean }) {
               : p.runs.listTitle
           }
           description={detail ? `${detail.runNo} · ${p.status[detail.status]}` : undefined}
-          icon={<ListChecks className="size-5" />}
+          icon={<ListChecks className="size-4" />}
           closeLabel={p.close}
           footer={
             detail ? (
@@ -1162,13 +1162,13 @@ function RunsSection({ canManage }: { canManage: boolean }) {
         >
           {detailLoading ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[0, 1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="h-16 rounded-2xl" />
+                  <Skeleton key={i} className="h-16 rounded-card" />
                 ))}
               </div>
-              <Skeleton className="h-24 rounded-2xl" />
-              <Skeleton className="h-48 rounded-2xl" />
+              <Skeleton className="h-24 rounded-card" />
+              <Skeleton className="h-48 rounded-card" />
             </div>
           ) : detailError !== null ? (
             <LoadErrorCard
@@ -1244,7 +1244,7 @@ function RunsSection({ canManage }: { canManage: boolean }) {
                 period: deleteTarget.period,
               })}
             </p>
-            <p className="text-[12.5px] leading-6 text-muted">
+            <p className="text-xs text-muted">
               {p.runs.deleteDraft.warning}
             </p>
           </div>
@@ -1264,11 +1264,11 @@ function SummaryTile({
   accent?: boolean
 }) {
   return (
-    <div className="rounded-2xl border border-line bg-surface-2/50 px-3.5 py-2.5">
-      <p className="text-[11px] text-muted">{label}</p>
+    <div className="rounded-card border border-line bg-surface-2/50 px-4 py-3">
+      <p className="text-xs text-muted">{label}</p>
       <p
         className={cn(
-          'num mt-0.5 font-display text-[15px] font-semibold',
+          'num mt-1 font-display text-sm font-semibold',
           accent ? 'text-brand' : 'text-ink',
         )}
       >
@@ -1334,7 +1334,7 @@ function RunDetailBody({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <SummaryTile label={p.runs.thGross} value={formatUsd(run.grossUsdCents, lang)} />
         <SummaryTile
           label={p.runs.thDeductions}
@@ -1347,7 +1347,7 @@ function RunDetailBody({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-x-5 gap-y-2 rounded-2xl border border-line bg-surface-2/50 px-4 py-3 text-[12.5px] sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-card border border-line bg-surface-2/50 px-4 py-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
         {info.map((row) => (
           <div key={row.label} className="flex items-baseline justify-between gap-3">
             <span className="text-muted">{row.label}</span>
@@ -1359,7 +1359,7 @@ function RunDetailBody({
       </div>
 
       {run.note?.trim() ? (
-        <div className="flex items-start gap-2 rounded-2xl border border-line bg-surface-2/40 px-3.5 py-2.5 text-[12.5px] leading-6 text-ink">
+        <div className="flex items-start gap-2 rounded-card border border-line bg-surface-2/40 px-4 py-3 text-xs text-ink">
           <Info className="mt-1 size-4 shrink-0 text-muted" />
           <span>
             <span className="text-muted">{d.infoNote}: </span>
@@ -1369,29 +1369,29 @@ function RunDetailBody({
       ) : null}
 
       <div>
-        <h3 className="mb-2 font-display text-[13px] font-semibold text-ink">
+        <h3 className="mb-2 font-display text-sm font-semibold text-ink">
           {d.itemsTitle}
         </h3>
-        <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
+        <div className="thin-scroll overflow-x-auto rounded-card border border-line">
           <table className="w-full min-w-[720px] text-start text-sm">
             <thead>
-              <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-start font-medium">
+              <tr className="bg-surface-2/60 text-xs text-muted">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                   {d.thEmployee}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                   {d.thPosition}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {d.thBase}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {d.thAllowances}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {d.thDeductions}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3.5 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                   {d.thNet}
                 </th>
               </tr>
@@ -1399,22 +1399,22 @@ function RunDetailBody({
             <tbody>
               {run.items.map((item) => (
                 <tr key={item.id} className="border-t border-line/70">
-                  <td className="px-3.5 py-2.5 text-[12.5px] font-medium text-ink">
+                  <td className="px-4 py-3 text-xs font-medium text-ink">
                     {item.employeeName}
                   </td>
-                  <td className="px-3 py-2.5 text-[12px] text-muted">
+                  <td className="px-3 py-3 text-xs text-muted">
                     {item.position || '—'}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                     {formatUsd(item.baseSalaryUsdCents, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                     {formatUsd(item.allowancesUsdCents, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                     {formatUsd(item.deductionsUsdCents, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-3.5 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink">
                     {formatUsd(item.netUsdCents, lang)}
                   </td>
                 </tr>
@@ -1422,26 +1422,26 @@ function RunDetailBody({
             </tbody>
             <tfoot>
               <tr className="border-t border-line bg-surface-2/60">
-                <td colSpan={2} className="px-3.5 py-2.5 text-[12px] font-semibold text-ink">
+                <td colSpan={2} className="px-4 py-3 text-xs font-semibold text-ink">
                   {d.totals}
                 </td>
-                <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                   {formatUsd(totals.base, lang)}
                 </td>
-                <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                   {formatUsd(totals.allowances, lang)}
                 </td>
-                <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                   {formatUsd(totals.deductions, lang)}
                 </td>
-                <td className="num whitespace-nowrap px-3.5 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                <td className="num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink">
                   {formatUsd(totals.net, lang)}
                 </td>
               </tr>
             </tfoot>
           </table>
         </div>
-        <p className="mt-2 text-[11.5px] text-muted">
+        <p className="mt-2 text-xs text-muted">
           {fill(d.itemCountLine, { count: run.employeeCount })}
         </p>
       </div>
@@ -1528,7 +1528,7 @@ function CreateRunModal({
       dismissible={!saving}
       title={c.title}
       description={c.subtitle}
-      icon={<ListChecks className="size-5" />}
+      icon={<ListChecks className="size-4" />}
       closeLabel={p.close}
       footer={
         <>
@@ -1652,7 +1652,7 @@ function PostPayrollModal({
       dismissible={!saving}
       title={t.title}
       description={t.subtitle}
-      icon={<Banknote className="size-5" />}
+      icon={<Banknote className="size-4" />}
       closeLabel={p.close}
       footer={
         <>
@@ -1666,7 +1666,7 @@ function PostPayrollModal({
       }
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <SummaryTile label={p.runs.thGross} value={formatUsd(run.grossUsdCents, lang)} />
           <SummaryTile
             label={p.runs.thDeductions}
@@ -1787,7 +1787,7 @@ function ReversePayrollModal({
       dismissible={!saving}
       title={t.title}
       description={t.subtitle}
-      icon={<RotateCcw className="size-5" />}
+      icon={<RotateCcw className="size-4" />}
       closeLabel={p.close}
       footer={
         <>
@@ -1806,7 +1806,7 @@ function ReversePayrollModal({
       }
     >
       <form id="payroll-reverse-form" onSubmit={handleSubmit} className="space-y-4">
-        <div className="rounded-2xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px] text-ink">
+        <div className="rounded-card border border-line bg-surface-2/50 px-4 py-3 text-xs text-ink">
           <span className="text-muted">{p.runs.thNo}: </span>
           <span className="num font-medium">{run.runNo}</span>
           <span className="mx-2 text-muted">·</span>

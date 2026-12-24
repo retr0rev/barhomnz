@@ -1101,7 +1101,7 @@ export function ReceiptModal({ open, onClose, sale, refund, returns }: ReceiptMo
       onClose={onClose}
       title={s.modalTitle}
       description={description}
-      icon={<ReceiptText className="size-5" />}
+      icon={<ReceiptText className="size-4" />}
       size="md"
       footer={
         <>
@@ -1136,7 +1136,7 @@ export function ReceiptModal({ open, onClose, sale, refund, returns }: ReceiptMo
         </>
       }
     >
-      <div className="flex justify-center rounded-2xl bg-[#eef3f9] p-4 dark:bg-[#0a2a42]">
+      <div className="flex justify-center rounded-card border border-line bg-surface-2 p-4">
         <ReceiptView
           receipt={receipt}
           sale={sale}
@@ -1145,7 +1145,7 @@ export function ReceiptModal({ open, onClose, sale, refund, returns }: ReceiptMo
           settings={settings}
         />
       </div>
-      <p className="no-print mt-3 text-center text-[11.5px] text-muted">{s.printHint}</p>
+      <p className="no-print mt-3 text-center text-xs text-muted">{s.printHint}</p>
     </Modal>
   )
 }

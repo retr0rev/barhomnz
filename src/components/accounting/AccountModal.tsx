@@ -195,17 +195,17 @@ export function AccountModal({
       description={isEdit ? s.accountForm.editDesc : s.accountForm.createDesc}
       icon={
         isSystem ? (
-          <Lock className="size-5" />
+          <Lock className="size-4" />
         ) : isEdit ? (
-          <Pencil className="size-5" />
+          <Pencil className="size-4" />
         ) : (
-          <Info className="size-5" />
+          <Info className="size-4" />
         )
       }
       closeLabel={s.accountForm.cancel}
       footer={
         <>
-          <p className="me-auto hidden text-[11.5px] text-muted sm:block">
+          <p className="me-auto hidden text-xs text-muted sm:block">
             {s.common.requiredNote}
           </p>
           <Button variant="secondary" onClick={handleClose} disabled={saving}>
@@ -228,7 +228,7 @@ export function AccountModal({
             <span className="font-medium text-ink">
               {isGroup ? s.accountForm.groupTitle : s.accountForm.systemTitle}
             </span>
-            <span className="block text-[12px] text-muted">
+            <span className="block text-xs text-muted">
               {isGroup ? s.accountForm.groupHint : s.accountForm.systemHint}
             </span>
           </InlineAlert>
@@ -372,15 +372,15 @@ export function AccountModal({
         </div>
 
         {isEdit ? (
-          <div className="flex items-start justify-between gap-4 rounded-2xl border border-line bg-surface-2/50 px-4 py-3">
+          <div className="flex items-start justify-between gap-4 rounded-card border border-line bg-surface-2/50 px-4 py-3">
             <div className="min-w-0">
               <label
                 htmlFor="account-active"
-                className="text-[12.5px] font-medium text-ink"
+                className="text-xs font-medium text-ink"
               >
                 {s.accountForm.active}
               </label>
-              <p className="mt-0.5 text-[11.5px] leading-5 text-muted">
+              <p className="mt-1 text-xs text-muted">
                 {isSystem ? s.accountForm.activeReadonly : s.accountForm.activeHint}
               </p>
             </div>

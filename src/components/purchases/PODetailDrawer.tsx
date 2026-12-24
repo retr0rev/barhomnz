@@ -26,7 +26,7 @@ import { displayName, formatMaybeDate, poItemsLabel } from './helpers'
 function DetailSkeleton() {
   return (
     <div className="space-y-4" aria-hidden="true">
-      <Skeleton className="h-[150px] rounded-2xl" />
+      <Skeleton className="h-[150px] rounded-card" />
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <Skeleton className="h-3.5 w-28" />
@@ -45,7 +45,7 @@ function DetailSkeleton() {
           </div>
         ))}
       </div>
-      <Skeleton className="ms-auto h-[104px] w-[280px] rounded-2xl" />
+      <Skeleton className="ms-auto h-[104px] w-[280px] rounded-card" />
     </div>
   )
 }
@@ -109,7 +109,7 @@ export function PODetailDrawer({
       closeLabel={strings.common.close}
       title={
         detail && purchase ? (
-          <span className="flex flex-wrap items-center gap-2.5">
+          <span className="flex flex-wrap items-center gap-3">
             <span dir="ltr" className="bidi-ltr num">
               {purchase.poNo}
             </span>
@@ -162,7 +162,7 @@ export function PODetailDrawer({
         </>
       ) : error ? (
         <EmptyState
-          icon={<TriangleAlert className="size-6" />}
+          icon={<TriangleAlert className="size-4" />}
           title={s.loadErrorTitle}
           description={error}
           action={
@@ -178,15 +178,15 @@ export function PODetailDrawer({
       ) : detail && purchase ? (
         <div className="space-y-4">
           {/* Supplier + dates */}
-          <div className="rounded-2xl border border-line bg-surface-2/50 p-4">
+          <div className="rounded-card border border-line bg-surface-2/50 p-4">
             <div className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                <Building2 className="size-5" aria-hidden="true" />
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand">
+                <Building2 className="size-4" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-[10.5px] font-medium leading-4 text-muted">{s.supplier}</p>
+                <p className="text-xs font-medium text-muted">{s.supplier}</p>
                 <p
-                  className="mt-0.5 truncate text-[13.5px] font-medium leading-5 text-ink"
+                  className="mt-1 truncate text-sm font-medium text-ink"
                   title={purchase.supplierName || strings.orders.table.noSupplier}
                 >
                   {purchase.supplierName || strings.orders.table.noSupplier}
@@ -196,36 +196,36 @@ export function PODetailDrawer({
                 {PO_STATUS_LABELS[purchase.status][lang]}
               </Badge>
             </div>
-            <div className="mt-3.5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-line/70 pt-3.5 text-[11.5px]">
+            <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line/70 pt-4 text-xs">
               <div>
-                <p className="leading-4 text-muted">{s.createdAt}</p>
-                <p className="mt-1 flex items-center gap-1.5 leading-5 text-ink">
-                  <CalendarDays className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                <p className="text-muted">{s.createdAt}</p>
+                <p className="mt-1 flex items-center gap-2 text-ink">
+                  <CalendarDays className="size-4 shrink-0 text-muted" aria-hidden="true" />
                   <span className="num">{formatMaybeDate(purchase.createdAt, lang) ?? '—'}</span>
                 </p>
               </div>
               <div>
-                <p className="leading-4 text-muted">{s.expectedAt}</p>
-                <p className="mt-1 flex items-center gap-1.5 leading-5 text-ink">
-                  <CalendarDays className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                <p className="text-muted">{s.expectedAt}</p>
+                <p className="mt-1 flex items-center gap-2 text-ink">
+                  <CalendarDays className="size-4 shrink-0 text-muted" aria-hidden="true" />
                   <span className="num">
                     {formatMaybeDate(purchase.expectedAt, lang) ?? s.notSet}
                   </span>
                 </p>
               </div>
               <div>
-                <p className="leading-4 text-muted">{s.receivedAt}</p>
-                <p className="mt-1 flex items-center gap-1.5 leading-5 text-ink">
-                  <CalendarDays className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                <p className="text-muted">{s.receivedAt}</p>
+                <p className="mt-1 flex items-center gap-2 text-ink">
+                  <CalendarDays className="size-4 shrink-0 text-muted" aria-hidden="true" />
                   <span className="num">
                     {formatMaybeDate(purchase.receivedAt, lang) ?? '—'}
                   </span>
                 </p>
               </div>
               <div>
-                <p className="leading-4 text-muted">{s.itemCount}</p>
-                <p className="mt-1 flex items-center gap-1.5 leading-5 text-ink">
-                  <ClipboardList className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                <p className="text-muted">{s.itemCount}</p>
+                <p className="mt-1 flex items-center gap-2 text-ink">
+                  <ClipboardList className="size-4 shrink-0 text-muted" aria-hidden="true" />
                   <span>{poItemsLabel(items.length > 0 ? items.length : purchase.itemCount, lang)}</span>
                 </p>
               </div>
@@ -233,13 +233,13 @@ export function PODetailDrawer({
           </div>
 
           {/* Progress */}
-          <div className="rounded-2xl border border-line bg-surface p-4">
+          <div className="rounded-card border border-line bg-surface p-4">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[12.5px] font-medium text-ink">{s.progressTitle}</p>
-              <span className="num text-[12px] font-semibold text-brand">{pct}%</span>
+              <p className="text-xs font-medium text-ink">{s.progressTitle}</p>
+              <span className="num text-xs font-semibold text-brand">{pct}%</span>
             </div>
             <div
-              className="mt-2.5 h-2 overflow-hidden rounded-full bg-surface-2"
+              className="mt-3 h-2 overflow-hidden rounded-full bg-surface-2"
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={100}
@@ -251,7 +251,7 @@ export function PODetailDrawer({
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-4 text-muted">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted">
               <span className="num">
                 {fill(s.progressQty, {
                   received: formatQty(receivedQty, lang),
@@ -263,14 +263,14 @@ export function PODetailDrawer({
           </div>
 
           {/* Notes */}
-          <div className="rounded-2xl border border-line bg-surface-2/40 px-4 py-3">
-            <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
-              <StickyNote className="size-3.5" aria-hidden="true" />
+          <div className="rounded-card border border-line bg-surface-2/40 px-4 py-3">
+            <p className="flex items-center gap-2 text-xs font-medium text-muted">
+              <StickyNote className="size-4" aria-hidden="true" />
               {s.notes}
             </p>
             <p
               className={cn(
-                'mt-1 whitespace-pre-line text-[12px] leading-6',
+                'mt-1 whitespace-pre-line text-xs ',
                 purchase.notes ? 'text-ink' : 'text-muted',
               )}
             >
@@ -281,33 +281,33 @@ export function PODetailDrawer({
           {/* Items */}
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="font-display text-[13px] font-semibold text-ink">{s.itemsTitle}</h3>
+              <h3 className="font-display text-sm font-semibold text-ink">{s.itemsTitle}</h3>
               <Badge tone="neutral" className="num">
                 {formatNumber(items.length, 0, 0, lang)}
               </Badge>
             </div>
-            <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
+            <div className="thin-scroll overflow-x-auto rounded-card border border-line">
               <table className="w-full min-w-[470px] text-start">
                 <thead>
-                  <tr className="bg-surface-2 text-[10.5px] text-muted">
-                    <th scope="col" className="px-2.5 py-2.5 text-start font-medium">
+                  <tr className="bg-surface-2 text-xs text-muted">
+                    <th scope="col" className="px-3 py-3 text-start font-medium">
                       {s.colItem}
                     </th>
-                    <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                    <th scope="col" className="px-2 py-3 text-start font-medium">
                       {s.colOrdered}
                     </th>
-                    <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                    <th scope="col" className="px-2 py-3 text-start font-medium">
                       {s.colReceived}
                     </th>
-                    <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                    <th scope="col" className="px-2 py-3 text-start font-medium">
                       {s.colRemaining}
                     </th>
-                    <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                    <th scope="col" className="px-2 py-3 text-start font-medium">
                       {s.colCost}
                     </th>
                     <th
                       scope="col"
-                      className="whitespace-nowrap px-2.5 py-2.5 text-end font-medium"
+                      className="whitespace-nowrap px-3 py-3 text-end font-medium"
                     >
                       {s.colTotal}
                     </th>
@@ -319,51 +319,51 @@ export function PODetailDrawer({
                     const unitLabel = UNIT_LABELS[item.unit]?.[lang] ?? item.unit
                     return (
                       <tr key={item.id} className="border-t border-line/60 align-top">
-                        <td className="px-2.5 py-2.5">
-                          <p className="text-[12px] font-medium leading-5 text-ink">
+                        <td className="px-3 py-3">
+                          <p className="text-xs font-medium text-ink">
                             {displayName(item, lang, item.sku)}
                           </p>
                           {item.sku ? (
                             <p
                               dir="ltr"
-                              className="num mt-0.5 text-[10px] leading-4 text-muted"
+                              className="num mt-1 text-xs text-muted"
                             >
                               {item.sku}
                             </p>
                           ) : null}
                         </td>
-                        <td className="whitespace-nowrap px-2 py-2.5">
-                          <span className="num text-[11.5px] leading-5 text-ink">
+                        <td className="whitespace-nowrap px-2 py-3">
+                          <span className="num text-xs text-ink">
                             {formatQty(item.qty, lang)}
                           </span>
-                          <span className="ms-1 text-[10px] text-muted" dir="ltr">
+                          <span className="ms-1 text-xs text-muted" dir="ltr">
                             {unitLabel}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-2 py-2.5">
-                          <span className="num text-[11.5px] leading-5 text-ink">
+                        <td className="whitespace-nowrap px-2 py-3">
+                          <span className="num text-xs text-ink">
                             {formatQty(item.qtyReceived, lang)}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-2 py-2.5">
+                        <td className="whitespace-nowrap px-2 py-3">
                           <span
                             className={cn(
-                              'num text-[11.5px] font-medium leading-5',
+                              'num text-xs font-medium ',
                               remaining > 0 ? 'text-warning' : 'text-muted',
                             )}
                           >
                             {formatQty(remaining, lang)}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-2 py-2.5">
-                          <span dir="ltr" className="num text-[11.5px] leading-5 text-ink">
+                        <td className="whitespace-nowrap px-2 py-3">
+                          <span dir="ltr" className="num text-xs text-ink">
                             {formatMoney(item.unitCostUsdCents, 'USD', lang)}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-2.5 py-2.5 text-end">
+                        <td className="whitespace-nowrap px-3 py-3 text-end">
                           <span
                             dir="ltr"
-                            className="num text-[11.5px] font-medium leading-5 text-ink"
+                            className="num text-xs font-medium text-ink"
                           >
                             {formatMoney(item.totalUsdCents, 'USD', lang)}
                           </span>
@@ -373,7 +373,7 @@ export function PODetailDrawer({
                   })}
                   {items.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-3 py-6 text-center text-[12px] text-muted">
+                      <td colSpan={6} className="px-3 py-6 text-center text-xs text-muted">
                         {s.noItems}
                       </td>
                     </tr>
@@ -384,16 +384,16 @@ export function PODetailDrawer({
           </div>
 
           {/* Totals */}
-          <div className="w-full max-w-[290px] space-y-2 rounded-2xl border border-line bg-surface-2/60 p-4 ms-auto">
-            <div className="flex items-center justify-between text-[12px] leading-5 text-muted">
+          <div className="w-full max-w-[290px] space-y-2 rounded-card border border-line bg-surface-2/60 p-4 ms-auto">
+            <div className="flex items-center justify-between text-xs text-muted">
               <span>{s.subtotal}</span>
               <span className="num text-ink">
                 {formatMoney(purchase.subtotalUsdCents, 'USD', lang)}
               </span>
             </div>
-            <div className="flex items-center justify-between border-t border-line pt-2.5">
-              <span className="text-[12.5px] font-semibold text-ink">{s.total}</span>
-              <span className="num font-display text-[18px] font-semibold leading-7 text-ink">
+            <div className="flex items-center justify-between border-t border-line pt-3">
+              <span className="text-xs font-semibold text-ink">{s.total}</span>
+              <span className="num font-display text-base font-semibold text-ink">
                 {formatMoney(purchase.totalUsdCents, 'USD', lang)}
               </span>
             </div>
@@ -402,17 +402,17 @@ export function PODetailDrawer({
           {/* Linked purchase invoices */}
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="font-display text-[13px] font-semibold text-ink">{s.linkedTitle}</h3>
+              <h3 className="font-display text-sm font-semibold text-ink">{s.linkedTitle}</h3>
               <Badge tone="neutral" className="num">
                 {formatNumber(linked.length, 0, 0, lang)}
               </Badge>
             </div>
             {linked.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-line bg-surface-2/40 px-3 py-4 text-center text-[11.5px] leading-5 text-muted">
+              <p className="rounded-card border border-dashed border-line bg-surface-2/40 px-3 py-4 text-center text-xs text-muted">
                 {s.linkedEmpty}
               </p>
             ) : (
-              <ul className="divide-y divide-line/70 overflow-hidden rounded-2xl border border-line bg-surface">
+              <ul className="divide-y divide-line/70 overflow-hidden rounded-card border border-line bg-surface">
                 {linked.map((entry) => {
                   const ref = entry.invoiceRef || `#${entry.id}`
                   return (
@@ -421,21 +421,21 @@ export function PODetailDrawer({
                         type="button"
                         onClick={() => onOpenInvoice(entry.id)}
                         aria-label={fill(s.linkedAria, { ref })}
-                        className="flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex w-full items-center gap-3 px-3 py-3 text-start transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-brand-soft text-brand">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand">
                           <ReceiptText className="size-4" aria-hidden="true" />
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline justify-between gap-2">
-                            <span dir="ltr" className="num truncate text-[12px] font-medium text-ink">
+                            <span dir="ltr" className="num truncate text-xs font-medium text-ink">
                               {ref}
                             </span>
-                            <span className="num whitespace-nowrap text-[12px] font-semibold text-ink">
+                            <span className="num whitespace-nowrap text-xs font-semibold text-ink">
                               {formatMoney(entry.totalCostUsdCents, 'USD', lang)}
                             </span>
                           </span>
-                          <span className="num mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10.5px] leading-4 text-muted">
+                          <span className="num mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                             <span>#{entry.id}</span>
                             <span aria-hidden="true">·</span>
                             <span>{formatMaybeDate(entry.receivedAt, lang) ?? '—'}</span>

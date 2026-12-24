@@ -228,7 +228,7 @@ export function CommandPalette({
       dir={dir}
     >
       <div
-        className="absolute inset-0 animate-fade-in bg-[#001b2e]/55 backdrop-blur-[3px]"
+        className="absolute inset-0 animate-fade-in bg-overlay"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -236,10 +236,10 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label={s.command.title}
-        className="relative w-full max-w-[590px] animate-scale-in overflow-hidden rounded-[22px] border border-line bg-surface text-ink shadow-lift"
+        className="relative w-full max-w-[590px] animate-scale-in overflow-hidden rounded-card border border-line bg-surface text-ink shadow-overlay"
       >
         <div className="flex items-center gap-3 border-b border-line px-4">
-          <Search className="size-[18px] shrink-0 text-muted" />
+          <Search className="size-4 shrink-0 text-muted" />
           <input
             ref={inputRef}
             value={query}
@@ -248,29 +248,29 @@ export function CommandPalette({
             aria-label={s.command.searchAria}
             className="h-14 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted/60"
           />
-          <kbd className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
+          <kbd className="rounded-control border border-line bg-surface-2 px-2 py-1 text-xs text-muted">
             {s.command.escHint}
           </kbd>
         </div>
         <div className="thin-scroll max-h-[min(440px,52vh)] overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="px-4 py-12 text-center">
-              <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-muted">
-                <Search className="size-5" />
+            <div className="px-4 py-8 text-center">
+              <div className="mx-auto mb-3 flex size-10 items-center justify-center rounded-control bg-accent-soft text-accent">
+                <Search className="size-4" />
               </div>
               <p className="text-sm font-medium text-ink">{s.command.noResults}</p>
-              <p className="mt-1 text-[12px] text-muted">{s.command.noResultsHint}</p>
+              <p className="mt-1 text-xs text-muted">{s.command.noResultsHint}</p>
             </div>
           ) : (
             groups.map((group) => {
               const items = filtered.filter((command) => command.group === group.key)
               if (items.length === 0) return null
               return (
-                <div key={group.key} className="mb-1.5">
-                  <p className="px-3 pb-1 pt-2 text-[10.5px] font-medium text-muted">
+                <div key={group.key} className="mb-2">
+                  <p className="px-3 pb-1 pt-2 text-xs font-medium text-muted">
                     {group.label}
                   </p>
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     {items.map((command) => {
                       const Icon = command.icon
                       const flatIndex = indexById.get(command.id) ?? 0
@@ -286,30 +286,30 @@ export function CommandPalette({
                             command.run()
                           }}
                           className={cn(
-                            'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start transition',
-                            active ? 'bg-brand-soft' : 'hover:bg-surface-2',
+                            'flex w-full items-center gap-3 rounded-control px-3 py-3 text-start transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            active ? 'bg-accent-soft' : 'hover:bg-surface-2',
                           )}
                         >
                           <span
                             className={cn(
-                              'flex size-9 shrink-0 items-center justify-center rounded-xl',
+                              'flex size-8 shrink-0 items-center justify-center rounded-control',
                               active
-                                ? 'bg-brand text-[color:var(--brand-ink)]'
+                                ? 'bg-accent text-accent-ink'
                                 : 'bg-surface-2 text-muted',
                             )}
                           >
-                            <Icon className="size-[17px]" />
+                            <Icon className="size-4" />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[13px] font-medium text-ink">
+                            <span className="block truncate text-sm font-medium text-ink">
                               {command.label}
                             </span>
-                            <span className="block truncate text-[11.5px] text-muted">
+                            <span className="block truncate text-xs text-muted">
                               {command.hint}
                             </span>
                           </span>
                           {command.shortcut ? (
-                            <kbd className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-[10px] text-muted">
+                            <kbd className="rounded-control border border-line bg-surface px-2 py-1 text-xs text-muted">
                               {command.shortcut}
                             </kbd>
                           ) : null}
@@ -322,16 +322,16 @@ export function CommandPalette({
             })
           )}
         </div>
-        <div className="flex items-center justify-between gap-2 border-t border-line bg-surface-2 px-4 py-2.5 text-[11px] text-muted">
-          <span className="flex items-center gap-1.5">
-            <kbd className="rounded border border-line bg-surface px-1 py-0.5">↑</kbd>
-            <kbd className="rounded border border-line bg-surface px-1 py-0.5">↓</kbd>
+        <div className="flex items-center justify-between gap-2 border-t border-line bg-surface-2 px-4 py-3 text-xs text-muted">
+          <span className="flex items-center gap-2">
+            <kbd className="rounded-control border border-line bg-surface px-1 py-1">↑</kbd>
+            <kbd className="rounded-control border border-line bg-surface px-1 py-1">↓</kbd>
             {s.command.navigateHint}
-            <kbd className="rounded border border-line bg-surface px-1 py-0.5">Enter</kbd>
+            <kbd className="rounded-control border border-line bg-surface px-1 py-1">Enter</kbd>
             {s.command.selectHint}
           </span>
-          <span className="flex items-center gap-1.5">
-            <Plus className="size-3" />
+          <span className="flex items-center gap-2">
+            <Plus className="size-4" />
             {s.command.footerBrand}
           </span>
         </div>

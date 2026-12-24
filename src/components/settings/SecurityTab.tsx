@@ -129,22 +129,22 @@ export function SecurityTab({
 
   return (
     <div className="space-y-4">
-      <Card className="p-5 sm:p-6">
+      <Card className="p-4 sm:p-6">
         <CardHeader
           title={s.security.pinTitle}
           subtitle={s.security.pinSubtitle}
-          icon={<ShieldCheck className="size-5" />}
+          icon={<ShieldCheck className="size-4" />}
           action={
             <Badge tone={pinEnabled ? 'success' : 'neutral'} dot>
               {pinEnabled ? s.security.pinEnabled : s.security.pinDisabled}
             </Badge>
           }
         />
-        <p className="mt-3 text-[12.5px] leading-6 text-muted">{s.security.pinDesc}</p>
+        <p className="mt-3 text-xs text-muted">{s.security.pinDesc}</p>
 
         <div
           className={cn(
-            'mt-5 grid grid-cols-1 gap-4',
+            'mt-4 grid grid-cols-1 gap-4',
             pinEnabled ? 'sm:grid-cols-3' : 'sm:grid-cols-2',
           )}
         >
@@ -163,7 +163,7 @@ export function SecurityTab({
                   if (pinError) setPinError(null)
                 }}
                 placeholder="••••"
-                className="num text-[16px] tracking-[0.3em]"
+                className="num text-base"
                 aria-required="true"
               />
             </Field>
@@ -188,7 +188,7 @@ export function SecurityTab({
                 if (pinError) setPinError(null)
               }}
               placeholder="••••"
-              className="num text-[16px] tracking-[0.3em]"
+              className="num text-base"
               aria-required="true"
             />
           </Field>
@@ -207,7 +207,7 @@ export function SecurityTab({
                 if (pinError) setPinError(null)
               }}
               placeholder="••••"
-              className="num text-[16px] tracking-[0.3em]"
+              className="num text-base"
               aria-required="true"
             />
           </Field>
@@ -216,13 +216,13 @@ export function SecurityTab({
         {pinError ? (
           <p
             role="alert"
-            className="mt-4 rounded-xl bg-danger-soft px-3 py-2 text-[12.5px] leading-5 text-danger ring-1 ring-inset ring-danger/20"
+            className="mt-4 rounded-control bg-danger-soft px-3 py-2 text-xs text-danger ring-1 ring-inset ring-danger/20"
           >
             {pinError}
           </p>
         ) : null}
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <div className="flex flex-wrap gap-2">
             <Button
               onClick={() => void handleSetPin()}
@@ -252,19 +252,19 @@ export function SecurityTab({
         </div>
       </Card>
 
-      <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-surface-2/60 px-4 py-3 text-[11.5px] leading-6 text-muted">
-        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-brand" />
+      <div className="flex items-start gap-3 rounded-card border border-line bg-surface-2/60 px-4 py-3 text-xs text-muted">
+        <ShieldCheck className="mt-1 size-4 shrink-0 text-accent" />
         <span>{s.security.pinNote}</span>
       </div>
 
       {/* Owner password — reuse the existing card, stripped of its outer chrome. */}
-      <Card className="p-5 sm:p-6">
+      <Card className="p-4 sm:p-6">
         <CardHeader
           title={s.security.passwordTitle}
           subtitle={s.security.passwordSubtitle}
-          icon={<KeyRound className="size-5" />}
+          icon={<KeyRound className="size-4" />}
         />
-        <div className="mt-5 [&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0 [&>section]:shadow-none [&>section>h2]:hidden [&>section>p]:hidden">
+        <div className="mt-4 [&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0 [&>section]:shadow-none [&>section>h2]:hidden [&>section>p]:hidden">
           <ChangePasswordCard />
         </div>
       </Card>

@@ -276,12 +276,12 @@ function MetricTile({
     brand: 'text-brand',
   }
   return (
-    <div className="rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3">
-      <p className="text-[11.5px] font-medium text-muted">{label}</p>
-      <p className={`num mt-1 font-display text-[18px] font-semibold leading-7 ${toneClass[tone]}`}>
+    <div className="rounded-card border border-line bg-surface-2/40 px-4 py-3">
+      <p className="text-xs font-medium text-muted">{label}</p>
+      <p className={`num mt-1 font-display text-base font-semibold ${toneClass[tone]}`}>
         {value}
       </p>
-      {hint ? <p className="mt-0.5 text-[11px] leading-4 text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
     </div>
   )
 }
@@ -472,16 +472,16 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
 
   if (accountsState.data === null && accountsState.loading) {
     return (
-      <Card className="space-y-4 p-4 sm:p-5">
+      <Card className="space-y-4 p-4 sm:p-4">
         <div className="flex items-center justify-between gap-3">
           <Skeleton className="h-6 w-56" />
-          <Skeleton className="h-10 w-28 rounded-xl" />
+          <Skeleton className="h-10 w-28 rounded-control" />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Skeleton className="h-10 rounded-xl" />
-          <Skeleton className="h-10 rounded-xl" />
+          <Skeleton className="h-10 rounded-control" />
+          <Skeleton className="h-10 rounded-control" />
         </div>
-        <Skeleton className="h-56 rounded-2xl" />
+        <Skeleton className="h-56 rounded-card" />
       </Card>
     )
   }
@@ -501,7 +501,7 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
     return (
       <Card>
         <EmptyState
-          icon={<Landmark className="size-6" />}
+          icon={<Landmark className="size-4" />}
           title={s.emptyAccounts.title}
           description={s.emptyAccounts.description}
           action={
@@ -607,13 +607,13 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
       {!asOfValid ? (
         <InlineAlert tone="danger">{s.invalidAsOf}</InlineAlert>
       ) : showDraftSkeleton ? (
-        <Card className="space-y-4 p-4 sm:p-5">
+        <Card className="space-y-4 p-4 sm:p-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[0, 1, 2, 3].map((index) => (
-              <Skeleton key={index} className="h-20 rounded-2xl" />
+              <Skeleton key={index} className="h-20 rounded-card" />
             ))}
           </div>
-          <Skeleton className="h-64 rounded-2xl" />
+          <Skeleton className="h-64 rounded-card" />
         </Card>
       ) : showDraftError ? (
         <LoadErrorCard
@@ -626,11 +626,11 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
         <>
           {/* Balances + statement input */}
           <Card className="overflow-hidden">
-            <div className="border-b border-line px-4 py-4 sm:px-5">
+            <div className="border-b border-line px-4 py-4 sm:px-4">
               <CardHeader
                 title={s.title}
                 subtitle={s.subtitle}
-                icon={<Landmark className="size-5" />}
+                icon={<Landmark className="size-4" />}
                 action={
                   <Badge tone={matched ? 'success' : 'warning'} dot>
                     {matched ? s.cards.matched : s.cards.unmatched}
@@ -638,7 +638,7 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
                 }
               />
             </div>
-            <div className="space-y-3 px-4 py-4 sm:px-5">
+            <div className="space-y-3 px-4 py-4 sm:px-4">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <MetricTile
                   label={s.cards.bookBalance}
@@ -650,7 +650,7 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
                   value={formatUsd(clearedBalanceCents, lang)}
                   hint={s.cards.clearedHint}
                 />
-                <div className="rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3">
+                <div className="rounded-card border border-line bg-surface-2/40 px-4 py-3">
                   <Field
                     label={s.cards.statementBalance}
                     hint={s.cards.statementHint}
@@ -690,7 +690,7 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
                 {s.draft.info}
               </InlineAlert>
               {currentDraft.lastReconciliation !== null ? (
-                <p className="text-[11.5px] text-muted">
+                <p className="text-xs text-muted">
                   {fill(s.cards.lastStatementHint, {
                     date: formatBusinessDate(
                       currentDraft.lastReconciliation.statementDate,
@@ -704,11 +704,11 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
 
           {/* Lines */}
           <Card className="overflow-hidden">
-            <div className="border-b border-line px-4 py-4 sm:px-5">
+            <div className="border-b border-line px-4 py-4 sm:px-4">
               <CardHeader
                 title={s.lines.title}
                 subtitle={s.lines.subtitle}
-                icon={<ListTree className="size-5" />}
+                icon={<ListTree className="size-4" />}
                 action={
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -742,7 +742,7 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
             ) : lines.length === 0 ? (
               <EmptyState
                 compact
-                icon={<ListTree className="size-5" />}
+                icon={<ListTree className="size-4" />}
                 title={s.lines.emptyTitle}
                 description={s.lines.emptyDescription}
               />
@@ -750,29 +750,29 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
               <div className="thin-scroll overflow-x-auto">
                 <table className="w-full min-w-[980px] text-start text-sm">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                         {s.lines.thDate}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.lines.thEntryNo}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.lines.thDescription}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.lines.thParty}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {s.lines.thDebit}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {s.lines.thCredit}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {s.lines.thRunning}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-center font-medium">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-center font-medium">
                         {s.lines.thCleared}
                       </th>
                     </tr>
@@ -788,40 +788,40 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
                             (cleared ? ' bg-success-soft/20' : '')
                           }
                         >
-                          <td className="num whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+                          <td className="num whitespace-nowrap px-4 py-3 text-xs text-muted">
                             {formatBusinessDate(line.entryDate, lang)}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-2.5 text-[12px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-3 text-xs text-ink">
                             {line.entryNo}
                           </td>
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-3">
                             <p
-                              className="max-w-[260px] truncate text-[12.5px] text-ink"
+                              className="max-w-[260px] truncate text-xs text-ink"
                               title={line.description}
                             >
                               {line.description}
                             </p>
                             {line.memo?.trim() || line.sourceRef?.trim() ? (
-                              <p className="mt-0.5 max-w-[260px] truncate text-[11px] text-muted">
+                              <p className="mt-1 max-w-[260px] truncate text-xs text-muted">
                                 {[line.memo?.trim(), line.sourceRef?.trim()]
                                   .filter(Boolean)
                                   .join(' · ')}
                               </p>
                             ) : null}
                           </td>
-                          <td className="px-3 py-2.5 text-[12.5px] text-ink">
+                          <td className="px-3 py-3 text-xs text-ink">
                             {line.partyName?.trim() || '—'}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                             {line.debitUsdCents > 0 ? formatUsd(line.debitUsdCents, lang) : '—'}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                             {line.creditUsdCents > 0 ? formatUsd(line.creditUsdCents, lang) : '—'}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                          <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                             {formatUsd(line.runningBalanceUsdCents, lang)}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-center">
+                          <td className="whitespace-nowrap px-4 py-3 text-center">
                             <input
                               type="checkbox"
                               checked={cleared}
@@ -838,7 +838,7 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
                 </table>
               </div>
             )}
-            <div className="space-y-3 border-t border-line px-4 py-4 sm:px-5">
+            <div className="space-y-3 border-t border-line px-4 py-4 sm:px-4">
               <Field label={s.draft.note} htmlFor="bank-rec-note">
                 <Textarea
                   id="bank-rec-note"
@@ -853,7 +853,7 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
               {canManage ? (
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {invalidStatement ? (
-                    <span className="text-[11.5px] text-danger">{s.draft.invalidStatement}</span>
+                    <span className="text-xs text-danger">{s.draft.invalidStatement}</span>
                   ) : null}
                   <Button
                     icon={<Check className="size-4" />}
@@ -870,17 +870,17 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
 
           {/* History */}
           <Card className="overflow-hidden">
-            <div className="border-b border-line px-4 py-4 sm:px-5">
+            <div className="border-b border-line px-4 py-4 sm:px-4">
               <CardHeader
                 title={s.history.title}
                 subtitle={s.history.subtitle}
-                icon={<History className="size-5" />}
+                icon={<History className="size-4" />}
               />
             </div>
             {currentDraft.history.length === 0 ? (
               <EmptyState
                 compact
-                icon={<History className="size-5" />}
+                icon={<History className="size-4" />}
                 title={s.history.emptyTitle}
                 description={s.history.emptyDescription}
               />
@@ -888,32 +888,32 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
               <div className="thin-scroll overflow-x-auto">
                 <table className="w-full min-w-[1080px] text-start text-sm">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                         {s.history.thStatementDate}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {s.history.thBook}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {s.history.thCleared}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                         {s.history.thStatement}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-center font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-center font-medium">
                         {s.history.thDifference}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.history.thNote}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.history.thCreatedBy}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                         {s.history.thCreatedAt}
                       </th>
-                      <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                         {s.history.thActions}
                       </th>
                     </tr>
@@ -926,16 +926,16 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
                           key={rec.id}
                           className="border-t border-line/70 align-top transition-colors hover:bg-surface-2/50"
                         >
-                          <td className="num whitespace-nowrap px-4 py-3 text-[12.5px] font-medium text-ink">
+                          <td className="num whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">
                             {formatBusinessDate(rec.statementDate, lang)}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                             {formatUsd(rec.bookBalanceUsdCents, lang)}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                             {formatUsd(rec.clearedBalanceUsdCents, lang)}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-ink">
                             {formatUsd(rec.statementBalanceUsdCents, lang)}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 text-center">
@@ -943,15 +943,15 @@ export function BankReconciliationTab({ canManage = true }: { canManage?: boolea
                               {recMatched ? s.cards.matched : formatUsd(rec.differenceUsdCents, lang)}
                             </Badge>
                           </td>
-                          <td className="px-3 py-3 text-[12px] text-muted">
+                          <td className="px-3 py-3 text-xs text-muted">
                             <p className="max-w-[200px] truncate" title={rec.note ?? undefined}>
                               {rec.note?.trim() || '—'}
                             </p>
                           </td>
-                          <td className="px-3 py-3 text-[12px] text-muted">
+                          <td className="px-3 py-3 text-xs text-muted">
                             {rec.createdBy?.trim() || '—'}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3 text-[12px] text-muted">
+                          <td className="num whitespace-nowrap px-3 py-3 text-xs text-muted">
                             {formatDateTime(rec.createdAt, lang)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-end">

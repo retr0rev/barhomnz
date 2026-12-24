@@ -197,7 +197,7 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
         <StatCard
           label={s.cheques.summaryIncoming}
           value={formatUsd(summary.incoming, lang)}
-          icon={<ArrowDownLeft className="size-5" />}
+          icon={<ArrowDownLeft className="size-4" />}
           tone="brand"
           hint={s.cheques.summaryOpenHint}
           loading={allState.loading && allState.data === null}
@@ -205,7 +205,7 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
         <StatCard
           label={s.cheques.summaryOutgoing}
           value={formatUsd(summary.outgoing, lang)}
-          icon={<ArrowUpRight className="size-5" />}
+          icon={<ArrowUpRight className="size-4" />}
           tone="accent"
           hint={s.cheques.summaryOpenHint}
           loading={allState.loading && allState.data === null}
@@ -213,7 +213,7 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
         <StatCard
           label={s.cheques.summaryOverdue}
           value={formatNumber(summary.overdue, 0, 0, lang)}
-          icon={<TriangleAlert className="size-5" />}
+          icon={<TriangleAlert className="size-4" />}
           tone={summary.overdue > 0 ? 'danger' : 'warning'}
           hint={s.cheques.summaryOverdueHint}
           loading={allState.loading && allState.data === null}
@@ -221,10 +221,10 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
       </div>
 
       <Card className="overflow-hidden">
-        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
-              <h2 className="font-display text-[16px] font-semibold text-ink">
+              <h2 className="font-display text-base font-semibold text-ink">
                 {s.tabs.cheques}
               </h2>
               <Badge tone="neutral" className="num">
@@ -245,9 +245,9 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
                       onClick={() => setQ('')}
                       aria-label={s.common.clear}
                       title={s.common.clear}
-                      className="rounded p-0.5 text-muted transition hover:text-ink"
+                      className="rounded-control p-1 text-muted transition hover:text-ink"
                     >
-                      <X className="size-3.5" />
+                      <X className="size-4" />
                     </button>
                   ) : undefined
                 }
@@ -340,7 +340,7 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
             </table>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={s.cheques.loadErrorTitle}
               description={accountingErrorText(
@@ -355,7 +355,7 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
         ) : listState.data === null ? null : cheques.length === 0 ? (
           filtersActive ? (
             <EmptyState
-              icon={<Search className="size-6" />}
+              icon={<Search className="size-4" />}
               title={s.cheques.noMatchTitle}
               description={s.cheques.noMatchDescription}
               action={
@@ -366,7 +366,7 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
             />
           ) : (
             <EmptyState
-              icon={<Banknote className="size-6" />}
+              icon={<Banknote className="size-4" />}
               title={s.cheques.emptyTitle}
               description={s.cheques.emptyDescription}
               action={
@@ -385,32 +385,32 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[1180px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                     {s.cheques.thChequeNo}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.cheques.thDirection}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.cheques.thParty}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.cheques.thBank}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.cheques.thAmount}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.cheques.thDueDate}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.cheques.thIssueDate}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.cheques.thStatus}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                     {s.cheques.thActions}
                   </th>
                 </tr>
@@ -429,54 +429,54 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
                       key={c.id}
                       className="border-t border-line/70 align-top transition-colors hover:bg-surface-2/50"
                     >
-                      <td className="px-4 py-3.5 align-top">
-                        <p className="num text-[12.5px] font-semibold text-ink">
+                      <td className="px-4 py-4 align-top">
+                        <p className="num text-xs font-semibold text-ink">
                           {c.chequeNo}
                         </p>
                         {c.reference ? (
-                          <p className="mt-0.5 max-w-[160px] truncate text-[11px] text-muted">
+                          <p className="mt-1 max-w-[160px] truncate text-xs text-muted">
                             {fill(s.cheques.refLabel, { ref: c.reference })}
                           </p>
                         ) : null}
                         {c.notes ? (
                           <p
-                            className="mt-0.5 max-w-[180px] truncate text-[11px] text-muted"
+                            className="mt-1 max-w-[180px] truncate text-xs text-muted"
                             title={c.notes}
                           >
                             {c.notes}
                           </p>
                         ) : null}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3.5 align-top">
+                      <td className="whitespace-nowrap px-3 py-4 align-top">
                         <Badge tone={c.direction === 'incoming' ? 'brand' : 'accent'} dot>
                           {s.cheques.direction[c.direction]}
                         </Badge>
                       </td>
-                      <td className="px-3 py-3.5 align-top">
-                        <p className="max-w-[180px] truncate text-[12.5px] font-medium text-ink">
+                      <td className="px-3 py-4 align-top">
+                        <p className="max-w-[180px] truncate text-xs font-medium text-ink">
                           {c.partyName}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted">{partyTypeLabel}</p>
+                        <p className="mt-1 text-xs text-muted">{partyTypeLabel}</p>
                       </td>
-                      <td className="px-3 py-3.5 align-top">
-                        <p className="max-w-[160px] truncate text-[12px] text-ink">
+                      <td className="px-3 py-4 align-top">
+                        <p className="max-w-[160px] truncate text-xs text-ink">
                           {c.bankName || '—'}
                         </p>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3.5 text-end align-top">
-                        <p className="num text-[12.5px] font-semibold text-ink">
+                      <td className="whitespace-nowrap px-3 py-4 text-end align-top">
+                        <p className="num text-xs font-semibold text-ink">
                           {formatMoney(c.amountMinor, c.currency, lang)}
                         </p>
                         {c.currency !== 'USD' ? (
-                          <p className="num mt-0.5 text-[11px] text-muted">
+                          <p className="num mt-1 text-xs text-muted">
                             {fill(s.cheques.usdEquivalent, {
                               amount: formatMoney(c.amountUsdCents, 'USD', lang),
                             })}
                           </p>
                         ) : null}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3.5 align-top">
-                        <p className="num text-[12px] text-ink">
+                      <td className="whitespace-nowrap px-3 py-4 align-top">
+                        <p className="num text-xs text-ink">
                           {formatBusinessDate(c.dueDate, lang)}
                         </p>
                         {c.isOverdue ? (
@@ -485,24 +485,24 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
                           </Badge>
                         ) : null}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 align-top text-[12px] text-muted">
+                      <td className="num whitespace-nowrap px-3 py-4 align-top text-xs text-muted">
                         {c.issueDate ? formatBusinessDate(c.issueDate, lang) : '—'}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3.5 align-top">
+                      <td className="whitespace-nowrap px-3 py-4 align-top">
                         <Badge tone={CHEQUE_STATUS_TONE[c.status]} dot>
                           {s.cheques.status[c.status]}
                         </Badge>
                         {c.clearedAt ? (
-                          <p className="num mt-1 text-[11px] text-muted">
+                          <p className="num mt-1 text-xs text-muted">
                             {fill(s.cheques.clearedAt, {
                               date: formatBusinessDate(c.clearedAt.slice(0, 10), lang),
                             })}
                           </p>
                         ) : null}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-end align-top">
+                      <td className="whitespace-nowrap px-4 py-4 text-end align-top">
                         {canManage ? (
-                          <div className="flex flex-wrap items-center justify-end gap-0.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1">
                             {TRANSITIONS[c.status].map((transition) => {
                               const label = fill(s.cheques.actionAria, {
                                 no: c.chequeNo,
@@ -556,7 +556,7 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
                             </Button>
                           </div>
                         ) : (
-                          <span className="text-[12px] text-muted">—</span>
+                          <span className="text-xs text-muted">—</span>
                         )}
                       </td>
                     </tr>
@@ -600,7 +600,7 @@ export function ChequesTab({ canManage }: { canManage: boolean }) {
                 party: deleteTarget.partyName,
               })}
             </p>
-            <p className="text-[12.5px] leading-6 text-muted">
+            <p className="text-xs text-muted">
               {s.cheques.deleteDialog.warning}
             </p>
           </div>
@@ -745,15 +745,15 @@ function ChequeTransitionModal({
       description={description}
       icon={
         to === 'cleared' ? (
-          <CheckCircle2 className="size-5" />
+          <CheckCircle2 className="size-4" />
         ) : to === 'deposited' ? (
-          <Landmark className="size-5" />
+          <Landmark className="size-4" />
         ) : to === 'pending' ? (
-          <Clock className="size-5" />
+          <Clock className="size-4" />
         ) : to === 'bounced' ? (
-          <Undo2 className="size-5" />
+          <Undo2 className="size-4" />
         ) : (
-          <Ban className="size-5" />
+          <Ban className="size-4" />
         )
       }
       closeLabel={s.cheques.transitionDialog.cancel}

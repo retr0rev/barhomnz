@@ -165,8 +165,8 @@ function parsePercentBp(raw: string): number | null {
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <div className="mb-3 flex items-center gap-2.5">
-      <h3 className="font-display text-[13px] font-semibold text-ink">{children}</h3>
+    <div className="mb-3 flex items-center gap-3">
+      <h3 className="font-display text-sm font-semibold text-ink">{children}</h3>
       <span className="h-px flex-1 bg-line" aria-hidden="true" />
     </div>
   )
@@ -187,12 +187,12 @@ function ValueSummary({
 }) {
   if (p.type === 'percent_off') {
     return (
-      <div className="space-y-0.5">
-        <p className="num text-[13px] font-semibold text-ink">
+      <div className="space-y-1">
+        <p className="num text-sm font-semibold text-ink">
           {fill(s.value.percent, { percent: formatPercentBp(p.percentBp, 2, lang) })}
         </p>
         {p.minQty > 1 ? (
-          <p className="text-[11px] leading-4 text-muted">
+          <p className="text-xs text-muted">
             {fill(s.value.minQtyHint, { n: formatNumber(p.minQty, 0, 0, lang) })}
           </p>
         ) : null}
@@ -201,13 +201,13 @@ function ValueSummary({
   }
   if (p.type === 'amount_off') {
     return (
-      <div className="space-y-0.5">
-        <p className="num text-[13px] font-semibold text-ink">
+      <div className="space-y-1">
+        <p className="num text-sm font-semibold text-ink">
           {formatMoney(-p.amountUsdCents, 'USD', lang)}
         </p>
-        <p className="text-[11px] leading-4 text-muted">{s.value.perUnit}</p>
+        <p className="text-xs text-muted">{s.value.perUnit}</p>
         {p.minQty > 1 ? (
-          <p className="text-[11px] leading-4 text-muted">
+          <p className="text-xs text-muted">
             {fill(s.value.minQtyHint, { n: formatNumber(p.minQty, 0, 0, lang) })}
           </p>
         ) : null}
@@ -215,7 +215,7 @@ function ValueSummary({
     )
   }
   return (
-    <p className="num text-[13px] font-semibold text-ink">
+    <p className="num text-sm font-semibold text-ink">
       {fill(s.value.buyGet, {
         buy: formatNumber(p.buyQty, 0, 0, lang),
         get: formatNumber(p.getQty, 0, 0, lang),
@@ -234,19 +234,19 @@ function PeriodSummary({
   s: PromotionsStrings
 }) {
   if (p.startsAt === null && p.endsAt === null) {
-    return <span className="text-[12.5px] text-muted">{s.period.always}</span>
+    return <span className="text-xs text-muted">{s.period.always}</span>
   }
   return (
-    <div className="space-y-0.5">
+    <div className="space-y-1">
       {p.startsAt !== null ? (
-        <p className="text-[12px] leading-5 text-ink">
+        <p className="text-xs text-ink">
           {fill(s.period.from, { date: formatDateTime(p.startsAt, lang) })}
         </p>
       ) : null}
       {p.endsAt !== null ? (
         <p
           className={cn(
-            'text-[12px] leading-5',
+            'text-xs ',
             p.startsAt !== null ? 'text-muted' : 'text-ink',
           )}
         >
@@ -264,28 +264,28 @@ function PromotionsTableSkeleton() {
     <>
       {[0, 1, 2, 3].map((row) => (
         <tr key={row} className="border-t border-line/70">
-          <td className="px-3 py-4">
+          <td className="px-3 py-3">
             <Skeleton className="h-4 w-36" />
-            <Skeleton className="mt-1.5 h-3 w-10" />
+            <Skeleton className="mt-2 h-3 w-10" />
           </td>
-          <td className="px-3 py-4">
-            <Skeleton className="h-5 w-28 rounded-full" />
-            <Skeleton className="mt-1.5 h-3 w-36" />
+          <td className="px-3 py-3">
+            <Skeleton className="h-5 w-28 rounded-control" />
+            <Skeleton className="mt-2 h-3 w-36" />
           </td>
-          <td className="px-3 py-4">
+          <td className="px-3 py-3">
             <Skeleton className="h-4 w-24" />
           </td>
-          <td className="px-3 py-4">
+          <td className="px-3 py-3">
             <Skeleton className="h-4 w-20" />
           </td>
-          <td className="px-3 py-4">
+          <td className="px-3 py-3">
             <Skeleton className="h-4 w-32" />
           </td>
-          <td className="px-3 py-4">
-            <Skeleton className="h-5 w-20 rounded-full" />
+          <td className="px-3 py-3">
+            <Skeleton className="h-5 w-20 rounded-control" />
             <Skeleton className="mt-2 h-5 w-16" />
           </td>
-          <td className="px-3 py-4">
+          <td className="px-3 py-3">
             <Skeleton className="ms-auto h-8 w-16" />
           </td>
         </tr>
@@ -439,7 +439,7 @@ export function PromotionsPage() {
   const now = Date.now()
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1400px]">
         <PageHeader
           title={s.title}
@@ -456,30 +456,30 @@ export function PromotionsPage() {
 
         <div
           role="note"
-          className="mb-4 flex items-start gap-3 rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3"
+          className="mb-4 flex items-start gap-3 rounded-card border border-line bg-surface-2 px-4 py-3"
         >
-          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface/80 text-brand">
+          <span className="mt-1 flex size-8 shrink-0 items-center justify-center rounded-control bg-surface/80 text-brand">
             <Info className="size-4" />
           </span>
           <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-ink">{s.info.title}</p>
-            <p className="mt-0.5 text-[12.5px] leading-6 text-ink/75">{s.info.body}</p>
+            <p className="text-sm font-semibold text-ink">{s.info.title}</p>
+            <p className="mt-1 text-xs text-ink/75">{s.info.body}</p>
           </div>
         </div>
 
         {promosError !== null && promoData !== null ? (
           <div
             role="alert"
-            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-2.5 text-[12px] text-danger"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
           >
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-2">
               <CircleAlert className="size-4 shrink-0" />
               {fill(s.refreshError, { message: promosError })}
             </span>
             <Button
               variant="ghost"
               size="sm"
-              icon={<RefreshCw className="size-3.5" />}
+              icon={<RefreshCw className="size-4" />}
               onClick={() => void reloadPromos()}
               className="h-8 text-danger hover:bg-danger-soft"
             >
@@ -491,7 +491,7 @@ export function PromotionsPage() {
         {fatalError ? (
           <Card>
             <EmptyState
-              icon={<TriangleAlert className="size-6" />}
+              icon={<TriangleAlert className="size-4" />}
               title={s.loadErrorTitle}
               description={promosError ?? undefined}
               action={
@@ -507,9 +507,9 @@ export function PromotionsPage() {
           </Card>
         ) : (
           <Card className="overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-4 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-4 sm:px-4">
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-[16px] font-semibold text-ink">
+                <h2 className="font-display text-base font-semibold text-ink">
                   {s.list.title}
                 </h2>
                 <Badge tone="neutral" className="num">
@@ -520,7 +520,7 @@ export function PromotionsPage() {
 
             {!showSkeleton && promotions.length === 0 ? (
               <EmptyState
-                icon={<BadgePercent className="size-6" />}
+                icon={<BadgePercent className="size-4" />}
                 title={s.empty.title}
                 description={s.empty.description}
                 action={
@@ -536,46 +536,46 @@ export function PromotionsPage() {
               <div className="thin-scroll overflow-x-auto">
                 <table className="w-full min-w-[1060px] text-start text-sm">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-start font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-start font-medium"
                       >
                         {s.table.colName}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-start font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-start font-medium"
                       >
                         {s.table.colType}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-start font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-start font-medium"
                       >
                         {s.table.colTarget}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-start font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-start font-medium"
                       >
                         {s.table.colValue}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-start font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-start font-medium"
                       >
                         {s.table.colPeriod}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-start font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-start font-medium"
                       >
                         {s.table.colStatus}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-end font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-end font-medium"
                       >
                         {s.table.colActions}
                       </th>
@@ -594,39 +594,39 @@ export function PromotionsPage() {
                             key={p.id}
                             className="border-t border-line/70 align-middle transition-colors hover:bg-surface-2/50"
                           >
-                            <td className="px-3 py-3.5 align-middle">
+                            <td className="px-3 py-3 align-middle">
                               <p
-                                className="max-w-[240px] truncate text-[13px] font-medium text-ink"
+                                className="max-w-[240px] truncate text-sm font-medium text-ink"
                                 title={p.name}
                               >
                                 {p.name}
                               </p>
-                              <p className="num mt-0.5 text-[11px] leading-4 text-muted">
+                              <p className="num mt-1 text-xs text-muted">
                                 #{p.id}
                               </p>
                             </td>
-                            <td className="px-3 py-3.5 align-middle">
+                            <td className="px-3 py-3 align-middle">
                               <Badge tone="brand">{s.types[p.type]}</Badge>
-                              <p className="mt-1 max-w-[215px] text-[11.5px] leading-5 text-muted">
+                              <p className="mt-1 max-w-[215px] text-xs text-muted">
                                 {s.typeDescriptions[p.type]}
                               </p>
                             </td>
-                            <td className="px-3 py-3.5 align-middle">
+                            <td className="px-3 py-3 align-middle">
                               <p
-                                className="max-w-[200px] truncate text-[12.5px] text-ink"
+                                className="max-w-[200px] truncate text-xs text-ink"
                                 title={target}
                               >
                                 {target}
                               </p>
                             </td>
-                            <td className="px-3 py-3.5 align-middle">
+                            <td className="px-3 py-3 align-middle">
                               <ValueSummary p={p} lang={lang} s={s} />
                             </td>
-                            <td className="px-3 py-3.5 align-middle">
+                            <td className="px-3 py-3 align-middle">
                               <PeriodSummary p={p} lang={lang} s={s} />
                             </td>
-                            <td className="px-3 py-3.5 align-middle">
-                              <div className="flex flex-col items-start gap-1.5">
+                            <td className="px-3 py-3 align-middle">
+                              <div className="flex flex-col items-start gap-2">
                                 <Badge tone={STATUS_TONE[status]} dot>
                                   {s.status[status]}
                                 </Badge>
@@ -639,18 +639,18 @@ export function PromotionsPage() {
                                   />
                                   {editingRow ? (
                                     <LoaderCircle
-                                      className="size-3.5 animate-spin text-muted"
+                                      className="size-4 animate-spin text-muted"
                                       aria-hidden="true"
                                     />
                                   ) : (
-                                    <span className="text-[11.5px] text-muted">
+                                    <span className="text-xs text-muted">
                                       {s.table.enabledLabel}
                                     </span>
                                   )}
                                 </span>
                               </div>
                             </td>
-                            <td className="px-3 py-3.5 align-middle">
+                            <td className="px-3 py-3 align-middle">
                               <div className="flex items-center justify-end gap-1">
                                 <Button
                                   variant="ghost"
@@ -717,7 +717,7 @@ export function PromotionsPage() {
             <p className="font-medium text-ink">
               {fill(s.deleteDialog.message, { name: deleteTarget.name })}
             </p>
-            <p className="text-[12.5px] leading-6 text-muted">{s.deleteDialog.warning}</p>
+            <p className="text-xs text-muted">{s.deleteDialog.warning}</p>
           </div>
         ) : null}
       </ConfirmDialog>
@@ -1023,11 +1023,11 @@ function PromotionFormModal({
       dismissible={!saving}
       title={isEdit ? s.form.editTitle : s.form.createTitle}
       description={isEdit ? s.form.editDesc : s.form.createDesc}
-      icon={isEdit ? <Pencil className="size-5" /> : <BadgePercent className="size-5" />}
+      icon={isEdit ? <Pencil className="size-4" /> : <BadgePercent className="size-4" />}
       closeLabel={s.form.cancel}
       footer={
         <>
-          <p className="me-auto hidden text-[11.5px] text-muted sm:block">
+          <p className="me-auto hidden text-xs text-muted sm:block">
             {s.form.requiredNote}
           </p>
           <Button variant="secondary" onClick={handleClose} disabled={saving}>
@@ -1048,7 +1048,7 @@ function PromotionFormModal({
         id="promotion-form"
         onSubmit={(e) => void handleSubmit(e)}
         noValidate
-        className="space-y-5"
+        className="space-y-4"
       >
         <section>
           <SectionTitle>{s.form.sectionBasics}</SectionTitle>
@@ -1071,8 +1071,8 @@ function PromotionFormModal({
         <section>
           <SectionTitle>{s.form.sectionRules}</SectionTitle>
           <div className="space-y-4">
-            <div className="space-y-1.5">
-              <p className="text-[12.5px] font-medium text-ink">{s.form.typeLabel}</p>
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-ink">{s.form.typeLabel}</p>
               <Segmented<PromotionType>
                 fullWidth
                 value={type}
@@ -1083,11 +1083,11 @@ function PromotionFormModal({
                   { value: 'buy_x_get_y', label: s.types.buy_x_get_y },
                 ]}
               />
-              <p className="text-[11.5px] leading-5 text-muted">{s.typeDescriptions[type]}</p>
+              <p className="text-xs text-muted">{s.typeDescriptions[type]}</p>
             </div>
 
-            <div className="space-y-1.5">
-              <p className="text-[12.5px] font-medium text-ink">{s.form.targetTypeLabel}</p>
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-ink">{s.form.targetTypeLabel}</p>
               <Segmented<PromotionTargetType>
                 fullWidth
                 value={targetType}
@@ -1101,7 +1101,7 @@ function PromotionFormModal({
             </div>
 
             {targetType === 'product' ? (
-              <div className="space-y-2.5 rounded-2xl border border-line bg-surface-2/40 p-3.5">
+              <div className="space-y-3 rounded-card border border-line bg-surface-2/40 p-4">
                 {products.length > 6 ? (
                   <Input
                     leading={<Search className="size-4" />}
@@ -1157,7 +1157,7 @@ function PromotionFormModal({
             ) : null}
 
             {targetType === 'category' ? (
-              <div className="rounded-2xl border border-line bg-surface-2/40 p-3.5">
+              <div className="rounded-card border border-line bg-surface-2/40 p-4">
                 <Field
                   label={s.form.categoryLabel}
                   required
@@ -1190,7 +1190,7 @@ function PromotionFormModal({
             ) : null}
 
             {targetType === 'all' ? (
-              <p className="rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3 text-[12px] leading-5 text-muted">
+              <p className="rounded-card border border-line bg-surface-2/40 px-4 py-3 text-xs text-muted">
                 {s.form.targetAllHint}
               </p>
             ) : null}
@@ -1215,7 +1215,7 @@ function PromotionFormModal({
                     inputMode="decimal"
                     dir="ltr"
                     className="num text-start"
-                    trailing={<span className="text-[12px] font-medium text-muted">%</span>}
+                    trailing={<span className="text-xs font-medium text-muted">%</span>}
                     invalid={!!errors.percent}
                     autoComplete="off"
                   />
@@ -1241,7 +1241,7 @@ function PromotionFormModal({
                     inputMode="decimal"
                     dir="ltr"
                     className="num text-start"
-                    leading={<span className="text-[12px] font-medium text-muted">$</span>}
+                    leading={<span className="text-xs font-medium text-muted">$</span>}
                     invalid={!!errors.amount}
                     autoComplete="off"
                   />
@@ -1319,7 +1319,7 @@ function PromotionFormModal({
             </div>
 
             {type === 'buy_x_get_y' ? (
-              <p className="text-[11.5px] leading-5 text-muted">{buyGetHint}</p>
+              <p className="text-xs text-muted">{buyGetHint}</p>
             ) : null}
           </div>
         </section>
@@ -1327,15 +1327,15 @@ function PromotionFormModal({
         <section>
           <SectionTitle>{s.form.sectionSchedule}</SectionTitle>
           <div className="space-y-4">
-            <div className="flex items-start justify-between gap-4 rounded-2xl border border-line bg-surface-2/40 px-4 py-3">
+            <div className="flex items-start justify-between gap-4 rounded-card border border-line bg-surface-2/40 px-4 py-3">
               <div className="min-w-0">
                 <label
                   htmlFor="promotion-active"
-                  className="text-[12.5px] font-medium text-ink"
+                  className="text-xs font-medium text-ink"
                 >
                   {s.form.activeLabel}
                 </label>
-                <p className="mt-0.5 text-[11.5px] leading-5 text-muted">
+                <p className="mt-1 text-xs text-muted">
                   {s.form.activeHint}
                 </p>
               </div>
@@ -1383,9 +1383,9 @@ function PromotionFormModal({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11.5px] leading-5 text-muted">{s.form.scheduleHint}</p>
+              <p className="text-xs text-muted">{s.form.scheduleHint}</p>
               {previewStatus ? (
-                <span className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted">
+                <span className="inline-flex shrink-0 items-center gap-2 text-xs text-muted">
                   {s.form.statusPreview}
                   <Badge tone={STATUS_TONE[previewStatus]} dot>
                     {s.status[previewStatus]}

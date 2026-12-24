@@ -88,7 +88,7 @@ export function SupplierFormModal({
       dismissible={!saving}
       title={isEdit ? s.form.editTitle : s.form.createTitle}
       description={isEdit ? s.form.editDescription : s.form.createDescription}
-      icon={isEdit ? <Pencil className="size-5" /> : <Building2 className="size-5" />}
+      icon={isEdit ? <Pencil className="size-4" /> : <Building2 className="size-4" />}
       closeLabel={strings.common.close}
       footer={
         <>
@@ -134,7 +134,7 @@ export function SupplierFormModal({
               id="supplier-phone"
               dir="ltr"
               inputMode="tel"
-              className="num text-left"
+              className="num text-start"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder={s.form.phonePlaceholder}
@@ -147,7 +147,7 @@ export function SupplierFormModal({
               id="supplier-email"
               dir="ltr"
               type="email"
-              className="text-left"
+              className="text-start"
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value)

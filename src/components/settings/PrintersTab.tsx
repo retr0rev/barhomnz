@@ -329,16 +329,16 @@ export function PrintersTab({
   return (
     <div className="space-y-4">
       {/* Receipt printer */}
-      <Card className="p-5 sm:p-6">
+      <Card className="p-4 sm:p-6">
         <CardHeader
           title={s.printers.receiptTitle}
           subtitle={s.printers.receiptSubtitle}
-          icon={<Printer className="size-5" />}
+          icon={<Printer className="size-4" />}
         />
         <form
           onSubmit={(event) => void handleReceiptSubmit(event)}
           noValidate
-          className="mt-5 space-y-5"
+          className="mt-4 space-y-4"
         >
           <ToggleRow
             label={s.printers.enabledLabel}
@@ -375,7 +375,7 @@ export function PrintersTab({
                   <Input
                     id="printer-host"
                     dir="ltr"
-                    className="text-start font-mono text-[12.5px]"
+                    className="text-start font-mono text-xs"
                     autoComplete="off"
                     maxLength={120}
                     value={receiptForm.printerHost}
@@ -436,7 +436,7 @@ export function PrintersTab({
                     type="button"
                     variant="secondary"
                     size="sm"
-                    icon={<RefreshCw className="size-3.5" />}
+                    icon={<RefreshCw className="size-4" />}
                     loading={printersLoading}
                     onClick={() => void loadPrinters()}
                   >
@@ -539,11 +539,11 @@ export function PrintersTab({
       </Card>
 
       {/* Test actions */}
-      <Card className="p-5 sm:p-6">
+      <Card className="p-4 sm:p-6">
         <CardHeader
           title={s.printers.testTitle}
           subtitle={s.printers.testSubtitle}
-          icon={<Play className="size-5" />}
+          icon={<Play className="size-4" />}
         />
         <div className="mt-4 flex flex-wrap gap-2">
           <Button
@@ -568,7 +568,7 @@ export function PrintersTab({
         {actionError ? (
           <p
             role="alert"
-            className="mt-4 rounded-xl bg-danger-soft px-3 py-2 text-[12.5px] leading-5 text-danger ring-1 ring-inset ring-danger/20"
+            className="mt-4 rounded-control bg-danger-soft px-3 py-2 text-xs text-danger ring-1 ring-inset ring-danger/20"
           >
             {actionError}
           </p>
@@ -576,16 +576,16 @@ export function PrintersTab({
       </Card>
 
       {/* Label printer */}
-      <Card className="p-5 sm:p-6">
+      <Card className="p-4 sm:p-6">
         <CardHeader
           title={s.printers.labelsTitle}
           subtitle={s.printers.labelsSubtitle}
-          icon={<Tag className="size-5" />}
+          icon={<Tag className="size-4" />}
         />
         <form
           onSubmit={(event) => void handleLabelSubmit(event)}
           noValidate
-          className="mt-5 space-y-5"
+          className="mt-4 space-y-4"
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
@@ -602,7 +602,7 @@ export function PrintersTab({
                 value={labelForm.labelWidthMm}
                 onChange={(event) => setLabelField('labelWidthMm', event.target.value)}
                 invalid={Boolean(labelErrors.labelWidthMm)}
-                trailing={<span className="text-[12px] text-muted">mm</span>}
+                trailing={<span className="text-xs text-muted">mm</span>}
               />
             </Field>
             <Field
@@ -619,7 +619,7 @@ export function PrintersTab({
                 value={labelForm.labelHeightMm}
                 onChange={(event) => setLabelField('labelHeightMm', event.target.value)}
                 invalid={Boolean(labelErrors.labelHeightMm)}
-                trailing={<span className="text-[12px] text-muted">mm</span>}
+                trailing={<span className="text-xs text-muted">mm</span>}
               />
             </Field>
           </div>

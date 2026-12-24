@@ -1,4 +1,4 @@
-/**
+﻿/**
  * POS customer picker (Barhomnz 4.1).
  *
  * Searchable customer list backed by `customersApi.list({ query })` with an
@@ -147,7 +147,7 @@ export function CustomerPickerModal({
       onClose={onClose}
       title={picker.title}
       description={picker.description}
-      icon={<Users className="size-5" />}
+      icon={<Users className="size-4" />}
       size="md"
       dismissible={!creating}
       closeLabel={s.common.close}
@@ -179,7 +179,7 @@ export function CustomerPickerModal({
               {s.common.close}
             </Button>
             <Button
-              variant="soft"
+              variant="primary"
               icon={<Plus className="size-4" />}
               onClick={() => setQuickAddOpen(true)}
             >
@@ -197,7 +197,7 @@ export function CustomerPickerModal({
             void submitQuickAdd()
           }}
         >
-          <p className="text-[12.5px] font-medium text-ink">{picker.quickAddTitle}</p>
+          <p className="text-sm font-medium text-ink">{picker.quickAddTitle}</p>
           <Field label={picker.name} required error={createErrors.name}>
             <Input
               autoFocus
@@ -258,7 +258,7 @@ export function CustomerPickerModal({
           {createError ? (
             <div
               role="alert"
-              className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-[12px] text-danger"
+              className="rounded-control bg-danger-soft px-4 py-3 text-xs text-danger"
             >
               {createError}
             </div>
@@ -281,24 +281,25 @@ export function CustomerPickerModal({
                   aria-label={picker.clearSearchAria}
                   title={picker.clearSearchAria}
                   onClick={() => setQuery('')}
-                  className="flex size-5 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+                  className="flex size-8 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <X className="size-3.5" />
+                  <X className="size-4" />
                 </button>
-              ) : null
+              ) : undefined
             }
+            className={cn(query && 'pe-10')}
           />
 
           {loadingInitial ? (
             <div className="space-y-2">
               {[0, 1, 2, 3].map((index) => (
-                <Skeleton key={index} className="h-[58px] w-full rounded-2xl" />
+                <Skeleton key={index} className="h-16 w-full rounded-card" />
               ))}
             </div>
           ) : error && rows.length === 0 ? (
             <EmptyState
               compact
-              icon={<TriangleAlert className="size-5" />}
+              icon={<TriangleAlert className="size-4" />}
               title={picker.loadError}
               description={error}
               action={
@@ -313,7 +314,7 @@ export function CustomerPickerModal({
           ) : rows.length === 0 ? (
             <EmptyState
               compact
-              icon={<Users className="size-5" />}
+              icon={<Users className="size-4" />}
               title={trimmedQuery ? picker.noMatch : picker.empty}
               description={trimmedQuery ? picker.noMatchDesc : picker.emptyDesc}
               action={
@@ -358,38 +359,38 @@ export function CustomerPickerModal({
                     onClick={() => onSelect(customer)}
                     aria-label={fill(picker.pickAria, { name: customer.name })}
                     className={cn(
-                      'flex w-full items-start justify-between gap-3 rounded-2xl border px-3.5 py-3 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'flex w-full items-start justify-between gap-3 rounded-card border p-4 text-start transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
                       selected
-                        ? 'border-brand bg-brand-soft'
-                        : 'border-line bg-surface hover:border-brand/30 hover:bg-surface-2',
+                        ? 'border-accent bg-accent-soft'
+                        : 'border-line bg-surface hover:border-line-strong hover:bg-surface-2',
                     )}
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-[13px] font-semibold text-ink">
+                      <div className="flex items-center gap-1">
+                        <span className="truncate text-sm font-semibold text-ink">
                           {customer.name}
                         </span>
                         {selected ? (
-                          <CircleCheck className="size-3.5 shrink-0 text-brand" />
+                          <CircleCheck className="size-4 shrink-0 text-accent" />
                         ) : null}
                       </div>
-                      <p className="mt-0.5 truncate text-[11.5px] text-muted">
+                      <p className="mt-1 truncate text-xs text-muted">
                         {contact || picker.noContact}
                       </p>
                     </div>
                     <div className="shrink-0 text-end">
                       <p
                         className={cn(
-                          'num whitespace-nowrap text-[12.5px] font-semibold',
+                          'num whitespace-nowrap text-sm font-semibold',
                           balance > 0 ? 'text-warning' : 'text-muted',
                         )}
                       >
                         {formatMoney(balance, 'USD', lang)}
                       </p>
-                      <p className="text-[10px] text-muted">{picker.balanceLabel}</p>
+                      <p className="text-xs text-muted">{picker.balanceLabel}</p>
                       <p
                         className={cn(
-                          'num whitespace-nowrap text-[10px]',
+                          'num whitespace-nowrap text-xs',
                           overLimit ? 'font-semibold text-danger' : 'text-muted',
                         )}
                       >
@@ -400,7 +401,7 @@ export function CustomerPickerModal({
                           : picker.noLimit}
                       </p>
                       {termDays > 0 ? (
-                        <p className="whitespace-nowrap text-[10px] text-muted">
+                        <p className="whitespace-nowrap text-xs text-muted">
                           {fill(picker.paymentTerm, { days: termDays })}
                         </p>
                       ) : null}
@@ -417,3 +418,4 @@ export function CustomerPickerModal({
 }
 
 export default CustomerPickerModal
+

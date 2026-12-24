@@ -139,7 +139,7 @@ export function CollectDebtModal({
       onClose={onClose}
       title={s.collect.title}
       description={s.collect.description}
-      icon={<HandCoins className="size-5" />}
+      icon={<HandCoins className="size-4" />}
       size="md"
       dismissible={!submitting}
       closeLabel={s.close}
@@ -168,14 +168,14 @@ export function CollectDebtModal({
         }}
       >
         {customer ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface-2 px-4 py-3">
             <div className="min-w-0">
-              <p className="text-[11.5px] text-muted">{s.collect.customer}</p>
-              <p className="truncate text-[14px] font-semibold text-ink">{customer.name}</p>
+              <p className="text-xs text-muted">{s.collect.customer}</p>
+              <p className="truncate text-sm font-semibold text-ink">{customer.name}</p>
             </div>
             <div className="text-end">
-              <p className="text-[11.5px] text-muted">{s.collect.currentBalance}</p>
-              <p className="num font-display text-[18px] font-semibold text-ink">
+              <p className="text-xs text-muted">{s.collect.currentBalance}</p>
+              <p className="num font-display text-base font-semibold text-ink">
                 {balanceText}
               </p>
             </div>
@@ -185,9 +185,9 @@ export function CollectDebtModal({
         {currentBalance <= 0 ? (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-warning/25 bg-warning-soft px-3.5 py-2.5 text-[12px] text-warning"
+            className="flex items-start gap-3 rounded-control border border-warning/25 bg-warning-soft px-4 py-3 text-xs text-warning"
           >
-            <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+            <TriangleAlert className="mt-1 size-4 shrink-0" />
             <span>{s.collect.noDebt}</span>
           </div>
         ) : null}
@@ -204,8 +204,8 @@ export function CollectDebtModal({
             }}
             placeholder={s.collect.amountPlaceholder}
             aria-label={s.collect.amountLabel}
-            trailing={<span className="text-[11px] font-medium text-muted">$</span>}
-            className="num h-12 text-[18px] font-semibold"
+            trailing={<span className="text-xs font-medium text-muted">$</span>}
+            className="num h-12 text-base font-semibold"
             invalid={Boolean(amountError)}
             disabled={currentBalance <= 0}
           />
@@ -224,7 +224,7 @@ export function CollectDebtModal({
               {s.collect.fullBalance}
             </Button>
             {amountValid ? (
-              <span className="num text-[12px] font-medium text-success">
+              <span className="num text-xs font-medium text-success">
                 {fill(s.collect.remainingHint, {
                   balance: formatMoney(currentBalance - parsedAmount, 'USD', lang),
                 })}
@@ -260,14 +260,14 @@ export function CollectDebtModal({
           </Field>
         </div>
 
-        <p className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-[11.5px] leading-5 text-muted">
+        <p className="rounded-control bg-surface-2 px-4 py-3 text-xs text-muted">
           {s.collect.shiftHint}
         </p>
 
         {error ? (
           <div
             role="alert"
-            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-[12px] text-danger"
+            className="rounded-control bg-danger-soft px-4 py-3 text-xs text-danger"
           >
             {error}
           </div>

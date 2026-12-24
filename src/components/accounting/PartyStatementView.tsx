@@ -119,12 +119,12 @@ function MetricTile({
     accent: 'text-accent',
   }
   return (
-    <div className="rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3">
-      <p className="text-[11.5px] font-medium text-muted">{label}</p>
-      <p className={`num mt-1 font-display text-[18px] font-semibold leading-7 ${toneClass[tone]}`}>
+    <div className="rounded-card border border-line bg-surface-2/40 px-4 py-3">
+      <p className="text-xs font-medium text-muted">{label}</p>
+      <p className={`num mt-1 font-display text-base font-semibold ${toneClass[tone]}`}>
         {value}
       </p>
-      {hint ? <p className="mt-0.5 text-[11px] leading-4 text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
     </div>
   )
 }
@@ -169,11 +169,11 @@ function ItemsTable({
   if (items.length === 0) return null
   return (
     <div className="mt-2">
-      <p className="mb-1.5 text-[11.5px] font-semibold text-ink">{s.statement.itemsTitle}</p>
-      <div className="thin-scroll overflow-x-auto rounded-xl border border-line">
+      <p className="mb-2 text-xs font-semibold text-ink">{s.statement.itemsTitle}</p>
+      <div className="thin-scroll overflow-x-auto rounded-control border border-line">
         <table className="w-full min-w-[640px] text-start text-sm">
           <thead>
-            <tr className="bg-surface-2/70 text-[11px] text-muted">
+            <tr className="bg-surface-2/70 text-xs text-muted">
               <th scope="col" className="whitespace-nowrap px-3 py-2 text-start font-medium">
                 {s.statement.itemThSku}
               </th>
@@ -204,22 +204,22 @@ function ItemsTable({
               )
               return (
                 <tr key={`${item.sku ?? 'item'}-${index}`} className="border-t border-line/70">
-                  <td className="num whitespace-nowrap px-3 py-2 text-[11.5px] text-muted">
+                  <td className="num whitespace-nowrap px-3 py-2 text-xs text-muted">
                     {item.sku || '—'}
                   </td>
-                  <td className="px-3 py-2 text-[12px] text-ink">{name}</td>
-                  <td className="num whitespace-nowrap px-3 py-2 text-end text-[12px] text-ink">
+                  <td className="px-3 py-2 text-xs text-ink">{name}</td>
+                  <td className="num whitespace-nowrap px-3 py-2 text-end text-xs text-ink">
                     {formatNumber(item.qty, 3, 0, lang)}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-[12px] text-muted">
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted">
                     {item.unit || '—'}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2 text-end text-[12px] text-ink">
+                  <td className="num whitespace-nowrap px-3 py-2 text-end text-xs text-ink">
                     {unitAmount === null || unitAmount === undefined
                       ? '—'
                       : formatUsd(unitAmount, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2 text-end text-[12px] font-medium text-ink">
+                  <td className="num whitespace-nowrap px-3 py-2 text-end text-xs font-medium text-ink">
                     {formatUsd(item.lineTotalUsdCents, lang)}
                   </td>
                 </tr>
@@ -244,22 +244,22 @@ function StatementDetailPanel({
   if (isSaleDetail(detail)) {
     const payments = Array.isArray(detail.payments) ? detail.payments : []
     return (
-      <div className="space-y-1 rounded-2xl border border-line bg-surface p-3.5">
+      <div className="space-y-1 rounded-card border border-line bg-surface p-4">
         {detail.customerName?.trim() ? (
-          <p className="text-[11.5px] text-muted">
+          <p className="text-xs text-muted">
             {fill(s.statement.saleCustomer, { name: detail.customerName.trim() })}
           </p>
         ) : null}
         <ItemsTable detail={detail} lang={lang} s={s} />
         {payments.length > 0 ? (
           <div className="mt-3">
-            <p className="mb-1.5 text-[11.5px] font-semibold text-ink">
+            <p className="mb-2 text-xs font-semibold text-ink">
               {s.statement.paymentsTitle}
             </p>
-            <div className="thin-scroll overflow-x-auto rounded-xl border border-line">
+            <div className="thin-scroll overflow-x-auto rounded-control border border-line">
               <table className="w-full min-w-[420px] text-start text-sm">
                 <thead>
-                  <tr className="bg-surface-2/70 text-[11px] text-muted">
+                  <tr className="bg-surface-2/70 text-xs text-muted">
                     <th scope="col" className="whitespace-nowrap px-3 py-2 text-start font-medium">
                       {s.statement.paymentThMethod}
                     </th>
@@ -277,16 +277,16 @@ function StatementDetailPanel({
                 <tbody>
                   {payments.map((payment, index) => (
                     <tr key={index} className="border-t border-line/70">
-                      <td className="whitespace-nowrap px-3 py-2 text-[12px] text-ink">
+                      <td className="whitespace-nowrap px-3 py-2 text-xs text-ink">
                         {paymentMethodText(payment.method, s)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-[12px] text-muted">
+                      <td className="whitespace-nowrap px-3 py-2 text-xs text-muted">
                         {payment.currency || 'USD'}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-2 text-end text-[12px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-2 text-end text-xs text-ink">
                         {currencySafeText(payment.amountMinor, payment.currency, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-2 text-end text-[12px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-2 text-end text-xs text-ink">
                         {formatUsd(payment.usdCents, lang)}
                       </td>
                     </tr>
@@ -302,9 +302,9 @@ function StatementDetailPanel({
 
   if (isPurchaseDetail(detail)) {
     return (
-      <div className="space-y-1 rounded-2xl border border-line bg-surface p-3.5">
+      <div className="space-y-1 rounded-card border border-line bg-surface p-4">
         {detail.supplierName?.trim() ? (
-          <p className="text-[11.5px] text-muted">
+          <p className="text-xs text-muted">
             {fill(s.statement.purchaseSupplier, { name: detail.supplierName.trim() })}
           </p>
         ) : null}
@@ -342,15 +342,15 @@ function StatementDetailPanel({
       })
     }
     return (
-      <div className="rounded-2xl border border-line bg-surface p-3.5">
+      <div className="rounded-card border border-line bg-surface p-4">
         <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {tiles.map((tile, index) => (
             <div
               key={`${tile.label}-${index}`}
-              className="rounded-xl border border-line bg-surface-2/40 px-3 py-2"
+              className="rounded-control border border-line bg-surface-2/40 px-3 py-2"
             >
-              <dt className="text-[10.5px] text-muted">{tile.label}</dt>
-              <dd className="mt-0.5 whitespace-pre-wrap text-[12px] font-medium text-ink">
+              <dt className="text-xs text-muted">{tile.label}</dt>
+              <dd className="mt-1 whitespace-pre-wrap text-xs font-medium text-ink">
                 {tile.value}
               </dd>
             </div>
@@ -409,7 +409,7 @@ export function PartyStatementView({
 
   if (inputInvalid) {
     return (
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <InlineAlert tone="danger">
           {dateInvalid ? s.statement.invalidDate : rangeInvalid ? s.statement.invalidRange : s.statement.invalidRange}
         </InlineAlert>
@@ -420,11 +420,11 @@ export function PartyStatementView({
   if (loading && data === null) {
     return (
       <Card className="overflow-hidden">
-        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="skeleton h-6 w-48" />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="skeleton h-20 rounded-2xl" />
+              <div key={i} className="skeleton h-20 rounded-card" />
             ))}
           </div>
         </div>
@@ -499,11 +499,11 @@ export function PartyStatementView({
         />
       ) : null}
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <CardHeader
           title={s.statement.title}
           subtitle={`${data.party.name} · ${partyTypeLabel} · ${periodLabel}`}
-          icon={<FileText className="size-5" />}
+          icon={<FileText className="size-4" />}
           action={
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button
@@ -529,19 +529,19 @@ export function PartyStatementView({
           }
         />
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface-2/40 px-4 py-3">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[13px] font-semibold text-ink">{data.party.name}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-ink">{data.party.name}</span>
               <Badge tone={data.partyType === 'customer' ? 'info' : 'warning'}>
                 {partyTypeLabel}
               </Badge>
             </div>
-            <p className="mt-1 text-[11.5px] leading-5 text-muted">
+            <p className="mt-1 text-xs text-muted">
               {contactParts.length > 0 ? contactParts.join(' · ') : s.statement.contactNone}
             </p>
           </div>
-          <p className="text-[11px] text-muted">
+          <p className="text-xs text-muted">
             {data.partyType === 'customer'
               ? s.statement.balanceConventionCustomer
               : s.statement.balanceConventionSupplier}
@@ -578,7 +578,7 @@ export function PartyStatementView({
             className="mt-4"
           >
             <span className="block font-semibold">{s.statement.reconciliationTitle}</span>
-            <span className="block text-[12px] leading-6">{reconciliationText}</span>
+            <span className="block text-xs">{reconciliationText}</span>
           </InlineAlert>
         ) : legacyStored !== null ? (
           <InlineAlert tone="success" icon={<CheckCircle2 className="size-4" />} className="mt-4">
@@ -590,7 +590,7 @@ export function PartyStatementView({
       <Card className="overflow-hidden">
         {data.rows.length === 0 ? (
           <EmptyState
-            icon={<FileText className="size-6" />}
+            icon={<FileText className="size-4" />}
             title={s.statement.noRowsTitle}
             description={s.statement.noRowsDescription}
           />
@@ -598,26 +598,26 @@ export function PartyStatementView({
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[980px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="w-10 px-3 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="w-10 px-3 py-3 text-start font-medium">
                     <span className="sr-only">{s.statement.expandRow}</span>
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.statement.thDate}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.statement.thDocument}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.statement.thDescription}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.statement.thDebit}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {s.statement.thCredit}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                     {s.statement.thRunning}
                   </th>
                 </tr>
@@ -638,7 +638,7 @@ export function PartyStatementView({
                   return (
                     <Fragment key={rowKey}>
                       <tr className="border-t border-line/70 align-top transition-colors hover:bg-surface-2/50">
-                        <td className="px-2 py-2.5 align-top">
+                        <td className="px-2 py-3 align-top">
                           {hasDetail ? (
                             <button
                               type="button"
@@ -646,7 +646,7 @@ export function PartyStatementView({
                               aria-expanded={isOpen}
                               aria-label={isOpen ? s.statement.collapseRow : s.statement.expandRow}
                               title={isOpen ? s.statement.collapseRow : s.statement.expandRow}
-                              className="inline-flex size-8 items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="inline-flex size-8 items-center justify-center rounded-control text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               {isOpen ? (
                                 <ChevronDown className="size-4" />
@@ -656,30 +656,30 @@ export function PartyStatementView({
                             </button>
                           ) : null}
                         </td>
-                        <td className="num whitespace-nowrap px-3 py-2.5 text-[12px] text-muted">
+                        <td className="num whitespace-nowrap px-3 py-3 text-xs text-muted">
                           {formatBusinessDate(row.entryDate, lang)}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2.5">
-                          <p className="text-[12.5px] font-medium text-ink">
+                        <td className="whitespace-nowrap px-3 py-3">
+                          <p className="text-xs font-medium text-ink">
                             {statementDocText(row, detail, s)}
                           </p>
-                          <p className="num mt-0.5 text-[11px] text-muted">{row.entryNo}</p>
+                          <p className="num mt-1 text-xs text-muted">{row.entryNo}</p>
                         </td>
-                        <td className="px-3 py-2.5">
-                          <p className="text-[12.5px] text-ink">{row.description}</p>
+                        <td className="px-3 py-3">
+                          <p className="text-xs text-ink">{row.description}</p>
                           {subParts.length > 0 ? (
-                            <p className="mt-0.5 text-[11px] leading-4 text-muted">
+                            <p className="mt-1 text-xs text-muted">
                               {subParts.join(' · ')}
                             </p>
                           ) : null}
                         </td>
-                        <td className="px-3 py-2.5 text-end text-[12.5px]">
+                        <td className="px-3 py-3 text-end text-xs">
                           <MoneyText cents={row.debitUsdCents} lang={lang} />
                         </td>
-                        <td className="px-3 py-2.5 text-end text-[12.5px]">
+                        <td className="px-3 py-3 text-end text-xs">
                           <MoneyText cents={row.creditUsdCents} lang={lang} />
                         </td>
-                        <td className="px-4 py-2.5 text-end text-[12.5px]">
+                        <td className="px-4 py-3 text-end text-xs">
                           <MoneyText cents={row.runningBalanceUsdCents} lang={lang} bold colored />
                         </td>
                       </tr>
@@ -696,18 +696,18 @@ export function PartyStatementView({
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-line bg-surface-2/60">
-                  <td colSpan={4} className="px-4 py-2.5 text-[12px] font-semibold text-ink">
+                  <td colSpan={4} className="px-4 py-3 text-xs font-semibold text-ink">
                     {s.statement.totals}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                     {formatUsd(data.totalDebitUsdCents, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                     {formatUsd(data.totalCreditUsdCents, lang)}
                   </td>
                   <td
                     className={
-                      'num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] font-semibold ' +
+                      'num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold ' +
                       (data.closingBalanceUsdCents < 0 ? 'text-danger' : 'text-ink')
                     }
                   >

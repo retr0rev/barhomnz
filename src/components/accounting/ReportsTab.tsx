@@ -148,12 +148,12 @@ function MetricTile({
   hint?: string
 }) {
   return (
-    <div className="rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3">
-      <p className="text-[11.5px] font-medium text-muted">{label}</p>
-      <p className={`num mt-1 font-display text-[18px] font-semibold leading-7 ${TILE_TONE[tone]}`}>
+    <div className="rounded-card border border-line bg-surface-2/40 px-4 py-3">
+      <p className="text-xs font-medium text-muted">{label}</p>
+      <p className={`num mt-1 font-display text-base font-semibold ${TILE_TONE[tone]}`}>
         {value}
       </p>
-      {hint ? <p className="mt-0.5 text-[11px] leading-4 text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
     </div>
   )
 }
@@ -197,7 +197,7 @@ function ReportCardHeader({
   action?: ReactNode
 }) {
   return (
-    <div className="border-b border-line px-4 py-4 sm:px-5">
+    <div className="border-b border-line px-4 py-4 sm:px-4">
       <CardHeader title={title} subtitle={subtitle} icon={icon} action={action} />
     </div>
   )
@@ -255,13 +255,13 @@ function TrialBalanceView({
       <ReportCardHeader
         title={s.reports.trial.title}
         subtitle={period}
-        icon={<Scale className="size-5" />}
+        icon={<Scale className="size-4" />}
         action={<BalancedBadge balanced={report.balanced} s={s} />}
       />
       {report.rows.length === 0 ? (
         <EmptyState
           compact
-          icon={<Scale className="size-5" />}
+          icon={<Scale className="size-4" />}
           title={s.reports.shared.emptyTitle}
           description={s.reports.shared.emptyDescription}
         />
@@ -269,29 +269,29 @@ function TrialBalanceView({
         <div className="thin-scroll overflow-x-auto">
           <table className="w-full min-w-[1080px] text-start text-sm">
             <thead>
-              <tr className="bg-surface-2/60 text-[11px] text-muted">
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+              <tr className="bg-surface-2/60 text-xs text-muted">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                   {s.reports.shared.code}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                   {s.reports.shared.account}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.reports.trial.thOpeningDebit}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.reports.trial.thOpeningCredit}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.reports.trial.thPeriodDebit}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.reports.trial.thPeriodCredit}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.reports.trial.thClosingDebit}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                   {s.reports.trial.thClosingCredit}
                 </th>
               </tr>
@@ -302,28 +302,28 @@ function TrialBalanceView({
                   key={row.accountId}
                   className="border-t border-line/70 transition-colors hover:bg-surface-2/50"
                 >
-                  <td className="num whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+                  <td className="num whitespace-nowrap px-4 py-3 text-xs text-muted">
                     {row.code}
                   </td>
-                  <td className="px-3 py-2.5 text-[12.5px] font-medium text-ink">
+                  <td className="px-3 py-3 text-xs font-medium text-ink">
                     {localizedPair(row, lang)}
                   </td>
-                  <td className="px-3 py-2.5 text-end text-[12.5px]">
+                  <td className="px-3 py-3 text-end text-xs">
                     <MoneyCell cents={row.openingDebitUsdCents} lang={lang} />
                   </td>
-                  <td className="px-3 py-2.5 text-end text-[12.5px]">
+                  <td className="px-3 py-3 text-end text-xs">
                     <MoneyCell cents={row.openingCreditUsdCents} lang={lang} />
                   </td>
-                  <td className="px-3 py-2.5 text-end text-[12.5px]">
+                  <td className="px-3 py-3 text-end text-xs">
                     <MoneyCell cents={row.periodDebitUsdCents} lang={lang} />
                   </td>
-                  <td className="px-3 py-2.5 text-end text-[12.5px]">
+                  <td className="px-3 py-3 text-end text-xs">
                     <MoneyCell cents={row.periodCreditUsdCents} lang={lang} />
                   </td>
-                  <td className="px-3 py-2.5 text-end text-[12.5px]">
+                  <td className="px-3 py-3 text-end text-xs">
                     <MoneyCell cents={row.closingDebitUsdCents} lang={lang} />
                   </td>
-                  <td className="px-4 py-2.5 text-end text-[12.5px]">
+                  <td className="px-4 py-3 text-end text-xs">
                     <MoneyCell cents={row.closingCreditUsdCents} lang={lang} />
                   </td>
                 </tr>
@@ -333,26 +333,26 @@ function TrialBalanceView({
               <tr className="border-t-2 border-line bg-surface-2/60">
                 <td
                   colSpan={2}
-                  className="whitespace-nowrap px-4 py-2.5 text-[12px] font-semibold text-ink"
+                  className="whitespace-nowrap px-4 py-3 text-xs font-semibold text-ink"
                 >
                   {s.reports.trial.totalsNote}
                 </td>
-                <td className="px-3 py-2.5 text-end text-[12.5px]">
+                <td className="px-3 py-3 text-end text-xs">
                   <MoneyCell cents={totals.openingDebitUsdCents} lang={lang} bold />
                 </td>
-                <td className="px-3 py-2.5 text-end text-[12.5px]">
+                <td className="px-3 py-3 text-end text-xs">
                   <MoneyCell cents={totals.openingCreditUsdCents} lang={lang} bold />
                 </td>
-                <td className="px-3 py-2.5 text-end text-[12.5px]">
+                <td className="px-3 py-3 text-end text-xs">
                   <MoneyCell cents={totals.periodDebitUsdCents} lang={lang} bold />
                 </td>
-                <td className="px-3 py-2.5 text-end text-[12.5px]">
+                <td className="px-3 py-3 text-end text-xs">
                   <MoneyCell cents={totals.periodCreditUsdCents} lang={lang} bold />
                 </td>
-                <td className="px-3 py-2.5 text-end text-[12.5px]">
+                <td className="px-3 py-3 text-end text-xs">
                   <MoneyCell cents={totals.closingDebitUsdCents} lang={lang} bold />
                 </td>
-                <td className="px-4 py-2.5 text-end text-[12.5px]">
+                <td className="px-4 py-3 text-end text-xs">
                   <MoneyCell cents={totals.closingCreditUsdCents} lang={lang} bold />
                 </td>
               </tr>
@@ -360,11 +360,11 @@ function TrialBalanceView({
           </table>
         </div>
       )}
-      <div className="space-y-2 border-t border-line px-4 py-3 text-[11.5px] leading-5 sm:px-5">
+      <div className="space-y-2 border-t border-line px-4 py-3 text-xs sm:px-4">
         <div className={report.balanced ? 'text-success' : 'text-danger'}>
           {report.balanced ? s.reports.trial.balancedNote : s.reports.trial.unbalancedNote}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {balanceFlags.map((flag) => (
             <Badge key={flag.key} tone={flag.ok ? 'success' : 'danger'} dot>
               {flag.text}
@@ -393,14 +393,14 @@ function StatementRows({
     <div className="thin-scroll overflow-x-auto">
       <table className="w-full min-w-[420px] text-start text-sm">
         <thead>
-          <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-            <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+          <tr className="bg-surface-2/60 text-xs text-muted">
+            <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
               {s.reports.shared.code}
             </th>
-            <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+            <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
               {s.reports.shared.account}
             </th>
-            <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+            <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
               {s.reports.shared.amount}
             </th>
           </tr>
@@ -408,13 +408,13 @@ function StatementRows({
         <tbody>
           {rows.map((row) => (
             <tr key={row.accountId} className="border-t border-line/70">
-              <td className="num whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+              <td className="num whitespace-nowrap px-4 py-3 text-xs text-muted">
                 {row.code}
               </td>
-              <td className="px-3 py-2.5 text-[12.5px] text-ink">
+              <td className="px-3 py-3 text-xs text-ink">
                 {localizedPair(row, lang)}
               </td>
-              <td className="px-4 py-2.5 text-end text-[12.5px]">
+              <td className="px-4 py-3 text-end text-xs">
                 <MoneyCell cents={row.amountUsdCents} lang={lang} colored />
               </td>
             </tr>
@@ -441,11 +441,11 @@ function IncomeStatementView({
   const netNegative = report.netIncomeUsdCents < 0
   return (
     <div className="space-y-4">
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <CardHeader
           title={s.reports.income.title}
           subtitle={period}
-          icon={<TrendingUp className="size-5" />}
+          icon={<TrendingUp className="size-4" />}
         />
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           <MetricTile
@@ -482,9 +482,9 @@ function IncomeStatementView({
         <Card className="overflow-hidden">
           <ReportCardHeader
             title={s.reports.income.revenueSection}
-            icon={<TrendingUp className="size-5" />}
+            icon={<TrendingUp className="size-4" />}
             action={
-              <span className="num text-[12.5px] font-semibold text-ink">
+              <span className="num text-xs font-semibold text-ink">
                 {formatUsd(report.totalRevenueUsdCents, lang)}
               </span>
             }
@@ -494,11 +494,11 @@ function IncomeStatementView({
           ) : (
             <StatementRows rows={report.revenue} lang={lang} s={s} />
           )}
-          <div className="flex items-center justify-between gap-3 border-t-2 border-line bg-surface-2/50 px-4 py-2.5">
-            <span className="text-[12px] font-semibold text-ink">
+          <div className="flex items-center justify-between gap-3 border-t-2 border-line bg-surface-2/50 px-4 py-3">
+            <span className="text-xs font-semibold text-ink">
               {s.reports.income.totalRevenue}
             </span>
-            <span className="num text-[12.5px] font-semibold text-ink">
+            <span className="num text-xs font-semibold text-ink">
               {formatUsd(report.totalRevenueUsdCents, lang)}
             </span>
           </div>
@@ -507,9 +507,9 @@ function IncomeStatementView({
         <Card className="overflow-hidden">
           <ReportCardHeader
             title={s.reports.income.expensesSection}
-            icon={<Banknote className="size-5" />}
+            icon={<Banknote className="size-4" />}
             action={
-              <span className="num text-[12.5px] font-semibold text-ink">
+              <span className="num text-xs font-semibold text-ink">
                 {formatUsd(report.totalExpensesUsdCents, lang)}
               </span>
             }
@@ -519,11 +519,11 @@ function IncomeStatementView({
           ) : (
             <StatementRows rows={report.expenses} lang={lang} s={s} />
           )}
-          <div className="flex items-center justify-between gap-3 border-t-2 border-line bg-surface-2/50 px-4 py-2.5">
-            <span className="text-[12px] font-semibold text-ink">
+          <div className="flex items-center justify-between gap-3 border-t-2 border-line bg-surface-2/50 px-4 py-3">
+            <span className="text-xs font-semibold text-ink">
               {s.reports.income.totalExpenses}
             </span>
-            <span className="num text-[12.5px] font-semibold text-ink">
+            <span className="num text-xs font-semibold text-ink">
               {formatUsd(report.totalExpensesUsdCents, lang)}
             </span>
           </div>
@@ -566,14 +566,14 @@ function BalanceSection({
         <div className="thin-scroll overflow-x-auto">
           <table className="w-full min-w-[380px] text-start text-sm">
             <thead>
-              <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+              <tr className="bg-surface-2/60 text-xs text-muted">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                   {s.reports.shared.code}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                   {s.reports.shared.account}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                   {s.reports.shared.amount}
                 </th>
               </tr>
@@ -581,30 +581,30 @@ function BalanceSection({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.accountId} className="border-t border-line/70">
-                  <td className="num whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+                  <td className="num whitespace-nowrap px-4 py-3 text-xs text-muted">
                     {row.code}
                   </td>
-                  <td className="px-3 py-2.5 text-[12.5px] text-ink">
+                  <td className="px-3 py-3 text-xs text-ink">
                     {localizedPair(row, lang)}
                   </td>
-                  <td className="px-4 py-2.5 text-end text-[12.5px]">
+                  <td className="px-4 py-3 text-end text-xs">
                     <MoneyCell cents={row.amountUsdCents} lang={lang} colored />
                   </td>
                 </tr>
               ))}
               {extraRows?.map((row) => (
                 <tr key={row.key} className="border-t border-line/70 bg-surface-2/30">
-                  <td className="px-4 py-2.5" />
+                  <td className="px-4 py-3" />
                   <td
                     className={
-                      'px-3 py-2.5 text-[12.5px] ' +
+                      'px-3 py-3 text-xs ' +
                       (row.bold ? 'font-semibold text-ink' : 'text-ink') +
                       (row.muted ? ' text-muted' : '')
                     }
                   >
                     {row.label}
                   </td>
-                  <td className="px-4 py-2.5 text-end text-[12.5px]">
+                  <td className="px-4 py-3 text-end text-xs">
                     <MoneyCell cents={row.cents} lang={lang} bold={row.bold} colored />
                   </td>
                 </tr>
@@ -612,10 +612,10 @@ function BalanceSection({
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-line bg-surface-2/60">
-                <td colSpan={2} className="px-4 py-2.5 text-[12px] font-semibold text-ink">
+                <td colSpan={2} className="px-4 py-3 text-xs font-semibold text-ink">
                   {totalLabel}
                 </td>
-                <td className="px-4 py-2.5 text-end text-[12.5px]">
+                <td className="px-4 py-3 text-end text-xs">
                   <MoneyCell cents={totalCents} lang={lang} bold />
                 </td>
               </tr>
@@ -638,13 +638,13 @@ function BalanceSheetView({
 }) {
   return (
     <div className="space-y-4">
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <CardHeader
           title={s.reports.balance.title}
           subtitle={fill(s.reports.shared.asOfLabel, {
             date: formatBusinessDate(report.asOf, lang),
           })}
-          icon={<Landmark className="size-5" />}
+          icon={<Landmark className="size-4" />}
           action={<BalancedBadge balanced={report.balanced} s={s} />}
         />
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -718,7 +718,7 @@ function BalanceSheetView({
 
       <div
         className={
-          'rounded-2xl border px-4 py-3 text-[12px] leading-5 ' +
+          'rounded-card border px-4 py-3 text-xs  ' +
           (report.balanced
             ? 'border-success/30 bg-success-soft text-success'
             : 'border-danger/30 bg-danger-soft text-danger')
@@ -753,11 +753,11 @@ function CashFlowView({
   })
   return (
     <div className="space-y-4">
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <CardHeader
           title={s.reports.cash.title}
           subtitle={period}
-          icon={<Banknote className="size-5" />}
+          icon={<Banknote className="size-4" />}
         />
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <MetricTile
@@ -794,7 +794,7 @@ function CashFlowView({
             tone="brand"
           />
         </div>
-        <p className="mt-3 text-[11.5px] text-muted">{s.reports.cash.closingFormula}</p>
+        <p className="mt-3 text-xs text-muted">{s.reports.cash.closingFormula}</p>
       </Card>
 
       <Card className="overflow-hidden">
@@ -802,7 +802,7 @@ function CashFlowView({
           title={fill(s.reports.cash.accountsTitle, {
             date: formatBusinessDate(report.to, lang),
           })}
-          icon={<Banknote className="size-5" />}
+          icon={<Banknote className="size-4" />}
         />
         {report.cashAccounts.length === 0 ? (
           <EmptyState compact title={s.reports.cash.noAccounts} />
@@ -810,14 +810,14 @@ function CashFlowView({
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[460px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                     {s.reports.shared.code}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {s.reports.shared.account}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                     {s.reports.cash.thBalance}
                   </th>
                 </tr>
@@ -825,13 +825,13 @@ function CashFlowView({
               <tbody>
                 {report.cashAccounts.map((acc) => (
                   <tr key={acc.accountId} className="border-t border-line/70">
-                    <td className="num whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+                    <td className="num whitespace-nowrap px-4 py-3 text-xs text-muted">
                       {acc.code}
                     </td>
-                    <td className="px-3 py-2.5 text-[12.5px] text-ink">
+                    <td className="px-3 py-3 text-xs text-ink">
                       {localizedPair(acc, lang)}
                     </td>
-                    <td className="px-4 py-2.5 text-end text-[12.5px]">
+                    <td className="px-4 py-3 text-end text-xs">
                       <MoneyCell cents={acc.balanceUsdCents} lang={lang} colored />
                     </td>
                   </tr>
@@ -872,9 +872,9 @@ function LedgerView({
           code: report.account.code,
           name: accountName,
         })}
-        icon={<BookOpenText className="size-5" />}
+        icon={<BookOpenText className="size-4" />}
         action={
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <TypeBadge type={report.account.type} s={s} />
             <Badge tone="neutral" className="num">
               {fill(s.reports.shared.period, {
@@ -891,7 +891,7 @@ function LedgerView({
         }
       />
 
-      <div className="grid gap-3 px-4 py-4 sm:grid-cols-2 lg:grid-cols-4 sm:px-5">
+      <div className="grid gap-3 px-4 py-4 sm:grid-cols-2 lg:grid-cols-4 sm:px-4">
         <MetricTile
           label={s.reports.ledger.openingBalance}
           value={formatUsd(report.openingBalanceUsdCents, lang)}
@@ -917,7 +917,7 @@ function LedgerView({
       {report.rows.length === 0 ? (
         <EmptyState
           compact
-          icon={<BookOpenText className="size-5" />}
+          icon={<BookOpenText className="size-4" />}
           title={s.reports.ledger.emptyTitle}
           description={s.reports.ledger.emptyDescription}
         />
@@ -925,23 +925,23 @@ function LedgerView({
         <div className="thin-scroll overflow-x-auto border-t border-line">
           <table className="w-full min-w-[900px] text-start text-sm">
             <thead>
-              <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+              <tr className="bg-surface-2/60 text-xs text-muted">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                   {s.reports.ledger.thDate}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                   {s.reports.ledger.thEntryNo}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                   {s.reports.ledger.thDescription}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.reports.ledger.thDebit}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                   {s.reports.ledger.thCredit}
                 </th>
-                <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                   {s.reports.ledger.thRunning}
                 </th>
               </tr>
@@ -963,27 +963,27 @@ function LedgerView({
                     key={`${row.entryId}-${index}`}
                     className="border-t border-line/70 align-top transition-colors hover:bg-surface-2/50"
                   >
-                    <td className="num whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">
+                    <td className="num whitespace-nowrap px-4 py-3 text-xs text-muted">
                       {formatBusinessDate(row.entryDate, lang)}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-2.5 text-[12px] font-medium text-brand">
+                    <td className="num whitespace-nowrap px-3 py-3 text-xs font-medium text-brand">
                       {row.entryNo}
                     </td>
-                    <td className="px-3 py-2.5">
-                      <p className="text-[12.5px] text-ink">{row.description}</p>
+                    <td className="px-3 py-3">
+                      <p className="text-xs text-ink">{row.description}</p>
                       {subParts.length > 0 ? (
-                        <p className="mt-0.5 text-[11px] leading-4 text-muted">
+                        <p className="mt-1 text-xs text-muted">
                           {subParts.join(' · ')}
                         </p>
                       ) : null}
                     </td>
-                    <td className="px-3 py-2.5 text-end text-[12.5px]">
+                    <td className="px-3 py-3 text-end text-xs">
                       <MoneyCell cents={row.debitUsdCents} lang={lang} />
                     </td>
-                    <td className="px-3 py-2.5 text-end text-[12.5px]">
+                    <td className="px-3 py-3 text-end text-xs">
                       <MoneyCell cents={row.creditUsdCents} lang={lang} />
                     </td>
-                    <td className="px-4 py-2.5 text-end text-[12.5px]">
+                    <td className="px-4 py-3 text-end text-xs">
                       <MoneyCell cents={row.runningBalanceUsdCents} lang={lang} bold />
                     </td>
                   </tr>
@@ -992,16 +992,16 @@ function LedgerView({
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-line bg-surface-2/60">
-                <td colSpan={3} className="px-4 py-2.5 text-[12px] font-semibold text-ink">
+                <td colSpan={3} className="px-4 py-3 text-xs font-semibold text-ink">
                   {s.reports.ledger.totals}
                 </td>
-                <td className="px-3 py-2.5 text-end text-[12.5px]">
+                <td className="px-3 py-3 text-end text-xs">
                   <MoneyCell cents={report.totals.debitUsdCents} lang={lang} bold />
                 </td>
-                <td className="px-3 py-2.5 text-end text-[12.5px]">
+                <td className="px-3 py-3 text-end text-xs">
                   <MoneyCell cents={report.totals.creditUsdCents} lang={lang} bold />
                 </td>
-                <td className="px-4 py-2.5 text-end text-[12.5px]">
+                <td className="px-4 py-3 text-end text-xs">
                   <MoneyCell cents={report.totals.closingBalanceUsdCents} lang={lang} bold />
                 </td>
               </tr>
@@ -1286,7 +1286,7 @@ export function ReportsTab() {
         <div
           role="tablist"
           aria-label={s.reports.subtabsAria}
-          className="thin-scroll flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface-2/50 p-1"
+          className="thin-scroll flex gap-1 overflow-x-auto rounded-control border border-line bg-surface-2/50 p-1"
         >
           {SUBTABS.map(({ key, icon: Icon }) => {
             const active = subtab === key
@@ -1298,9 +1298,9 @@ export function ReportsTab() {
                 aria-selected={active}
                 onClick={() => handleSubtab(key)}
                 className={
-                  'inline-flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
+                  'inline-flex h-8 shrink-0 items-center gap-2 rounded-control px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
                   (active
-                    ? 'bg-surface text-ink shadow-sm'
+                    ? 'bg-surface text-ink '
                     : 'text-muted hover:text-ink')
                 }
               >
@@ -1527,14 +1527,14 @@ export function ReportsTab() {
       ) : null}
 
       {showInitialSkeleton || switchingReport ? (
-        <Card className="space-y-4 p-4 sm:p-5">
+        <Card className="space-y-4 p-4 sm:p-4">
           <Skeleton className="h-6 w-48" />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-20 rounded-2xl" />
+              <Skeleton key={i} className="h-20 rounded-card" />
             ))}
           </div>
-          <Skeleton className="h-64 rounded-2xl" />
+          <Skeleton className="h-64 rounded-card" />
         </Card>
       ) : fatalError ? (
         <LoadErrorCard
@@ -1549,7 +1549,7 @@ export function ReportsTab() {
         Number(applied.statementPartyId) < 1 ? (
           <Card>
             <EmptyState
-              icon={<FileText className="size-6" />}
+              icon={<FileText className="size-4" />}
               title={s.statement.idleTitle}
               description={s.statement.idleDescription}
             />
@@ -1566,7 +1566,7 @@ export function ReportsTab() {
       ) : data === null ? null : data.kind === 'idle' ? (
         <Card>
           <EmptyState
-            icon={<BookOpenText className="size-6" />}
+            icon={<BookOpenText className="size-4" />}
             title={s.reports.filters.ledgerIdleTitle}
             description={s.reports.filters.ledgerIdleDescription}
           />

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+﻿import type { ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 
 export interface SegmentOption<T extends string | number> {
@@ -27,7 +27,7 @@ export function Segmented<T extends string | number>({
     <div
       role="group"
       className={cn(
-        'inline-flex items-center gap-0.5 rounded-xl border border-line bg-surface-2 p-1',
+        'inline-flex items-center gap-1 rounded-control border border-line bg-surface-2 p-1',
         fullWidth && 'flex w-full',
         className,
       )}
@@ -42,9 +42,11 @@ export function Segmented<T extends string | number>({
             aria-pressed={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              size === 'sm' ? 'h-7 px-2.5 text-[11.5px]' : 'h-8 px-3 text-[12.5px]',
-              active ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink',
+              'inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-control border font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
+              size === 'sm' ? 'h-6 px-2 text-xs' : 'h-8 px-3 text-xs',
+              active
+                ? 'border-line bg-surface text-ink'
+                : 'border-transparent text-muted hover:bg-surface/60 hover:text-ink',
             )}
           >
             {opt.icon}
@@ -55,3 +57,4 @@ export function Segmented<T extends string | number>({
     </div>
   )
 }
+

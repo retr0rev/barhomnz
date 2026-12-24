@@ -139,35 +139,35 @@ export function BackupCard() {
   }
 
   return (
-    <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card lg:p-5 xl:col-span-2">
+    <section className="space-y-4 rounded-card border border-line bg-surface p-4 xl:col-span-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-ink">{t.backup.title}</h2>
-          <p className="mt-0.5 text-xs text-slate-500">{t.backup.subtitle}</p>
+          <p className="mt-1 text-xs text-muted">{t.backup.subtitle}</p>
         </div>
         <Button onClick={() => void handleCreate()} disabled={busy !== null || loading}>
-          <Icon name="plus" className="h-4 w-4" />
+          <Icon name="plus" className="size-4" />
           {busy === 'create' ? t.backup.creating : t.backup.create}
         </Button>
       </div>
 
       {error ? (
-        <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+        <p role="alert" className="rounded-card bg-danger-soft px-3 py-2 text-sm text-danger">
           {error}
         </p>
       ) : null}
       {note ? (
-        <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+        <p role="status" className="rounded-card bg-success-soft px-3 py-2 text-sm text-success">
           {note}
         </p>
       ) : null}
 
-      <div className="rounded-lg border border-border bg-canvas px-3 py-2.5">
+      <div className="rounded-control border border-line bg-surface-2/60 px-3 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-slate-500">{t.backup.location}</p>
+            <p className="text-xs font-medium text-muted">{t.backup.location}</p>
             <p
-              className="mt-0.5 block w-full overflow-hidden text-left font-mono text-[11px] leading-relaxed text-slate-600 [overflow-wrap:anywhere]"
+              className="mt-1 block w-full overflow-hidden text-start font-mono text-xs text-muted [overflow-wrap:anywhere]"
               dir="ltr"
             >
               {dir ?? '—'}
@@ -175,36 +175,36 @@ export function BackupCard() {
           </div>
           <Button
             variant="ghost"
-            className="shrink-0 px-2 py-1 text-xs"
+            className="h-8 shrink-0 px-2 text-xs"
             onClick={() => void handleCopyPath()}
             disabled={!dir}
           >
             {copied ? t.backup.copied : t.backup.copyPath}
           </Button>
         </div>
-        <p className="mt-1.5 text-xs tabular-nums text-slate-500">
+        <p className="mt-2 text-xs tabular-nums text-muted">
           {t.backup.dbSize}: {formatBytes(dbSize)}
         </p>
       </div>
 
       {loading ? (
-        <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
+        <div className="h-16 rounded-card bg-surface-2" />
       ) : backups.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-slate-500">
+        <p className="rounded-card border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
           {t.backup.empty}
         </p>
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+        <ul className="divide-y divide-line overflow-hidden rounded-card border border-line">
           {backups.map((backup) => {
             const restoring = restoreTarget === backup.file
             return (
-              <li key={backup.file} className="px-3 py-2.5">
+              <li key={backup.file} className="px-3 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate font-mono text-xs text-ink" dir="ltr">
                       {backup.file}
                     </p>
-                    <p className="mt-0.5 text-xs tabular-nums text-slate-500">
+                    <p className="mt-1 text-xs tabular-nums text-muted">
                       {formatStamp(backup.createdAt, lang)}
                       {', '}
                       {formatBytes(backup.sizeBytes)}
@@ -213,7 +213,7 @@ export function BackupCard() {
                   <div className="flex items-center gap-1">
                     <Button
                       variant="ghost"
-                      className="min-h-9 px-2.5 py-2 text-xs"
+                      className="h-8 px-3 text-xs"
                       onClick={() => void handleDownload(backup.file)}
                       disabled={busy !== null}
                     >
@@ -221,7 +221,7 @@ export function BackupCard() {
                     </Button>
                     <Button
                       variant="ghost"
-                      className="min-h-9 px-2.5 py-2 text-xs"
+                      className="h-8 px-3 text-xs"
                       onClick={() => setRestoreTarget(restoring ? null : backup.file)}
                       disabled={busy !== null}
                     >
@@ -229,7 +229,7 @@ export function BackupCard() {
                     </Button>
                     <Button
                       variant="dangerGhost"
-                      className="min-h-9 px-2.5 py-2 text-xs"
+                      className="h-8 px-3 text-xs"
                       onClick={() => void handleDelete(backup.file)}
                       disabled={busy !== null}
                     >
@@ -239,13 +239,13 @@ export function BackupCard() {
                 </div>
 
                 {restoring ? (
-                  <div className="mt-2 space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
-                    <p className="text-sm font-semibold text-rose-800">{t.backup.restoreTitle}</p>
-                    <p className="text-xs leading-relaxed text-rose-700">{t.backup.restoreWarning}</p>
+                  <div className="mt-2 space-y-2 rounded-card border border-danger/25 bg-danger-soft p-3">
+                    <p className="text-sm font-semibold text-danger">{t.backup.restoreTitle}</p>
+                    <p className="text-xs text-danger">{t.backup.restoreWarning}</p>
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       <Button
                         variant="secondary"
-                        className="px-3 py-1.5 text-xs"
+                        className="h-8 px-3 text-xs"
                         onClick={() => setRestoreTarget(null)}
                         disabled={busy !== null}
                       >
@@ -253,7 +253,7 @@ export function BackupCard() {
                       </Button>
                       <Button
                         variant="danger"
-                        className="px-3 py-1.5 text-xs"
+                        className="h-8 px-3 text-xs"
                         onClick={() => void handleRestore(backup.file)}
                         disabled={busy !== null}
                       >
@@ -268,7 +268,7 @@ export function BackupCard() {
         </ul>
       )}
 
-      <p className="text-xs leading-relaxed text-slate-500">{t.backup.note}</p>
+      <p className="text-xs text-muted">{t.backup.note}</p>
     </section>
   )
 }

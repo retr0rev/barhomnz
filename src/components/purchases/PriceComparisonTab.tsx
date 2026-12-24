@@ -84,10 +84,10 @@ export function PriceComparisonTab({ active = true }: { active?: boolean }) {
 
   return (
     <Card className="mt-4 overflow-hidden">
-      <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5">
+      <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-[16px] font-semibold text-ink">{s.title}</h2>
+            <h2 className="font-display text-base font-semibold text-ink">{s.title}</h2>
             <Badge tone="neutral" className="num">
               {loading ? '…' : fill(s.countLabel, { count: formatNumber(filtered.length, 0, 0, lang) })}
             </Badge>
@@ -117,23 +117,23 @@ export function PriceComparisonTab({ active = true }: { active?: boolean }) {
       </div>
 
       {loading ? (
-        <div className="space-y-3 p-4 sm:p-5" role="status" aria-label={s.loading}>
+        <div className="space-y-3 p-4 sm:p-4" role="status" aria-label={s.loading}>
           {Array.from({ length: 3 }).map((_, index) => (
-            <div key={index} className="rounded-2xl border border-line p-4">
+            <div key={index} className="rounded-card border border-line p-4">
               <div className="flex items-center justify-between gap-3">
                 <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-7 w-24 rounded-lg" />
+                <Skeleton className="h-7 w-24 rounded-control" />
               </div>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <Skeleton className="h-20 rounded-xl" />
-                <Skeleton className="h-20 rounded-xl" />
+                <Skeleton className="h-20 rounded-control" />
+                <Skeleton className="h-20 rounded-control" />
               </div>
             </div>
           ))}
         </div>
       ) : error !== null ? (
         <EmptyState
-          icon={<TriangleAlert className="size-6" />}
+          icon={<TriangleAlert className="size-4" />}
           title={s.loadErrorTitle}
           description={error}
           action={
@@ -148,13 +148,13 @@ export function PriceComparisonTab({ active = true }: { active?: boolean }) {
         />
       ) : rows.length === 0 ? (
         <EmptyState
-          icon={<Scale className="size-6" />}
+          icon={<Scale className="size-4" />}
           title={s.emptyTitle}
           description={s.emptyDescription}
         />
       ) : filtered.length === 0 ? (
         <EmptyState
-          icon={<PackageSearch className="size-6" />}
+          icon={<PackageSearch className="size-4" />}
           title={s.noMatchTitle}
           description={s.noMatchDescription}
           action={
@@ -164,7 +164,7 @@ export function PriceComparisonTab({ active = true }: { active?: boolean }) {
           }
         />
       ) : (
-        <ul className="space-y-3 p-4 sm:p-5">
+        <ul className="space-y-3 p-4 sm:p-4">
           {filtered.map((row) => {
             const name = displayName(row, lang, row.sku)
             const baseUnitLabel = UNIT_LABELS[row.baseUnit]?.[lang] ?? row.baseUnit
@@ -209,12 +209,12 @@ export function PriceComparisonTab({ active = true }: { active?: boolean }) {
             }
 
             return (
-              <li key={row.productId} className="rounded-2xl border border-line bg-surface-2/30 p-4">
+              <li key={row.productId} className="rounded-card border border-line bg-surface-2/30 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3
-                        className="max-w-full truncate text-[13.5px] font-semibold leading-6 text-ink"
+                        className="max-w-full truncate text-sm font-semibold text-ink"
                         title={name}
                       >
                         {name}
@@ -222,14 +222,14 @@ export function PriceComparisonTab({ active = true }: { active?: boolean }) {
                       {row.sku ? (
                         <span
                           dir="ltr"
-                          className="num inline-flex items-center rounded-lg bg-surface px-2 py-0.5 text-[10.5px] font-medium leading-4 text-muted ring-1 ring-inset ring-line"
+                          className="num inline-flex items-center rounded-control border border-line bg-surface px-2 py-1 text-xs font-medium text-muted"
                         >
                           {row.sku}
                         </span>
                       ) : null}
                       {deltaBadge}
                     </div>
-                    <p className="num mt-1 text-[11.5px] leading-5 text-muted">
+                    <p className="num mt-1 text-xs text-muted">
                       {s.onHand}: {formatQty(row.onHand, lang)} {baseUnitLabel}
                     </p>
                   </div>
@@ -252,48 +252,48 @@ export function PriceComparisonTab({ active = true }: { active?: boolean }) {
                 </div>
 
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-line bg-surface p-3">
-                    <p className="flex items-center gap-1.5 text-[10.5px] font-medium leading-4 text-muted">
-                      <Award className="size-3.5 shrink-0 text-brand" aria-hidden="true" />
+                  <div className="rounded-control border border-line bg-surface p-3">
+                    <p className="flex items-center gap-2 text-xs font-medium text-muted">
+                      <Award className="size-4 shrink-0 text-brand" aria-hidden="true" />
                       {s.bestPrice}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-baseline gap-1.5">
+                    <div className="mt-1 flex flex-wrap items-baseline gap-2">
                       <span
                         dir="ltr"
-                        className="num text-[16px] font-semibold leading-6 text-brand"
+                        className="num text-base font-semibold text-brand"
                       >
                         {min === null ? s.noPrice : formatMoney(min, 'USD', lang)}
                       </span>
                       {min !== null ? (
-                        <span className="text-[11px] leading-4 text-muted">{perBase}</span>
+                        <span className="text-xs text-muted">{perBase}</span>
                       ) : null}
                     </div>
-                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] leading-5 text-ink">
+                    <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink">
                       <span className="truncate" title={best?.supplierName ?? ''}>
                         {best?.supplierName || s.noPrice}
                       </span>
                       {best ? (
-                        <Badge tone="brand" className="px-2 py-0 text-[10.5px] leading-4">
+                        <Badge tone="brand" className="px-2 py-0 text-xs">
                           {s.bestBadge}
                         </Badge>
                       ) : null}
                     </p>
                   </div>
 
-                  <div className="rounded-xl border border-line bg-surface p-3">
-                    <p className="flex items-center gap-1.5 text-[10.5px] font-medium leading-4 text-muted">
-                      <History className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                  <div className="rounded-control border border-line bg-surface p-3">
+                    <p className="flex items-center gap-2 text-xs font-medium text-muted">
+                      <History className="size-4 shrink-0 text-muted" aria-hidden="true" />
                       {s.latestPrice}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-baseline gap-1.5">
-                      <span dir="ltr" className="num text-[16px] font-semibold leading-6 text-ink">
+                    <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                      <span dir="ltr" className="num text-base font-semibold text-ink">
                         {latestCost === null ? s.noPrice : formatMoney(latestCost, 'USD', lang)}
                       </span>
                       {latestCost !== null ? (
-                        <span className="text-[11px] leading-4 text-muted">{perBase}</span>
+                        <span className="text-xs text-muted">{perBase}</span>
                       ) : null}
                     </div>
-                    <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11.5px] leading-5 text-muted">
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                       <span className="truncate text-ink" title={latest?.supplierName ?? ''}>
                         {latest?.supplierName || s.noPrice}
                       </span>
@@ -308,26 +308,26 @@ export function PriceComparisonTab({ active = true }: { active?: boolean }) {
                 </div>
 
                 {isOpen ? (
-                  <div className="thin-scroll mt-3 overflow-x-auto rounded-xl border border-line bg-surface">
+                  <div className="thin-scroll mt-3 overflow-x-auto rounded-control border border-line bg-surface">
                     <table className="w-full min-w-[620px] text-start">
                       <thead>
-                        <tr className="bg-surface-2 text-[10.5px] text-muted">
-                          <th scope="col" className="px-3 py-2.5 text-start font-medium">
+                        <tr className="bg-surface-2 text-xs text-muted">
+                          <th scope="col" className="px-3 py-3 text-start font-medium">
                             {s.colSupplier}
                           </th>
-                          <th scope="col" className="px-3 py-2.5 text-start font-medium">
+                          <th scope="col" className="px-3 py-3 text-start font-medium">
                             {s.colDate}
                           </th>
-                          <th scope="col" className="px-3 py-2.5 text-start font-medium">
+                          <th scope="col" className="px-3 py-3 text-start font-medium">
                             {s.colUnit}
                           </th>
-                          <th scope="col" className="px-3 py-2.5 text-end font-medium">
+                          <th scope="col" className="px-3 py-3 text-end font-medium">
                             {s.colUnitCost}
                           </th>
-                          <th scope="col" className="px-3 py-2.5 text-end font-medium">
+                          <th scope="col" className="px-3 py-3 text-end font-medium">
                             {s.colBaseCost}
                           </th>
-                          <th scope="col" className="px-3 py-2.5 text-end font-medium">
+                          <th scope="col" className="px-3 py-3 text-end font-medium">
                             {s.colQty}
                           </th>
                         </tr>
@@ -341,51 +341,51 @@ export function PriceComparisonTab({ active = true }: { active?: boolean }) {
                             <tr
                               key={`${supplier.supplierId}-${supplier.purchaseId}`}
                               className={`border-t border-line/60 align-middle ${
-                                isBest ? 'bg-brand-soft/60' : ''
-                              }`}
+ isBest ? 'bg-brand-soft/60' : ''
+ }`}
                             >
-                              <td className="px-3 py-2.5">
-                                <div className="flex flex-wrap items-center gap-1.5">
+                              <td className="px-3 py-3">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <span
-                                    className="max-w-[170px] truncate text-[12px] font-medium leading-5 text-ink"
+                                    className="max-w-[170px] truncate text-xs font-medium text-ink"
                                     title={supplier.supplierName}
                                   >
                                     {supplier.supplierName || '—'}
                                   </span>
                                   {isBest ? (
-                                    <Badge tone="brand" className="px-2 py-0 text-[10.5px] leading-4">
+                                    <Badge tone="brand" className="px-2 py-0 text-xs">
                                       {s.bestBadge}
                                     </Badge>
                                   ) : null}
                                 </div>
-                                <p className="num mt-0.5 text-[10px] leading-4 text-muted">
+                                <p className="num mt-1 text-xs text-muted">
                                   {fill(s.lastPurchaseRef, { id: supplier.purchaseId })}
                                 </p>
                               </td>
-                              <td className="num whitespace-nowrap px-3 py-2.5 text-[11.5px] text-ink">
+                              <td className="num whitespace-nowrap px-3 py-3 text-xs text-ink">
                                 {formatDate(supplier.receivedAt, 'medium', lang)}
                               </td>
-                              <td className="whitespace-nowrap px-3 py-2.5 text-[11.5px] text-ink">
+                              <td className="whitespace-nowrap px-3 py-3 text-xs text-ink">
                                 {unitLabel}
                               </td>
-                              <td className="whitespace-nowrap px-3 py-2.5 text-end">
-                                <span dir="ltr" className="num text-[11.5px] text-ink">
+                              <td className="whitespace-nowrap px-3 py-3 text-end">
+                                <span dir="ltr" className="num text-xs text-ink">
                                   {formatMoney(supplier.unitCostUsdCents, 'USD', lang)}
                                 </span>
-                                <span className="ms-1 text-[10px] text-muted">/ {unitLabel}</span>
+                                <span className="ms-1 text-xs text-muted">/ {unitLabel}</span>
                               </td>
-                              <td className="whitespace-nowrap px-3 py-2.5 text-end">
+                              <td className="whitespace-nowrap px-3 py-3 text-end">
                                 <span
                                   dir="ltr"
-                                  className={`num text-[11.5px] font-semibold ${
-                                    isBest ? 'text-brand' : 'text-ink'
-                                  }`}
+                                  className={`num text-xs font-semibold ${
+ isBest ? 'text-brand' : 'text-ink'
+ }`}
                                 >
                                   {formatMoney(supplier.baseUnitCostUsdCents, 'USD', lang)}
                                 </span>
-                                <span className="ms-1 text-[10px] text-muted">/ {baseUnitLabel}</span>
+                                <span className="ms-1 text-xs text-muted">/ {baseUnitLabel}</span>
                               </td>
-                              <td className="num whitespace-nowrap px-3 py-2.5 text-end text-[11.5px] text-muted">
+                              <td className="num whitespace-nowrap px-3 py-3 text-end text-xs text-muted">
                                 {formatQty(supplier.qty, lang)} {unitLabel}
                               </td>
                             </tr>

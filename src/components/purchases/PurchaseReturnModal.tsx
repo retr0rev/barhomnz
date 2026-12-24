@@ -299,16 +299,16 @@ export function PurchaseReturnModal({
         id: purchase.id,
         supplier: purchase.supplierName || '—',
       })}
-      icon={<RotateCcw className="size-5" />}
+      icon={<RotateCcw className="size-4" />}
       closeLabel={strings.common.close}
       footer={
         <>
           {formError ? (
             <p
               role="alert"
-              className="me-auto inline-flex max-w-full items-start gap-1.5 text-start text-[11.5px] font-medium leading-5 text-danger"
+              className="me-auto inline-flex max-w-full items-start gap-2 text-start text-xs font-medium text-danger"
             >
-              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
               <span>{formError}</span>
             </p>
           ) : null}
@@ -332,17 +332,17 @@ export function PurchaseReturnModal({
     >
       {loading ? (
         <div className="space-y-3" aria-label={s.loading} role="status">
-          <Skeleton className="h-20 w-full rounded-2xl" />
-          <Skeleton className="h-14 w-full rounded-xl" />
-          <Skeleton className="h-14 w-full rounded-xl" />
-          <Skeleton className="ms-auto h-20 w-56 rounded-2xl" />
+          <Skeleton className="h-20 w-full rounded-card" />
+          <Skeleton className="h-14 w-full rounded-control" />
+          <Skeleton className="h-14 w-full rounded-control" />
+          <Skeleton className="ms-auto h-20 w-56 rounded-card" />
         </div>
       ) : loadError !== null ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12px] text-danger"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
         >
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-2">
             <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
             {loadError}
           </span>
@@ -351,13 +351,13 @@ export function PurchaseReturnModal({
           </Button>
         </div>
       ) : (
-        <form id="purchase-return-form" onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-5">
+        <form id="purchase-return-form" onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-4">
           {allReturned ? (
             <div
               role="status"
-              className="flex items-start gap-2 rounded-2xl border border-line bg-brand-soft px-4 py-3 text-[12px] leading-5 text-brand"
+              className="flex items-start gap-2 rounded-card border border-line bg-brand-soft px-4 py-3 text-xs text-brand"
             >
-              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
               <span>{s.allReturned}</span>
             </div>
           ) : null}
@@ -365,33 +365,33 @@ export function PurchaseReturnModal({
           {!allReturned && hasUnknownIds ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-2xl bg-warning-soft px-4 py-3 text-[12px] leading-5 text-warning ring-1 ring-inset ring-warning/25"
+              className="flex items-start gap-2 rounded-card border border-warning/25 bg-warning-soft px-4 py-3 text-xs text-warning"
             >
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <TriangleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
               <span>{s.missingLineIds}</span>
             </div>
           ) : null}
 
-          <div className="thin-scroll overflow-x-auto rounded-2xl border border-line">
+          <div className="thin-scroll overflow-x-auto rounded-card border border-line">
             <table className="w-full min-w-[680px] text-start">
               <thead>
-                <tr className="bg-surface-2 text-[10.5px] text-muted">
-                  <th scope="col" className="px-3 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2 text-xs text-muted">
+                  <th scope="col" className="px-3 py-3 text-start font-medium">
                     {s.cols.product}
                   </th>
-                  <th scope="col" className="px-2 py-2.5 text-start font-medium">
+                  <th scope="col" className="px-2 py-3 text-start font-medium">
                     {s.cols.unit}
                   </th>
-                  <th scope="col" className="px-2 py-2.5 text-end font-medium">
+                  <th scope="col" className="px-2 py-3 text-end font-medium">
                     {s.cols.original}
                   </th>
-                  <th scope="col" className="px-2 py-2.5 text-end font-medium">
+                  <th scope="col" className="px-2 py-3 text-end font-medium">
                     {s.cols.returned}
                   </th>
-                  <th scope="col" className="px-2 py-2.5 text-end font-medium">
+                  <th scope="col" className="px-2 py-3 text-end font-medium">
                     {s.cols.remaining}
                   </th>
-                  <th scope="col" className="px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="px-3 py-3 text-start font-medium">
                     {s.cols.returnQty}
                   </th>
                 </tr>
@@ -405,39 +405,39 @@ export function PurchaseReturnModal({
                     submitting || view.itemId === null || view.remaining <= 0
                   return (
                     <tr key={view.index} className="border-t border-line/60 align-top">
-                      <td className="px-3 py-2.5">
-                        <p className="text-[12px] font-medium leading-5 text-ink">{name}</p>
+                      <td className="px-3 py-3">
+                        <p className="text-xs font-medium text-ink">{name}</p>
                         {view.line.sku ? (
-                          <p dir="ltr" className="num mt-0.5 text-[10px] leading-4 text-muted">
+                          <p dir="ltr" className="num mt-1 text-xs text-muted">
                             {view.line.sku}
                           </p>
                         ) : null}
-                        <p className="num mt-0.5 text-[10.5px] leading-4 text-muted">
+                        <p className="num mt-1 text-xs text-muted">
                           {formatMoney(view.line.unitCostUsdCents, 'USD', lang)} / {unitLabel}
                         </p>
                       </td>
-                      <td className="whitespace-nowrap px-2 py-2.5 text-[11.5px] text-ink">
+                      <td className="whitespace-nowrap px-2 py-3 text-xs text-ink">
                         {unitLabel}
                       </td>
-                      <td className="num whitespace-nowrap px-2 py-2.5 text-end text-[11.5px] text-ink">
+                      <td className="num whitespace-nowrap px-2 py-3 text-end text-xs text-ink">
                         {formatQty(view.line.qty, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-2 py-2.5 text-end text-[11.5px] text-muted">
+                      <td className="num whitespace-nowrap px-2 py-3 text-end text-xs text-muted">
                         {formatQty(view.returned, lang)}
                       </td>
                       <td
-                        className={`num whitespace-nowrap px-2 py-2.5 text-end text-[11.5px] font-medium ${
-                          view.remaining > 0 ? 'text-ink' : 'text-muted'
-                        }`}
+                        className={`num whitespace-nowrap px-2 py-3 text-end text-xs font-medium ${
+ view.remaining > 0 ? 'text-ink' : 'text-muted'
+ }`}
                       >
                         {formatQty(view.remaining, lang)}
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-3">
                         <Input
                           id={`return-qty-${view.index}`}
                           aria-label={fill(s.qtyAria, { product: name })}
                           inputMode="numeric"
-                          className="num h-9 w-24 text-center"
+                          className="num h-8 w-24 text-center"
                           value={qtyByIndex[view.index] ?? ''}
                           disabled={disabled}
                           placeholder="0"
@@ -448,9 +448,9 @@ export function PurchaseReturnModal({
                         {err ? (
                           <p
                             role="alert"
-                            className="mt-1 flex max-w-[190px] items-start gap-1 text-[10.5px] leading-4 text-danger"
+                            className="mt-1 flex max-w-[190px] items-start gap-1 text-xs text-danger"
                           >
-                            <CircleAlert className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                            <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
                             <span>{err}</span>
                           </p>
                         ) : null}
@@ -460,7 +460,7 @@ export function PurchaseReturnModal({
                 })}
                 {lineViews.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-[12px] text-muted">
+                    <td colSpan={6} className="px-3 py-6 text-center text-xs text-muted">
                       {strings.orders.drawer.noItems}
                     </td>
                   </tr>
@@ -518,9 +518,9 @@ export function PurchaseReturnModal({
           </div>
 
           <div className="flex justify-end">
-            <div className="w-full rounded-2xl border border-line bg-surface-2/60 p-4 sm:w-[320px]">
+            <div className="w-full rounded-card border border-line bg-surface-2/60 p-4 sm:w-[320px]">
               {preview.lines > 0 ? (
-                <p className="num mb-1.5 text-[11px] leading-4 text-muted">
+                <p className="num mb-2 text-xs text-muted">
                   {fill(s.summary, {
                     lines: preview.lines,
                     qty: formatQty(preview.units, lang),
@@ -528,12 +528,12 @@ export function PurchaseReturnModal({
                 </p>
               ) : null}
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[12.5px] font-semibold text-ink">{s.totalPreview}</span>
-                <span className="num font-display text-[18px] font-semibold leading-7 text-ink">
+                <span className="text-xs font-semibold text-ink">{s.totalPreview}</span>
+                <span className="num font-display text-base font-semibold text-ink">
                   {formatMoney(preview.totalCents, 'USD', lang)}
                 </span>
               </div>
-              <p className="mt-1.5 text-[11px] leading-5 text-muted">{s.totalHint}</p>
+              <p className="mt-2 text-xs text-muted">{s.totalHint}</p>
             </div>
           </div>
         </form>

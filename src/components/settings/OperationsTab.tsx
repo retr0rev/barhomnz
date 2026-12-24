@@ -172,15 +172,15 @@ export function OperationsTab({
       : s.operations.roundingSypHint
 
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="p-4 sm:p-6">
       <CardHeader
         title={s.operations.title}
         subtitle={s.operations.subtitle}
-        icon={<SlidersHorizontal className="size-5" />}
+        icon={<SlidersHorizontal className="size-4" />}
       />
-      <form onSubmit={(event) => void handleSubmit(event)} noValidate className="mt-5 space-y-5">
+      <form onSubmit={(event) => void handleSubmit(event)} noValidate className="mt-4 space-y-4">
         <section className="space-y-3">
-          <h4 className="text-[12.5px] font-semibold text-ink">{s.operations.shiftTitle}</h4>
+          <h4 className="text-xs font-semibold text-ink">{s.operations.shiftTitle}</h4>
           <ToggleRow
             label={s.operations.blindCloseLabel}
             hint={s.operations.blindCloseHint}
@@ -194,8 +194,8 @@ export function OperationsTab({
 
         <section className="space-y-3">
           <div>
-            <h4 className="text-[12.5px] font-semibold text-ink">{s.operations.roundingTitle}</h4>
-            <p className="mt-0.5 text-[11.5px] leading-5 text-muted">
+            <h4 className="text-xs font-semibold text-ink">{s.operations.roundingTitle}</h4>
+            <p className="mt-1 text-xs text-muted">
               {s.operations.roundingSubtitle}
             </p>
           </div>
@@ -216,7 +216,7 @@ export function OperationsTab({
                 onChange={(event) => setField('roundingStepSyp', event.target.value)}
                 invalid={Boolean(errors.roundingStepSyp)}
                 placeholder={s.operations.roundingSypPlaceholder}
-                trailing={<span className="text-[12px] text-muted">ل.س</span>}
+                trailing={<span className="text-xs text-muted">ل.س</span>}
               />
             </Field>
           </div>
@@ -225,7 +225,7 @@ export function OperationsTab({
         <div className="border-t border-line" />
 
         <section className="space-y-3">
-          <h4 className="text-[12.5px] font-semibold text-ink">{s.operations.reportsTitle}</h4>
+          <h4 className="text-xs font-semibold text-ink">{s.operations.reportsTitle}</h4>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field
               label={s.operations.leadDaysLabel}
@@ -282,8 +282,8 @@ export function OperationsTab({
 
         <section className="space-y-3">
           <div>
-            <h4 className="text-[12.5px] font-semibold text-ink">{s.operations.denomsTitle}</h4>
-            <p className="mt-0.5 text-[11.5px] leading-5 text-muted">
+            <h4 className="text-xs font-semibold text-ink">{s.operations.denomsTitle}</h4>
+            <p className="mt-1 text-xs text-muted">
               {s.operations.denomsSubtitle}
             </p>
           </div>
@@ -297,7 +297,7 @@ export function OperationsTab({
               <Input
                 id="operations-denom-usd"
                 dir="ltr"
-                className="num text-start font-mono text-[12.5px]"
+                className="num text-start font-mono text-xs"
                 autoComplete="off"
                 value={form.cashDenomUsd}
                 onChange={(event) => setField('cashDenomUsd', event.target.value)}
@@ -313,7 +313,7 @@ export function OperationsTab({
               <Input
                 id="operations-denom-syp"
                 dir="ltr"
-                className="num text-start font-mono text-[12.5px]"
+                className="num text-start font-mono text-xs"
                 autoComplete="off"
                 value={form.cashDenomSyp}
                 onChange={(event) => setField('cashDenomSyp', event.target.value)}

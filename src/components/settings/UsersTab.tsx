@@ -37,7 +37,7 @@ import { roleLabel, type SettingsStrings } from './shared'
 const ROLES: readonly UserRole[] = ['owner', 'manager', 'cashier', 'stockkeeper']
 
 const ROLE_TONE: Record<UserRole, BadgeTone> = {
-  owner: 'brand',
+  owner: 'accent',
   manager: 'info',
   cashier: 'neutral',
   stockkeeper: 'accent',
@@ -218,7 +218,7 @@ function UserModal({
       description={user ? s.users.editDesc : s.users.createDesc}
       size="md"
       dismissible={!submitting}
-      icon={user ? <Pencil className="size-5" /> : <UserPlus className="size-5" />}
+      icon={user ? <Pencil className="size-4" /> : <UserPlus className="size-4" />}
       closeLabel={s.common.close}
       footer={
         <>
@@ -327,7 +327,7 @@ function UserModal({
               }}
               invalid={Boolean(errors.maxDiscountPercent)}
               placeholder={s.users.maxDiscountPlaceholder}
-              trailing={<span className="text-[12px] text-muted">%</span>}
+              trailing={<span className="text-xs text-muted">%</span>}
             />
           </Field>
 
@@ -343,7 +343,7 @@ function UserModal({
               inputMode="numeric"
               autoComplete="off"
               dir="ltr"
-              className="num text-start tracking-[0.2em]"
+              className="num text-start"
               maxLength={8}
               value={form.approvalPin}
               disabled={pinDisabled}
@@ -359,7 +359,7 @@ function UserModal({
         </div>
 
         {hasPin && user ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2/60 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface-2/60 px-4 py-3">
             <Badge tone={form.clearApprovalPin ? 'neutral' : 'success'} dot>
               {form.clearApprovalPin ? s.users.pinClearNote : s.users.pinSetNote}
             </Badge>
@@ -401,7 +401,7 @@ function UserModal({
         {submitError ? (
           <p
             role="alert"
-            className="rounded-xl bg-danger-soft px-3 py-2 text-[12.5px] leading-5 text-danger ring-1 ring-inset ring-danger/20"
+            className="rounded-control bg-danger-soft px-3 py-2 text-xs text-danger ring-1 ring-inset ring-danger/20"
           >
             {submitError}
           </p>
@@ -447,11 +447,11 @@ export function UsersTab({ currentUsername }: { currentUsername?: string | null 
 
   return (
     <>
-      <Card className="p-5 sm:p-6">
+      <Card className="p-4 sm:p-6">
         <CardHeader
           title={s.users.title}
           subtitle={s.users.subtitle}
-          icon={<Users className="size-5" />}
+          icon={<Users className="size-4" />}
           action={
             <div className="flex flex-wrap items-center justify-end gap-2">
               {rows ? (
@@ -475,11 +475,11 @@ export function UsersTab({ currentUsername }: { currentUsername?: string | null 
           }
         />
 
-        <div className="mt-5">
+        <div className="mt-4">
           {users.error ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12.5px] text-danger"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
             >
               <span>{s.users.loadError}</span>
               <Button size="sm" variant="secondary" onClick={() => void users.reload()}>
@@ -497,7 +497,7 @@ export function UsersTab({ currentUsername }: { currentUsername?: string | null 
           ) : rows && rows.length === 0 ? (
             <EmptyState
               compact
-              icon={<Users className="size-6" />}
+              icon={<Users className="size-4" />}
               title={s.users.emptyTitle}
               description={s.users.emptyDesc}
               action={
@@ -508,28 +508,25 @@ export function UsersTab({ currentUsername }: { currentUsername?: string | null 
             />
           ) : rows ? (
             <div className="thin-scroll -mx-1 overflow-x-auto">
-              <table className="w-full min-w-[780px] text-start text-[12.5px]">
+              <table className="w-full min-w-[780px] text-start text-xs">
                 <thead>
-                  <tr className="border-b border-line text-[11px] text-muted">
-                    <th className="px-3 py-2.5 text-start font-medium">{s.users.colUser}</th>
-                    <th className="px-3 py-2.5 text-start font-medium">{s.users.colRole}</th>
-                    <th className="px-3 py-2.5 text-start font-medium">{s.users.colDiscount}</th>
-                    <th className="px-3 py-2.5 text-start font-medium">{s.users.colPin}</th>
-                    <th className="px-3 py-2.5 text-start font-medium">{s.users.colStatus}</th>
-                    <th className="px-3 py-2.5 text-start font-medium">{s.users.colCreated}</th>
-                    <th className="px-3 py-2.5 text-end font-medium">{s.users.colActions}</th>
+                  <tr>
+                    <th className="px-3 py-3 text-start font-medium">{s.users.colUser}</th>
+                    <th className="px-3 py-3 text-start font-medium">{s.users.colRole}</th>
+                    <th className="px-3 py-3 text-start font-medium">{s.users.colDiscount}</th>
+                    <th className="px-3 py-3 text-start font-medium">{s.users.colPin}</th>
+                    <th className="px-3 py-3 text-start font-medium">{s.users.colStatus}</th>
+                    <th className="px-3 py-3 text-start font-medium">{s.users.colCreated}</th>
+                    <th className="px-3 py-3 text-end font-medium">{s.users.colActions}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((user) => (
-                    <tr
-                      key={user.id}
-                      className="border-b border-line/70 last:border-b-0 hover:bg-surface-2/40"
-                    >
+                    <tr key={user.id}>
                       <td className="px-3 py-3">
                         <span className="inline-flex flex-wrap items-center gap-2">
                           <span className="font-medium text-ink">{user.username}</span>
-                          {isSelf(user) ? <Badge tone="brand">{s.users.you}</Badge> : null}
+                          {isSelf(user) ? <Badge tone="accent">{s.users.you}</Badge> : null}
                         </span>
                       </td>
                       <td className="px-3 py-3">
@@ -553,7 +550,7 @@ export function UsersTab({ currentUsername }: { currentUsername?: string | null 
                         <Button
                           variant="secondary"
                           size="sm"
-                          icon={<Pencil className="size-3.5" />}
+                          icon={<Pencil className="size-4" />}
                           aria-label={fill(s.users.editAria, { username: user.username })}
                           onClick={() => openEdit(user)}
                         >

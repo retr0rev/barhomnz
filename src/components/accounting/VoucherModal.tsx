@@ -345,11 +345,11 @@ export function VoucherModal({
       description={
         isReceipt ? s.voucherForm.createReceiptDesc : s.voucherForm.createPaymentDesc
       }
-      icon={<ReceiptText className="size-5" />}
+      icon={<ReceiptText className="size-4" />}
       closeLabel={s.voucherForm.cancel}
       footer={
         <>
-          <p className="me-auto hidden text-[11.5px] text-muted sm:block">
+          <p className="me-auto hidden text-xs text-muted sm:block">
             {s.common.requiredNote}
           </p>
           <Button variant="secondary" onClick={handleClose} disabled={saving}>
@@ -370,7 +370,7 @@ export function VoucherModal({
         </>
       }
     >
-      <form id={formId} onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-5">
+      <form id={formId} onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         <section>
           <SectionTitle>{isReceipt ? s.vouchers.receiptTitle : s.vouchers.paymentTitle}</SectionTitle>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -614,7 +614,7 @@ export function VoucherModal({
                 dir="ltr"
                 className="num text-start"
                 leading={
-                  <span className="text-[12px] font-medium text-muted">
+                  <span className="text-xs font-medium text-muted">
                     {currency === 'USD' ? '$' : 'SYP'}
                   </span>
                 }
@@ -624,23 +624,23 @@ export function VoucherModal({
               />
             </Field>
 
-            <div className="flex flex-col justify-center rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3">
-              <p className="text-[11px] font-medium text-muted">{s.voucherForm.usdPreview}</p>
+            <div className="flex flex-col justify-center rounded-card border border-line bg-surface-2/40 px-4 py-3">
+              <p className="text-xs font-medium text-muted">{s.voucherForm.usdPreview}</p>
               {currency === 'USD' ? (
-                <p className="num mt-1 text-[15px] font-semibold text-ink">
+                <p className="num mt-1 text-sm font-semibold text-ink">
                   {minorAmount !== null && minorAmount > 0 ? formatUsd(minorAmount, lang) : '—'}
                 </p>
               ) : usdPreviewCents !== null ? (
                 <>
-                  <p className="num mt-1 text-[15px] font-semibold text-ink">
+                  <p className="num mt-1 text-sm font-semibold text-ink">
                     {formatUsd(usdPreviewCents, lang)}
                   </p>
-                  <p className="mt-1 text-[11px] leading-5 text-muted">
+                  <p className="mt-1 text-xs text-muted">
                     {s.voucherForm.usdPreviewNote}
                   </p>
                 </>
               ) : (
-                <p className="mt-1 text-[11.5px] leading-5 text-warning">
+                <p className="mt-1 text-xs text-warning">
                   {s.voucherForm.usdMissingRate}
                 </p>
               )}
@@ -651,7 +651,7 @@ export function VoucherModal({
                 <InlineAlert tone="info" icon={<Info className="size-4" />}>
                   <span className="block">{s.voucherForm.shiftHint}</span>
                   {!isReceipt ? (
-                    <span className="mt-0.5 block text-[11.5px] text-muted">
+                    <span className="mt-1 block text-xs text-muted">
                       {s.voucherForm.paymentDrawerHint}
                     </span>
                   ) : null}
@@ -722,11 +722,11 @@ export function VoucherModal({
           </div>
         </section>
 
-        <section className="rounded-2xl border border-line bg-surface-2/50 p-4">
-          <p className="text-[11.5px] font-semibold text-ink">
+        <section className="rounded-card border border-line bg-surface-2/50 p-4">
+          <p className="text-xs font-semibold text-ink">
             {s.voucherForm.linesPreviewTitle}
           </p>
-          <p className="mt-1 text-[12.5px] leading-6 text-ink/80">{expectedLinesText}</p>
+          <p className="mt-1 text-xs text-ink/80">{expectedLinesText}</p>
         </section>
       </form>
     </Modal>

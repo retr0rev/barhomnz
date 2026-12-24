@@ -198,13 +198,13 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
         />
       ) : null}
 
-      <Card className="p-4 sm:p-5">
+      <Card className="p-4 sm:p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="font-display text-[16px] font-semibold text-ink">
+            <h2 className="font-display text-base font-semibold text-ink">
               {bs.list.title}
             </h2>
-            <p className="mt-0.5 text-[11.5px] text-muted">{bs.list.subtitle}</p>
+            <p className="mt-1 text-xs text-muted">{bs.list.subtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -315,11 +315,11 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
 
       {showSkeleton ? (
         <Card className="overflow-hidden">
-          <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4 sm:p-5">
+          <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4 sm:p-4">
             {[0, 1, 2, 3].map((i) => (
               <div
                 key={i}
-                className="h-[86px] animate-pulse rounded-2xl border border-line bg-surface-2/50"
+                className="h-[86px] rounded-card border border-line bg-surface-2/50"
               />
             ))}
           </div>
@@ -345,7 +345,7 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
       ) : budgets.length === 0 ? (
         <Card>
           <EmptyState
-            icon={<PiggyBank className="size-6" />}
+            icon={<PiggyBank className="size-4" />}
             title={bs.list.noBudgets}
             description={bs.list.noBudgetsHint}
             action={
@@ -366,7 +366,7 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
             <StatCard
               label={bs.summary.totalBudget}
               value={formatUsd(selectedTotalBudget, lang)}
-              icon={<PiggyBank className="size-5" />}
+              icon={<PiggyBank className="size-4" />}
               tone="brand"
               hint={fill(bs.summary.linesHint, {
                 count: formatNumber(selected.lines.length, 0, 0, lang),
@@ -375,14 +375,14 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
             <StatCard
               label={bs.summary.totalActual}
               value={formatUsd(selectedTotalActual, lang)}
-              icon={<FileBarChart className="size-5" />}
+              icon={<FileBarChart className="size-4" />}
               tone="info"
               hint={fill(bs.print.subtitle, { year: selected.fiscalYear })}
             />
             <StatCard
               label={bs.summary.variance}
               value={formatUsd(selectedVariance, lang)}
-              icon={<Pencil className="size-5" />}
+              icon={<Pencil className="size-4" />}
               tone="accent"
               hint={bs.table.varianceHint}
             />
@@ -393,17 +393,17 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
                   ? '—'
                   : formatPercentBp(selectedUtilizationBp, 1, lang)
               }
-              icon={<Check className="size-5" />}
+              icon={<Check className="size-4" />}
               tone="warning"
               hint={bs.summary.lineCount}
             />
           </div>
 
           <Card className="overflow-hidden">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-[16px] font-semibold text-ink">
+                  <h2 className="font-display text-base font-semibold text-ink">
                     {selected.name}
                   </h2>
                   <Badge tone="neutral" className="num">
@@ -411,7 +411,7 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
                   </Badge>
                 </div>
                 {selected.note ? (
-                  <p className="mt-0.5 whitespace-pre-wrap text-[11.5px] text-muted">
+                  <p className="mt-1 whitespace-pre-wrap text-xs text-muted">
                     {selected.note}
                   </p>
                 ) : null}
@@ -440,7 +440,7 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
 
             {selected.lines.length === 0 ? (
               <EmptyState
-                icon={<FileBarChart className="size-6" />}
+                icon={<FileBarChart className="size-4" />}
                 title={bs.table.emptyTitle}
                 description={bs.table.emptyDescription}
                 action={
@@ -459,40 +459,40 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
               <div className="thin-scroll overflow-x-auto">
                 <table className="w-full min-w-[860px] text-start text-sm">
                   <thead>
-                    <tr className="bg-surface-2/60 text-[11.5px] text-muted">
+                    <tr className="bg-surface-2/60 text-xs text-muted">
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-4 py-2.5 text-start font-medium"
+                        className="whitespace-nowrap px-4 py-3 text-start font-medium"
                       >
                         {bs.table.thAccount}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-start font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-start font-medium"
                       >
                         {bs.table.thType}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-end font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-end font-medium"
                       >
                         {bs.table.thBudget}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-end font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-end font-medium"
                       >
                         {bs.table.thActual}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-3 py-2.5 text-end font-medium"
+                        className="whitespace-nowrap px-3 py-3 text-end font-medium"
                       >
                         {bs.table.thVariance}
                       </th>
                       <th
                         scope="col"
-                        className="whitespace-nowrap px-4 py-2.5 text-end font-medium"
+                        className="whitespace-nowrap px-4 py-3 text-end font-medium"
                       >
                         {bs.table.thUtilization}
                       </th>
@@ -519,34 +519,34 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
                           key={line.accountId}
                           className="border-t border-line/70 align-middle transition-colors hover:bg-surface-2/50"
                         >
-                          <td className="px-4 py-3.5">
+                          <td className="px-4 py-4">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="num inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                              <span className="num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-ink">
                                 {line.code}
                               </span>
-                              <span className="text-[12.5px] text-ink">{accountName}</span>
+                              <span className="text-xs text-ink">{accountName}</span>
                             </div>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3.5">
+                          <td className="whitespace-nowrap px-3 py-4">
                             <Badge tone={line.type === 'revenue' ? 'success' : 'danger'}>
                               {bs.types[line.type]}
                             </Badge>
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3.5 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-4 text-end text-xs text-ink">
                             {formatUsd(line.amountUsdCents, lang)}
                           </td>
-                          <td className="num whitespace-nowrap px-3 py-3.5 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-3 py-4 text-end text-xs text-ink">
                             {formatUsd(line.actualUsdCents, lang)}
                           </td>
                           <td
                             className={
-                              'num whitespace-nowrap px-3 py-3.5 text-end text-[12.5px] font-semibold ' +
+                              'num whitespace-nowrap px-3 py-4 text-end text-xs font-semibold ' +
                               varianceClass
                             }
                           >
                             {formatUsd(line.varianceUsdCents, lang)}
                           </td>
-                          <td className="num whitespace-nowrap px-4 py-3.5 text-end text-[12.5px] text-ink">
+                          <td className="num whitespace-nowrap px-4 py-4 text-end text-xs text-ink">
                             {line.utilizationBp === null
                               ? '—'
                               : formatPercentBp(line.utilizationBp, 1, lang)}
@@ -559,19 +559,19 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
                     <tr className="border-t-2 border-line bg-surface-2/60">
                       <td
                         colSpan={2}
-                        className="px-4 py-3 text-[12px] font-semibold text-ink"
+                        className="px-4 py-3 text-xs font-semibold text-ink"
                       >
                         {bs.table.totals}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold text-ink">
+                      <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                         {formatUsd(selectedTotalBudget, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold text-ink">
+                      <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                         {formatUsd(selectedTotalActual, lang)}
                       </td>
                       <td
                         className={
-                          'num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold ' +
+                          'num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold ' +
                           (selectedVariance === 0
                             ? 'text-ink'
                             : selectedVariance > 0
@@ -581,7 +581,7 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
                       >
                         {formatUsd(selectedVariance, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-4 py-3 text-end text-[12.5px] font-semibold text-ink">
+                      <td className="num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink">
                         {selectedUtilizationBp === null
                           ? '—'
                           : formatPercentBp(selectedUtilizationBp, 1, lang)}
@@ -592,7 +592,7 @@ export function BudgetsTab({ canManage = false }: { canManage?: boolean }) {
               </div>
             )}
 
-            <div className="border-t border-line px-4 py-2.5 text-[11.5px] leading-5 text-muted sm:px-5">
+            <div className="border-t border-line px-4 py-3 text-xs text-muted sm:px-4">
               {bs.table.varianceHint}
             </div>
           </Card>
@@ -840,7 +840,7 @@ function BudgetFormModal({
       dismissible={!saving}
       title={isEdit ? bs.form.editTitle : bs.form.createTitle}
       description={isEdit ? bs.form.editDescription : bs.form.createDescription}
-      icon={<PiggyBank className="size-5" />}
+      icon={<PiggyBank className="size-4" />}
       closeLabel={bs.form.cancel}
       footer={
         <>
@@ -862,7 +862,7 @@ function BudgetFormModal({
         id={formId}
         onSubmit={(e) => void handleSubmit(e)}
         noValidate
-        className="space-y-5"
+        className="space-y-4"
       >
         {apiError ? <InlineAlert tone="danger">{apiError}</InlineAlert> : null}
 
@@ -952,7 +952,7 @@ function BudgetFormModal({
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0">
               <SectionTitle>{bs.form.linesTitle}</SectionTitle>
-              <p className="mt-0 text-[11.5px] leading-5 text-muted">
+              <p className="mt-0 text-xs text-muted">
                 {bs.form.linesHint}
               </p>
             </div>
@@ -970,36 +970,36 @@ function BudgetFormModal({
           </div>
 
           {!isEdit && accountsLoading && accountRows.length === 0 ? (
-            <div className="space-y-2 rounded-2xl border border-line p-3">
+            <div className="space-y-2 rounded-card border border-line p-3">
               {[0, 1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="h-10 animate-pulse rounded-xl bg-surface-2/60"
+                  className="h-10 rounded-control bg-surface-2/60"
                 />
               ))}
             </div>
           ) : accountRows.length === 0 ? (
             <InlineAlert tone="warning">{bs.form.noAccounts}</InlineAlert>
           ) : (
-            <div className="thin-scroll max-h-[380px] overflow-y-auto overflow-x-auto rounded-2xl border border-line">
+            <div className="thin-scroll max-h-[380px] overflow-y-auto overflow-x-auto rounded-card border border-line">
               <table className="w-full min-w-[560px] text-start text-sm">
                 <thead>
-                  <tr className="bg-surface-2/60 text-[11.5px] text-muted">
+                  <tr className="bg-surface-2/60 text-xs text-muted">
                     <th
                       scope="col"
-                      className="sticky top-0 z-10 whitespace-nowrap bg-surface-2 px-3 py-2.5 text-start font-medium"
+                      className="sticky top-0 z-10 whitespace-nowrap bg-surface-2 px-3 py-3 text-start font-medium"
                     >
                       {bs.table.thAccount}
                     </th>
                     <th
                       scope="col"
-                      className="sticky top-0 z-10 whitespace-nowrap bg-surface-2 px-3 py-2.5 text-start font-medium"
+                      className="sticky top-0 z-10 whitespace-nowrap bg-surface-2 px-3 py-3 text-start font-medium"
                     >
                       {bs.table.thType}
                     </th>
                     <th
                       scope="col"
-                      className="sticky top-0 z-10 whitespace-nowrap bg-surface-2 px-3 py-2.5 text-end font-medium"
+                      className="sticky top-0 z-10 whitespace-nowrap bg-surface-2 px-3 py-3 text-end font-medium"
                     >
                       {bs.form.amount}
                     </th>
@@ -1010,7 +1010,7 @@ function BudgetFormModal({
                     <tr className="border-t border-line/70">
                       <td
                         colSpan={3}
-                        className="px-3 py-8 text-center text-[12px] text-muted"
+                        className="px-3 py-8 text-center text-xs text-muted"
                       >
                         {bs.form.noAccountsMatch}
                       </td>
@@ -1024,22 +1024,22 @@ function BudgetFormModal({
                           key={row.accountId}
                           className="border-t border-line/70 align-middle"
                         >
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-3">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="num inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                              <span className="num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-ink">
                                 {row.code}
                               </span>
-                              <span className="text-[12.5px] text-ink">
+                              <span className="text-xs text-ink">
                                 {localizedPair(row, lang)}
                               </span>
                             </div>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-2.5">
+                          <td className="whitespace-nowrap px-3 py-3">
                             <Badge tone={row.type === 'revenue' ? 'success' : 'danger'}>
                               {bs.types[row.type]}
                             </Badge>
                           </td>
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-3">
                             <Input
                               value={amounts[row.accountId] ?? ''}
                               onChange={(e) => {
@@ -1055,7 +1055,7 @@ function BudgetFormModal({
                               dir="ltr"
                               className="num min-w-[140px] text-start"
                               leading={
-                                <span className="text-[12px] font-medium text-muted">
+                                <span className="text-xs font-medium text-muted">
                                   $
                                 </span>
                               }
@@ -1065,7 +1065,7 @@ function BudgetFormModal({
                               autoComplete="off"
                             />
                             {amountError ? (
-                              <p className="mt-1 text-[11px] text-danger">{amountError}</p>
+                              <p className="mt-1 text-xs text-danger">{amountError}</p>
                             ) : null}
                           </td>
                         </tr>
@@ -1077,11 +1077,11 @@ function BudgetFormModal({
             </div>
           )}
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/50 px-3.5 py-3">
-            <span className="text-[12px] font-medium text-muted">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface-2/50 px-4 py-3">
+            <span className="text-xs font-medium text-muted">
               {bs.form.totalPlanned}
             </span>
-            <span className="num font-display text-[16px] font-semibold text-ink">
+            <span className="num font-display text-base font-semibold text-ink">
               {formatUsd(totalPlanned, lang)}
             </span>
           </div>

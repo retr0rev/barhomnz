@@ -244,8 +244,8 @@ export const CHEQUE_STATUS_TONE: Record<ChequeStatus, BadgeTone> = {
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <div className="mb-3 flex items-center gap-2.5">
-      <h3 className="font-display text-[13px] font-semibold text-ink">{children}</h3>
+    <div className="mb-3 flex items-center gap-3">
+      <h3 className="font-display text-sm font-semibold text-ink">{children}</h3>
       <span className="h-px flex-1 bg-line" aria-hidden="true" />
     </div>
   )
@@ -274,13 +274,13 @@ export function InlineAlert({
     <div
       role={tone === 'danger' || tone === 'warning' ? 'alert' : 'status'}
       className={
-        'flex flex-wrap items-start justify-between gap-2.5 rounded-2xl border px-3.5 py-3 text-[12.5px] leading-6 ' +
+        'flex flex-wrap items-start justify-between gap-3 rounded-card border px-4 py-3 text-xs  ' +
         tones[tone] +
         (className ? ` ${className}` : '')
       }
     >
       <span className="flex min-w-0 flex-1 items-start gap-2">
-        {icon ? <span className="mt-0.5 shrink-0">{icon}</span> : null}
+        {icon ? <span className="mt-1 shrink-0">{icon}</span> : null}
         <span className="min-w-0">{children}</span>
       </span>
       {action ? <span className="shrink-0">{action}</span> : null}
@@ -302,7 +302,7 @@ export function LoadErrorCard({
   return (
     <Card>
       <EmptyState
-        icon={<TriangleAlert className="size-6" />}
+        icon={<TriangleAlert className="size-4" />}
         title={title}
         description={description}
         action={
@@ -331,16 +331,16 @@ export function RefreshErrorBanner({
   return (
     <div
       role="alert"
-      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-2.5 text-[12px] text-danger"
+      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/20 bg-danger-soft px-4 py-3 text-xs text-danger"
     >
-      <span className="inline-flex items-center gap-1.5">
+      <span className="inline-flex items-center gap-2">
         <CircleAlert className="size-4 shrink-0" />
         {message}
       </span>
       <Button
         variant="ghost"
         size="sm"
-        icon={<RefreshCw className="size-3.5" />}
+        icon={<RefreshCw className="size-4" />}
         onClick={onRetry}
         className="h-8 text-danger hover:bg-danger-soft"
       >

@@ -47,46 +47,56 @@ export interface ThemeMeta {
   swatches: [string, string, string, string, string, string]
 }
 
+/** Unified navy swatches — kept per legacy theme id so stored preferences resolve to one palette. */
+const NAVY_SWATCHES: [string, string, string, string, string, string] = [
+  '#001b2e',
+  '#ffffff',
+  '#f6f7f9',
+  '#001b2e',
+  '#e8f0f6',
+  '#0b1220',
+]
+
 export const THEME_META: Record<ThemeId, ThemeMeta> = {
   'forest-mist': {
     id: 'forest-mist',
     nameAr: 'ضباب الغابة',
     nameEn: 'Forest Mist',
-    descriptionAr: 'كحلي هادئ — المظهر الافتراضي',
-    descriptionEn: 'Calm navy — the default look',
-    swatches: ['#001b2e', '#ffffff', '#eef3f9', '#1d3f58', '#537692', '#001b2e'],
+    descriptionAr: 'كحلي هادئ — لوحة الألوان الموحّدة',
+    descriptionEn: 'Calm navy — the unified palette',
+    swatches: NAVY_SWATCHES,
   },
   dune: {
     id: 'dune',
     nameAr: 'الكثبان الرملية',
     nameEn: 'Dune',
-    descriptionAr: 'رملي دافئ بلمسات ذهبية',
-    descriptionEn: 'Warm sand with golden tones',
-    swatches: ['#2e2218', '#fffdf9', '#f7f2e8', '#7a5230', '#b07a45', '#2b2116'],
+    descriptionAr: 'معرّف سابق — يعرض لوحة الكحلي الموحّدة',
+    descriptionEn: 'Legacy id — resolves to the unified navy palette',
+    swatches: NAVY_SWATCHES,
   },
   oasis: {
     id: 'oasis',
     nameAr: 'الواحة',
     nameEn: 'Oasis',
-    descriptionAr: 'أخضر هادئ ومنعش',
-    descriptionEn: 'Calm, refreshing greens',
-    swatches: ['#0c2a1c', '#ffffff', '#eef5ef', '#1f6b4a', '#4d8b6a', '#0f2418'],
+    descriptionAr: 'معرّف سابق — يعرض لوحة الكحلي الموحّدة',
+    descriptionEn: 'Legacy id — resolves to the unified navy palette',
+    swatches: NAVY_SWATCHES,
   },
   damask: {
     id: 'damask',
     nameAr: 'الدمقس',
     nameEn: 'Damask',
-    descriptionAr: 'خمري فاخر بلمسات وردية',
-    descriptionEn: 'Rich burgundy with rose accents',
-    swatches: ['#2c1017', '#ffffff', '#f8eff0', '#7a2635', '#a24a58', '#2c1419'],
+    descriptionAr: 'معرّف سابق — يعرض لوحة الكحلي الموحّدة',
+    descriptionEn: 'Legacy id — resolves to the unified navy palette',
+    swatches: NAVY_SWATCHES,
   },
   slate: {
     id: 'slate',
     nameAr: 'الأردواز',
     nameEn: 'Slate',
-    descriptionAr: 'رمادي محايد أنيق',
-    descriptionEn: 'Clean neutral slate gray',
-    swatches: ['#1b2733', '#ffffff', '#f4f6f8', '#33495e', '#5f7d97', '#1a242f'],
+    descriptionAr: 'معرّف سابق — يعرض لوحة الكحلي الموحّدة',
+    descriptionEn: 'Legacy id — resolves to the unified navy palette',
+    swatches: NAVY_SWATCHES,
   },
 }
 

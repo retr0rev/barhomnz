@@ -130,8 +130,8 @@ function PricePreview({
         margin: 2,
         height: template === 'product' ? 30 : 20,
         width: 1.5,
-        background: '#ffffff',
-        lineColor: '#001b2e',
+        background: 'transparent',
+        lineColor: 'currentColor',
       })
     } catch {
       /* barcode omitted when the value cannot be encoded */
@@ -143,8 +143,8 @@ function PricePreview({
       <div
         dir={lang === 'ar' ? 'rtl' : 'ltr'}
         className={cn(
-          'flex flex-col justify-between overflow-hidden rounded-lg border border-line bg-white p-1.5 text-[#001b2e] shadow-sm',
-          template === 'shelf' && 'gap-0.5',
+          'flex flex-col justify-between overflow-hidden rounded-control border border-line bg-surface p-2 text-accent',
+          template === 'shelf' && 'gap-1',
         )}
         style={{
           width: `${safeWidth * 3}px`,
@@ -154,40 +154,40 @@ function PricePreview({
       >
         <div
           className={cn(
-            'font-bold leading-tight',
+            'font-semibold ',
             template === 'product'
-              ? 'line-clamp-2 text-[11px]'
-              : 'truncate text-[10px]',
+              ? 'line-clamp-2 text-xs'
+              : 'truncate text-xs',
           )}
         >
           {name}
         </div>
         {template === 'product' ? (
-          <div className="flex min-h-0 flex-col gap-0.5">
-            <div className="text-[17px] font-extrabold leading-none text-brand-strong">
+          <div className="flex min-h-0 flex-col gap-1">
+            <div className="text-base font-semibold leading-none text-accent">
               {formatMoney(prices.usdMinor, 'USD', lang)}
             </div>
-            <div className="flex flex-wrap items-center gap-x-1.5 text-[9px] font-semibold text-muted">
+            <div className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-muted">
               <span>{formatMoney(prices.sypMinor, 'SYP', lang)}</span>
             </div>
             {showCost ? (
-              <div className="text-[8px] text-muted">
+              <div className="text-xs text-muted">
                 {labels.cost}: {formatMoney(costMinor, 'USD', lang)}
               </div>
             ) : null}
           </div>
         ) : (
-          <div className="flex min-h-0 flex-col gap-0.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-1.5">
-              <span className="text-[16px] font-extrabold leading-none text-brand-strong">
+          <div className="flex min-h-0 flex-col gap-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span className="text-base font-semibold leading-none text-accent">
                 {formatMoney(prices.usdMinor, 'USD', lang)}
               </span>
-              <span className="text-[16px] font-extrabold leading-none text-muted">
+              <span className="text-base font-semibold leading-none text-muted">
                 {formatMoney(prices.sypMinor, 'SYP', lang)}
               </span>
             </div>
             {showCost ? (
-              <div className="text-[8px] text-muted">
+              <div className="text-xs text-muted">
                 {labels.cost}: {formatMoney(costMinor, 'USD', lang)}
               </div>
             ) : null}
@@ -202,7 +202,7 @@ function PricePreview({
         ) : null}
       </div>
       {copies > 1 ? (
-        <span className="absolute -top-1.5 -end-1.5 rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-bold leading-none text-brand-ink shadow-sm">
+        <span className="absolute -top-1 -end-1 rounded-control bg-accent px-2 py-1 text-xs font-semibold leading-none text-accent-ink">
           {labels.copiesShort.replace('{n}', String(copies))}
         </span>
       ) : null}
@@ -377,11 +377,11 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
       onClose={onClose}
       title={labels.title}
       description={labels.subtitle}
-      icon={<Tag className="size-5" />}
+      icon={<Tag className="size-4" />}
       size="2xl"
       footer={
         <>
-          <span className="me-auto text-[12px] text-muted">
+          <span className="me-auto text-xs text-muted">
             {labels.selectedCount.replace('{n}', String(selectedProducts.length))} ·{' '}
             {labels.labelsCount.replace('{n}', String(totalLabels))}
           </span>
@@ -396,7 +396,7 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
     >
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]">
         {/* Selection + per-product price editors */}
-        <section className="flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface-2 p-3">
+        <section className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface-2 p-3">
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -416,19 +416,19 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
             >
               {labels.clearAll}
             </Button>
-            <span className="ms-auto text-[11.5px] text-muted">
+            <span className="ms-auto text-xs text-muted">
               {labels.selectedCount.replace('{n}', String(selectedProducts.length))}
             </span>
           </div>
 
           {safeProducts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-surface px-4 py-10 text-center text-[12.5px] text-muted">
-              <Tag className="size-6 text-muted" />
+            <div className="flex flex-col items-center justify-center gap-2 rounded-control border border-dashed border-line bg-surface px-4 py-8 text-center text-xs text-muted">
+              <Tag className="size-4 text-muted" />
               {labels.noProducts}
             </div>
           ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-surface px-4 py-10 text-center text-[12.5px] text-muted">
-              <Search className="size-6 text-muted" />
+            <div className="flex flex-col items-center justify-center gap-2 rounded-control border border-dashed border-line bg-surface px-4 py-8 text-center text-xs text-muted">
+              <Search className="size-4 text-muted" />
               {labels.noResults}
             </div>
           ) : (
@@ -444,41 +444,40 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                   <div
                     key={product.id}
                     className={cn(
-                      'rounded-xl border bg-surface p-2.5 transition-colors',
-                      checked ? 'border-brand/40 shadow-sm' : 'border-line',
+                      'rounded-control border bg-surface p-3 transition-colors',
+                      checked ? 'border-accent/40' : 'border-line',
                     )}
                   >
-                    <label className="flex cursor-pointer items-start gap-2.5">
+                    <label className="flex cursor-pointer items-start gap-3">
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleProduct(product)}
-                        className="mt-1 size-4 shrink-0 cursor-pointer rounded"
-                        style={{ accentColor: '#1d3f58' }}
+                        className="mt-1 size-4 shrink-0 cursor-pointer rounded-control accent-[var(--accent)]"
                         aria-label={name}
                       />
                       {product.hasImage ? (
                         <img
                           src={productImageUrl(product.id, product.imageUpdatedAt)}
                           alt=""
-                          className="size-9 shrink-0 rounded-lg object-cover"
+                          className="size-10 shrink-0 rounded-control object-cover"
                           loading="lazy"
                         />
                       ) : (
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                        <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
                           <Tag className="size-4" />
                         </span>
                       )}
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold text-ink">
+                        <span className="block truncate text-sm font-semibold text-ink">
                           {name}
                         </span>
-                        <span className="block truncate text-[11px] text-muted">
+                        <span className="block truncate text-xs text-muted">
                           {product.sku}
                           {product.barcode ? ` · ${product.barcode}` : ''}
                         </span>
                         {shownPrices ? (
-                          <span className="mt-0.5 block text-[11px] font-medium text-brand">
+                          <span className="mt-1 block text-xs font-medium text-accent">
                             {formatMoney(shownPrices.usdMinor, 'USD', lang)}
                             {' · '}
                             {formatMoney(shownPrices.sypMinor, 'SYP', lang)}
@@ -488,12 +487,12 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                     </label>
 
                     {checked && draft ? (
-                      <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-line pt-2.5 sm:grid-cols-3">
+                      <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3 sm:grid-cols-3">
                         {(['usd', 'syp'] as PriceKey[]).map((key) => {
                           const invalid = parsePriceField(draft.prices[key], key) === null
                           return (
                             <label key={key} className="flex min-w-0 flex-col gap-1">
-                              <span className="text-[10.5px] font-medium text-muted">
+                              <span className="text-xs font-medium text-muted">
                                 {key === 'usd' ? labels.currencyUsd : labels.currencySyp}
                               </span>
                               <Input
@@ -502,13 +501,13 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                                 inputMode="decimal"
                                 dir="ltr"
                                 invalid={invalid}
-                                className="h-9 px-2.5 text-[12px]"
+                                className="h-8 px-3 text-xs"
                               />
                             </label>
                           )
                         })}
                         <label className="flex min-w-0 flex-col gap-1">
-                          <span className="text-[10.5px] font-medium text-muted">
+                          <span className="text-xs font-medium text-muted">
                             {labels.copies}
                           </span>
                           <Input
@@ -517,7 +516,7 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                             inputMode="numeric"
                             dir="ltr"
                             invalid={parseCopies(draft.copies) === null}
-                            className="h-9 px-2.5 text-[12px]"
+                            className="h-8 px-3 text-xs"
                           />
                         </label>
                       </div>
@@ -531,8 +530,8 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
 
         {/* Template, size, preview */}
         <section className="flex min-w-0 flex-col gap-4">
-          <div className="rounded-2xl border border-line bg-surface-2 p-3">
-            <div className="mb-2 text-[12px] font-semibold text-ink">{labels.templateTitle}</div>
+          <div className="rounded-card border border-line bg-surface-2 p-3">
+            <div className="mb-2 text-xs font-semibold text-ink">{labels.templateTitle}</div>
             <Segmented<LabelTemplate>
               fullWidth
               value={template}
@@ -541,48 +540,48 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                 {
                   value: 'product',
                   label: labels.templateProduct,
-                  icon: <Tag className="size-3.5" />,
+                  icon: <Tag className="size-4" />,
                 },
                 {
                   value: 'shelf',
                   label: labels.templateShelf,
-                  icon: <Layers className="size-3.5" />,
+                  icon: <Layers className="size-4" />,
                 },
               ]}
             />
-            <p className="mt-2 text-[11.5px] leading-5 text-muted">
+            <p className="mt-2 text-xs text-muted">
               {template === 'product' ? labels.templateProductHint : labels.templateShelfHint}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-line bg-surface-2 p-3">
-            <div className="mb-2 text-[12px] font-semibold text-ink">{labels.sizeTitle}</div>
+          <div className="rounded-card border border-line bg-surface-2 p-3">
+            <div className="mb-2 text-xs font-semibold text-ink">{labels.sizeTitle}</div>
             <div className="grid grid-cols-2 gap-2">
               <label className="flex min-w-0 flex-col gap-1">
-                <span className="text-[10.5px] font-medium text-muted">{labels.widthMm}</span>
+                <span className="text-xs font-medium text-muted">{labels.widthMm}</span>
                 <Input
                   value={widthMm}
                   onChange={(event) => setWidthMm(event.target.value)}
                   inputMode="numeric"
                   dir="ltr"
                   invalid={!widthValid}
-                  className="h-9 px-2.5 text-[12px]"
+                  className="h-8 px-3 text-xs"
                 />
               </label>
               <label className="flex min-w-0 flex-col gap-1">
-                <span className="text-[10.5px] font-medium text-muted">{labels.heightMm}</span>
+                <span className="text-xs font-medium text-muted">{labels.heightMm}</span>
                 <Input
                   value={heightMm}
                   onChange={(event) => setHeightMm(event.target.value)}
                   inputMode="numeric"
                   dir="ltr"
                   invalid={!heightValid}
-                  className="h-9 px-2.5 text-[12px]"
+                  className="h-8 px-3 text-xs"
                 />
               </label>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="text-[10.5px] text-muted">{labels.presetTitle}</span>
+              <span className="text-xs text-muted">{labels.presetTitle}</span>
               {SIZE_PRESETS.map((preset) => {
                 const active =
                   Math.abs(widthNum - preset.width) < 0.01 && Math.abs(heightNum - preset.height) < 0.01
@@ -595,10 +594,10 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                       setHeightMm(String(preset.height))
                     }}
                     className={cn(
-                      'rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors',
+                      'inline-flex h-8 items-center rounded-control border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       active
-                        ? 'border-brand bg-brand-soft text-brand'
-                        : 'border-line bg-surface text-muted hover:text-ink',
+                        ? 'border-accent bg-accent-soft text-accent'
+                        : 'border-line bg-surface text-muted hover:border-line-strong hover:text-ink',
                     )}
                   >
                     {labels[preset.key]}
@@ -608,16 +607,16 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
             </div>
           </div>
 
-          <div className="rounded-2xl border border-line bg-surface-2 p-3">
+          <div className="rounded-card border border-line bg-surface-2 p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-[12px] font-semibold text-ink">{labels.previewTitle}</span>
-              <span className="text-[11px] text-muted">
+              <span className="text-xs font-semibold text-ink">{labels.previewTitle}</span>
+              <span className="text-xs text-muted">
                 {labels.labelsCount.replace('{n}', String(totalLabels))}
               </span>
             </div>
             {previewItems.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line bg-surface px-4 py-8 text-center text-[12px] text-muted">
-                <Tag className="size-5 text-muted" />
+              <div className="flex flex-col items-center justify-center gap-2 rounded-control border border-dashed border-line bg-surface px-4 py-8 text-center text-xs text-muted">
+                <Tag className="size-4 text-muted" />
                 {labels.previewEmpty}
               </div>
             ) : (
@@ -644,7 +643,7 @@ export function LabelPrintModal({ open, onClose, products }: LabelPrintModalProp
                 })}
               </div>
             )}
-            <p className="mt-2 text-[10.5px] text-muted">{labels.previewHint}</p>
+            <p className="mt-2 text-xs text-muted">{labels.previewHint}</p>
           </div>
         </section>
       </div>

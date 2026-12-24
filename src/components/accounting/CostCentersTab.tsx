@@ -165,10 +165,10 @@ function CostCenterListSection({ canManage }: { canManage: boolean }) {
       ) : null}
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h2 className="font-display text-[16px] font-semibold text-ink">
+              <h2 className="font-display text-base font-semibold text-ink">
                 {cs.list.title}
               </h2>
               {listState.data !== null ? (
@@ -177,7 +177,7 @@ function CostCenterListSection({ canManage }: { canManage: boolean }) {
                 </Badge>
               ) : null}
             </div>
-            <p className="mt-0.5 text-[11.5px] text-muted">{cs.list.subtitle}</p>
+            <p className="mt-1 text-xs text-muted">{cs.list.subtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -209,7 +209,7 @@ function CostCenterListSection({ canManage }: { canManage: boolean }) {
             </table>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={cs.list.loadErrorTitle}
               description={accountingErrorText(
@@ -223,7 +223,7 @@ function CostCenterListSection({ canManage }: { canManage: boolean }) {
           </div>
         ) : rows.length === 0 ? (
           <EmptyState
-            icon={<Building2 className="size-6" />}
+            icon={<Building2 className="size-4" />}
             title={cs.list.emptyTitle}
             description={cs.list.emptyDescription}
             action={
@@ -241,23 +241,23 @@ function CostCenterListSection({ canManage }: { canManage: boolean }) {
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[720px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                     {cs.list.thCode}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {cs.list.thNameAr}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {cs.list.thNameEn}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-start font-medium">
                     {cs.list.thStatus}
                   </th>
                   {canManage ? (
                     <th
                       scope="col"
-                      className="whitespace-nowrap px-4 py-2.5 text-end font-medium"
+                      className="whitespace-nowrap px-4 py-3 text-end font-medium"
                     >
                       {cs.list.thActions}
                     </th>
@@ -270,20 +270,20 @@ function CostCenterListSection({ canManage }: { canManage: boolean }) {
                     key={row.id}
                     className="border-t border-line/70 align-middle transition-colors hover:bg-surface-2/50"
                   >
-                    <td className="whitespace-nowrap px-4 py-3.5">
-                      <span className="num inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                    <td className="whitespace-nowrap px-4 py-4">
+                      <span className="num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-ink">
                         {row.code}
                       </span>
                     </td>
-                    <td className="px-3 py-3.5 text-[12.5px] text-ink">{row.nameAr}</td>
-                    <td className="px-3 py-3.5 text-[12.5px] text-ink">{row.nameEn}</td>
-                    <td className="whitespace-nowrap px-3 py-3.5">
+                    <td className="px-3 py-4 text-xs text-ink">{row.nameAr}</td>
+                    <td className="px-3 py-4 text-xs text-ink">{row.nameEn}</td>
+                    <td className="whitespace-nowrap px-3 py-4">
                       <Badge tone={row.active ? 'success' : 'neutral'} dot>
                         {row.active ? cs.common.active : cs.common.inactive}
                       </Badge>
                     </td>
                     {canManage ? (
-                      <td className="whitespace-nowrap px-4 py-3.5 text-end">
+                      <td className="whitespace-nowrap px-4 py-4 text-end">
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
@@ -463,7 +463,7 @@ function CostCenterFormModal({
       dismissible={!saving}
       title={isEdit ? cs.form.editTitle : cs.form.createTitle}
       description={isEdit ? cs.form.editDescription : cs.form.createDescription}
-      icon={<Building2 className="size-5" />}
+      icon={<Building2 className="size-4" />}
       closeLabel={cs.common.cancel}
       footer={
         <>
@@ -556,10 +556,10 @@ function CostCenterFormModal({
           </Field>
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-card border border-line bg-surface-2/40 px-4 py-3">
           <div className="min-w-0">
-            <p className="text-[12.5px] font-medium text-ink">{cs.form.active}</p>
-            <p className="mt-0.5 text-[11.5px] leading-5 text-muted">
+            <p className="text-xs font-medium text-ink">{cs.form.active}</p>
+            <p className="mt-1 text-xs text-muted">
               {cs.form.activeHint}
             </p>
           </div>
@@ -646,13 +646,13 @@ function CostCenterReportSection() {
       ) : null}
 
       <Card className="overflow-hidden">
-        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-5">
+        <div className="space-y-3 border-b border-line px-4 py-4 sm:px-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="font-display text-[16px] font-semibold text-ink">
+              <h2 className="font-display text-base font-semibold text-ink">
                 {cs.report.title}
               </h2>
-              <p className="mt-0.5 text-[11.5px] text-muted">{cs.report.subtitle}</p>
+              <p className="mt-1 text-xs text-muted">{cs.report.subtitle}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -729,7 +729,7 @@ function CostCenterReportSection() {
             </table>
           </div>
         ) : fatalError ? (
-          <div className="p-4 sm:p-5">
+          <div className="p-4 sm:p-4">
             <LoadErrorCard
               title={cs.report.loadErrorTitle}
               description={accountingErrorText(
@@ -743,7 +743,7 @@ function CostCenterReportSection() {
           </div>
         ) : report === null ? null : report.rows.length === 0 ? (
           <EmptyState
-            icon={<FileBarChart className="size-6" />}
+            icon={<FileBarChart className="size-4" />}
             title={cs.report.emptyTitle}
             description={cs.report.emptyDescription}
           />
@@ -751,20 +751,20 @@ function CostCenterReportSection() {
           <div className="thin-scroll overflow-x-auto">
             <table className="w-full min-w-[760px] text-start text-sm">
               <thead>
-                <tr className="bg-surface-2/60 text-[11.5px] text-muted">
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-start font-medium">
+                <tr className="bg-surface-2/60 text-xs text-muted">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-start font-medium">
                     {cs.report.thCostCenter}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {cs.report.thRevenue}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {cs.report.thExpense}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-3 py-3 text-end font-medium">
                     {cs.report.thNet}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-end font-medium">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-end font-medium">
                     {cs.report.thLines}
                   </th>
                 </tr>
@@ -782,16 +782,16 @@ function CostCenterReportSection() {
                       key={row.costCenterId === null ? 'unassigned' : row.costCenterId}
                       className="border-t border-line/70 align-middle transition-colors hover:bg-surface-2/50"
                     >
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-4">
                         <div className="flex flex-wrap items-center gap-2">
                           {row.code ? (
-                            <span className="num inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                            <span className="num inline-flex items-center rounded-control border border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-ink">
                               {row.code}
                             </span>
                           ) : null}
                           <span
                             className={
-                              'text-[12.5px] ' +
+                              'text-xs ' +
                               (isUnassigned ? 'italic text-muted' : 'text-ink')
                             }
                           >
@@ -799,21 +799,21 @@ function CostCenterReportSection() {
                           </span>
                         </div>
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 text-end text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-4 text-end text-xs text-ink">
                         {formatUsd(row.revenueUsdCents, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-3 py-3.5 text-end text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-3 py-4 text-end text-xs text-ink">
                         {formatUsd(row.expenseUsdCents, lang)}
                       </td>
                       <td
                         className={
-                          'num whitespace-nowrap px-3 py-3.5 text-end text-[12.5px] font-semibold ' +
+                          'num whitespace-nowrap px-3 py-4 text-end text-xs font-semibold ' +
                           (row.netUsdCents < 0 ? 'text-danger' : 'text-ink')
                         }
                       >
                         {formatUsd(row.netUsdCents, lang)}
                       </td>
-                      <td className="num whitespace-nowrap px-4 py-3.5 text-end text-[12.5px] text-ink">
+                      <td className="num whitespace-nowrap px-4 py-4 text-end text-xs text-ink">
                         {formatNumber(row.linesCount, 0, 0, lang)}
                       </td>
                     </tr>
@@ -822,24 +822,24 @@ function CostCenterReportSection() {
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-line bg-surface-2/60">
-                  <td className="px-4 py-3 text-[12px] font-semibold text-ink">
+                  <td className="px-4 py-3 text-xs font-semibold text-ink">
                     {cs.report.totals}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                     {formatUsd(report.totals.revenueUsdCents, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold text-ink">
                     {formatUsd(report.totals.expenseUsdCents, lang)}
                   </td>
                   <td
                     className={
-                      'num whitespace-nowrap px-3 py-3 text-end text-[12.5px] font-semibold ' +
+                      'num whitespace-nowrap px-3 py-3 text-end text-xs font-semibold ' +
                       (report.totals.netUsdCents < 0 ? 'text-danger' : 'text-ink')
                     }
                   >
                     {formatUsd(report.totals.netUsdCents, lang)}
                   </td>
-                  <td className="num whitespace-nowrap px-4 py-3 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink">
                     {formatNumber(totalLines, 0, 0, lang)}
                   </td>
                 </tr>
@@ -849,7 +849,7 @@ function CostCenterReportSection() {
         )}
 
         {report !== null && report.rows.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-[11.5px] text-muted sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-xs text-muted sm:px-4">
             <span>
               {fill('{from} — {to}', {
                 from: formatBusinessDate(report.from, lang),

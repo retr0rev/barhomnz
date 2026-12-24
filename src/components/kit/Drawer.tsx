@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+﻿import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '../../lib/cn'
@@ -68,7 +68,7 @@ export function Drawer({
   return createPortal(
     <div className="fixed inset-0 z-50">
       <div
-        className="absolute inset-0 animate-fade-in bg-[#001b2e]/45 backdrop-blur-[2px] dark:bg-black/60"
+        className="absolute inset-0 animate-fade-in bg-overlay"
         onClick={dismissible ? onClose : undefined}
         aria-hidden="true"
       />
@@ -79,37 +79,35 @@ export function Drawer({
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         className={cn(
-          'absolute inset-y-0 left-0 flex w-full animate-slide-in-left flex-col border-e border-line bg-surface text-ink shadow-lift outline-none',
+          'absolute inset-y-0 start-0 flex w-full animate-fade-in flex-col border-e border-line bg-surface text-ink shadow-overlay outline-none',
           widthClass,
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-5">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-6 sm:py-6">
           <div className="min-w-0">
             {title ? (
-              <h2 id={titleId} className="font-display text-[18px] font-semibold leading-7 text-ink">
+              <h2 id={titleId} className="font-display text-base font-semibold text-ink">
                 {title}
               </h2>
             ) : null}
-            {description ? (
-              <p className="mt-0.5 text-[12.5px] text-muted">{description}</p>
-            ) : null}
+            {description ? <p className="mt-1 text-xs text-muted">{description}</p> : null}
           </div>
           <Button
-            variant="ghost"
+            variant="secondary"
             size="icon-sm"
             aria-label={closeLabel}
             onClick={onClose}
-            className="-me-1 shrink-0 text-muted"
+            className="shrink-0 text-muted"
             disabled={!dismissible}
           >
             <X className="size-4" />
           </Button>
         </div>
-        <div className={cn('thin-scroll min-h-0 flex-1 overflow-y-auto p-5', bodyClassName)}>
+        <div className={cn('thin-scroll min-h-0 flex-1 overflow-y-auto p-4 sm:p-6', bodyClassName)}>
           {children}
         </div>
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2 px-4 py-4 sm:px-6">
             {footer}
           </div>
         ) : null}
@@ -118,3 +116,4 @@ export function Drawer({
     document.body,
   )
 }
+

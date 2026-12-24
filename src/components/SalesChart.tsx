@@ -1,11 +1,10 @@
-import { useId, useMemo, useState, type MouseEvent } from 'react'
+import { useMemo, useState, type MouseEvent } from 'react'
 import type { CurrencyCode } from '../../shared/types'
 import {
   formatCompactMoney,
   formatDateFromISO,
   formatMoney,
   formatNumber,
-  formatWeekdayShort,
 } from '../lib/format'
 import { convertUsdBaseToCurrencyMinor, type RateInput } from '../lib/rates'
 import { cn } from '../lib/cn'
@@ -93,7 +92,6 @@ export function SalesChart({
   className?: string
   labels?: Partial<SalesChartLabels>
 }) {
-  const gradId = useId().replace(/:/g, '')
   const [hover, setHover] = useState<number | null>(null)
   const rtl = lang === 'ar'
   const text = { ...DEFAULT_LABELS[lang], ...labels }
@@ -171,13 +169,13 @@ export function SalesChart({
 
   return (
     <div className={cn('relative w-full', className)}>
-      <div className="mb-1 flex items-center justify-end gap-4 text-[11px] text-muted">
-        <span className="flex items-center gap-1.5">
+      <div className="mb-1 flex items-center justify-end gap-4 text-xs text-muted">
+        <span className="flex items-center gap-2">
           <span className="h-2 w-4 rounded-full bg-brand" />
           {text.sales}
         </span>
         {showProfit ? (
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-2">
             <span className="h-0.5 w-4 border-t-2 border-dashed border-accent" />
             {text.profit}
           </span>
@@ -193,12 +191,6 @@ export function SalesChart({
           role="img"
           aria-label={text.ariaLabel}
         >
-          <defs>
-            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" style={{ stopColor: 'var(--brand)', stopOpacity: 0.22 }} />
-              <stop offset="100%" style={{ stopColor: 'var(--brand)', stopOpacity: 0 }} />
-            </linearGradient>
-          </defs>
           {ticksY.map((t, i) => (
             <g key={i}>
               <line
@@ -214,7 +206,7 @@ export function SalesChart({
                 x={PAD_L - 8}
                 y={t.y + 3.5}
                 textAnchor="end"
-                fontSize="10"
+                fontSize="12"
                 fill="var(--muted)"
                 style={{ direction: 'ltr', fontVariantNumeric: 'tabular-nums' }}
               >
@@ -226,7 +218,7 @@ export function SalesChart({
           ))}
           {data.length > 0 ? (
             <g key={animKey}>
-              <path d={revArea} fill={`url(#${gradId})`} className="chart-area-fade" />
+              <path d={revArea} fill="var(--brand)" fillOpacity={0.06} />
               <path
                 key={`line-${animKey}`}
                 d={revPath}
@@ -290,23 +282,11 @@ export function SalesChart({
                     x={t.x}
                     y={H - 22}
                     textAnchor="middle"
-                    fontSize="10.5"
+                    fontSize="12"
                     fill="var(--muted)"
                   >
                     {formatDateFromISO(t.d.date, lang)}
                   </text>
-                  {data.length <= 31 ? (
-                    <text
-                      x={t.x}
-                      y={H - 8}
-                      textAnchor="middle"
-                      fontSize="9"
-                      fill="var(--muted)"
-                      opacity="0.7"
-                    >
-                      {formatWeekdayShort(t.d.date, lang)}
-                    </text>
-                  ) : null}
                 </g>
               ))}
             </g>
@@ -315,7 +295,7 @@ export function SalesChart({
         {hoverData && hoverX !== undefined ? (
           <div
             dir={rtl ? 'rtl' : 'ltr'}
-            className="pointer-events-none absolute top-1 z-10 min-w-[150px] -translate-x-1/2 rounded-xl border border-line bg-surface/95 px-3 py-2 text-[11px] shadow-lift backdrop-blur"
+            className="pointer-events-none absolute top-1 z-10 min-w-[150px] -translate-x-1/2 rounded-control border border-line bg-surface px-3 py-2 text-xs shadow-overlay"
             style={{
               left: `${Math.min(88, Math.max(12, (hoverX / W) * 100))}%`,
             }}
@@ -347,7 +327,7 @@ export function SalesChart({
         ) : null}
       </div>
       {data.length === 0 ? (
-        <div className="absolute inset-0 flex items-center justify-center text-[12px] text-muted">
+        <div className="absolute inset-0 flex items-center justify-center text-xs text-muted">
           {text.empty}
         </div>
       ) : null}

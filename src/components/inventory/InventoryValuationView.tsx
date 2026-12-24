@@ -36,6 +36,7 @@ import {
   formatQty,
 } from '../../lib/format'
 import { escapeHtml, printDocumentHtml } from '../../lib/printHtml'
+import { cn } from '../../lib/cn'
 import { useLoad } from '../../lib/hooks'
 import { useI18n } from '../../i18n'
 import type { Lang } from '../../i18n/en'
@@ -388,8 +389,8 @@ export function InventoryValuationView() {
       <Card className="p-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[190px]">
-            <p className="mb-1.5 text-[12px] font-medium text-muted">{s.methodAria}</p>
-            <div role="group" aria-label={s.methodAria} className="inline-flex rounded-xl border border-line bg-surface-2 p-1">
+            <p className="mb-2 text-xs font-medium text-muted">{s.methodAria}</p>
+            <div role="group" aria-label={s.methodAria} className="inline-flex rounded-control border border-line bg-surface-2 p-1">
               {(['average', 'fifo'] as const).map((value) => {
                 const active = method === value
                 return (
@@ -398,13 +399,12 @@ export function InventoryValuationView() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setMethod(value)}
-                    className={
-                      active
-                        ? 'inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-surface px-3 text-[12.5px] font-medium text-ink shadow-sm'
-                        : 'inline-flex h-8 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] font-medium text-muted transition-colors hover:text-ink'
-                    }
+                    className={cn(
+                      'inline-flex h-8 items-center gap-2 rounded-control px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      active ? 'bg-surface text-ink' : 'text-muted hover:text-ink',
+                    )}
                   >
-                    {value === 'fifo' ? <Layers className="size-3.5" /> : <Package className="size-3.5" />}
+                    {value === 'fifo' ? <Layers className="size-4" /> : <Package className="size-4" />}
                     {value === 'fifo' ? s.methodFifo : s.methodAverage}
                   </button>
                 )
@@ -413,7 +413,7 @@ export function InventoryValuationView() {
           </div>
 
           <div className="min-w-[180px] flex-1 sm:max-w-[240px]">
-            <label htmlFor="valuation-category" className="mb-1.5 block text-[12px] font-medium text-muted">
+            <label htmlFor="valuation-category" className="mb-2 block text-xs font-medium text-muted">
               {s.categoryLabel}
             </label>
             <Select
@@ -431,7 +431,7 @@ export function InventoryValuationView() {
           </div>
 
           <div className="min-w-[200px] flex-1">
-            <label htmlFor="valuation-search" className="mb-1.5 block text-[12px] font-medium text-muted">
+            <label htmlFor="valuation-search" className="mb-2 block text-xs font-medium text-muted">
               {s.searchPlaceholder}
             </label>
             <Input
@@ -448,12 +448,12 @@ export function InventoryValuationView() {
             />
           </div>
 
-          <label className="inline-flex h-10 cursor-pointer select-none items-center gap-2 text-[12.5px] text-ink">
+          <label className="inline-flex h-10 cursor-pointer select-none items-center gap-2 text-xs text-ink">
             <input
               type="checkbox"
               checked={includeZeroDraft}
               onChange={(e) => setIncludeZeroDraft(e.target.checked)}
-              className="size-4 accent-[var(--brand)]"
+              className="size-4 accent-brand"
             />
             {s.includeZero}
           </label>
@@ -488,7 +488,7 @@ export function InventoryValuationView() {
           label={s.stats.totalQty}
           countValue={report?.totals.totalQty ?? 0}
           formatCount={(n) => formatQty(n, lang)}
-          icon={<Package className="size-5" />}
+          icon={<Package className="size-4" />}
           tone="brand"
           loading={loading}
           hint={fill(s.stats.totalQtyHint, {
@@ -499,7 +499,7 @@ export function InventoryValuationView() {
           label={s.stats.totalValue}
           countValue={report?.totals.totalValueUsdCents ?? 0}
           formatCount={(n) => formatMoney(n, 'USD', lang)}
-          icon={<Wallet className="size-5" />}
+          icon={<Wallet className="size-4" />}
           tone="success"
           loading={loading}
           hint={fill(s.stats.totalValueHint, { method: methodLabel })}
@@ -508,11 +508,11 @@ export function InventoryValuationView() {
 
       {/* Report table ----------------------------------------------------- */}
       <Card className="overflow-hidden">
-        <div className="border-b border-line px-4 pb-3.5 pt-4 sm:px-5">
+        <div className="border-b border-line px-4 pb-4 pt-4 sm:px-4">
           <CardHeader
             title={s.title}
             subtitle={s.subtitle}
-            icon={<Layers className="size-5" />}
+            icon={<Layers className="size-4" />}
             action={
               <Badge tone="neutral" className="num whitespace-nowrap">
                 {loading || !report
@@ -527,7 +527,7 @@ export function InventoryValuationView() {
 
         {fatal ? (
           <EmptyState
-            icon={<TriangleAlert className="size-6" />}
+            icon={<TriangleAlert className="size-4" />}
             title={s.loadFailed}
             description={reportState.error ?? undefined}
             action={
@@ -544,7 +544,7 @@ export function InventoryValuationView() {
           <ValuationTableSkeleton />
         ) : !report || report.rows.length === 0 ? (
           <EmptyState
-            icon={<PackageSearch className="size-6" />}
+            icon={<PackageSearch className="size-4" />}
             title={s.emptyTitle}
             description={s.emptyDescription}
             action={
@@ -557,21 +557,21 @@ export function InventoryValuationView() {
           />
         ) : (
           <div className="thin-scroll overflow-x-auto">
-            <table className="w-full min-w-[900px] text-start text-[12.5px]">
+            <table className="w-full min-w-[900px] text-start text-xs">
               <thead className="border-b border-line bg-surface-2/60">
                 <tr>
                   {report.method === 'fifo' ? (
-                    <th scope="col" className="w-10 px-2 py-2.5">
+                    <th scope="col" className="w-10 px-2 py-3">
                       <span className="sr-only">{s.table.expand}</span>
                     </th>
                   ) : null}
-                  <th scope="col" className="px-4 py-2.5 text-start text-[11px] font-medium text-muted">{s.table.sku}</th>
-                  <th scope="col" className="px-4 py-2.5 text-start text-[11px] font-medium text-muted">{s.table.product}</th>
-                  <th scope="col" className="px-4 py-2.5 text-start text-[11px] font-medium text-muted">{s.table.category}</th>
-                  <th scope="col" className="px-4 py-2.5 text-start text-[11px] font-medium text-muted">{s.table.unit}</th>
-                  <th scope="col" className="px-4 py-2.5 text-end text-[11px] font-medium text-muted">{s.table.onHand}</th>
-                  <th scope="col" className="px-4 py-2.5 text-end text-[11px] font-medium text-muted">{s.table.unitCost}</th>
-                  <th scope="col" className="px-4 py-2.5 text-end text-[11px] font-medium text-muted">{s.table.totalValue}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-muted">{s.table.sku}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-muted">{s.table.product}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-muted">{s.table.category}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-muted">{s.table.unit}</th>
+                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-muted">{s.table.onHand}</th>
+                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-muted">{s.table.unitCost}</th>
+                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-muted">{s.table.totalValue}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -583,7 +583,7 @@ export function InventoryValuationView() {
                     <Fragment key={row.productId}>
                       <tr className="transition-colors hover:bg-surface-2/40">
                         {report.method === 'fifo' ? (
-                          <td className="px-2 py-2.5">
+                          <td className="px-2 py-3">
                             <Button
                               variant="ghost"
                               size="icon-sm"
@@ -602,15 +602,15 @@ export function InventoryValuationView() {
                             </Button>
                           </td>
                         ) : null}
-                        <td className="num whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted">
+                        <td className="num whitespace-nowrap px-4 py-3 text-xs text-muted">
                           <span dir="ltr">{row.sku || s.table.noSku}</span>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] font-medium text-ink">{name}</td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">{categoryLabel(row, lang)}</td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-muted">{unitLabel(row.unit, lang)}</td>
-                        <td className="num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] text-ink">{formatQty(row.onHandQty, lang)}</td>
-                        <td className="num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] text-muted">{formatMoney(row.unitCostUsdCents, 'USD', lang)}</td>
-                        <td className="num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] font-semibold text-ink">{formatMoney(row.totalValueUsdCents, 'USD', lang)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-ink">{name}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">{categoryLabel(row, lang)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">{unitLabel(row.unit, lang)}</td>
+                        <td className="num whitespace-nowrap px-4 py-3 text-end text-xs text-ink">{formatQty(row.onHandQty, lang)}</td>
+                        <td className="num whitespace-nowrap px-4 py-3 text-end text-xs text-muted">{formatMoney(row.unitCostUsdCents, 'USD', lang)}</td>
+                        <td className="num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink">{formatMoney(row.totalValueUsdCents, 'USD', lang)}</td>
                       </tr>
                       {report.method === 'fifo' && isOpen ? (
                         <tr className="bg-surface-2/30">
@@ -627,15 +627,15 @@ export function InventoryValuationView() {
                 <tr>
                   <td
                     colSpan={report.method === 'fifo' ? 5 : 4}
-                    className="px-4 py-2.5 text-[12.5px] font-semibold text-ink"
+                    className="px-4 py-3 text-xs font-semibold text-ink"
                   >
                     {s.table.totals}
                   </td>
-                  <td className="num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink">
                     {formatQty(report.totals.totalQty, lang)}
                   </td>
-                  <td className="px-4 py-2.5" />
-                  <td className="num whitespace-nowrap px-4 py-2.5 text-end text-[12.5px] font-semibold text-ink">
+                  <td className="px-4 py-3" />
+                  <td className="num whitespace-nowrap px-4 py-3 text-end text-xs font-semibold text-ink">
                     {formatMoney(report.totals.totalValueUsdCents, 'USD', lang)}
                   </td>
                 </tr>
@@ -644,7 +644,7 @@ export function InventoryValuationView() {
           </div>
         )}
 
-        <p className="border-t border-line px-4 py-2.5 text-[11px] leading-5 text-muted">
+        <p className="border-t border-line px-4 py-3 text-xs text-muted">
           {s.note}
         </p>
       </Card>
@@ -662,15 +662,15 @@ function LayerTable({
   s: ValuationStrings
 }): ReactNode {
   if (layers.length === 0) {
-    return <p className="text-[12px] text-muted">{s.layers.none}</p>
+    return <p className="text-xs text-muted">{s.layers.none}</p>
   }
-  const th = 'whitespace-nowrap px-3 py-2 text-start text-[10.5px] font-medium text-muted'
-  const thEnd = 'whitespace-nowrap px-3 py-2 text-end text-[10.5px] font-medium text-muted'
+  const th = 'whitespace-nowrap px-3 py-2 text-start text-xs font-medium text-muted'
+  const thEnd = 'whitespace-nowrap px-3 py-2 text-end text-xs font-medium text-muted'
   return (
     <div className="space-y-2">
-      <p className="text-[12px] font-semibold text-ink">{s.layers.title}</p>
-      <div className="thin-scroll overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="w-full min-w-[760px] text-start text-[12px]">
+      <p className="text-xs font-semibold text-ink">{s.layers.title}</p>
+      <div className="thin-scroll overflow-x-auto rounded-control border border-line bg-surface">
+        <table className="w-full min-w-[760px] text-start text-xs">
           <thead className="border-b border-line bg-surface-2/60">
             <tr>
               <th scope="col" className={th}>{s.layers.date}</th>
@@ -685,21 +685,21 @@ function LayerTable({
           <tbody className="divide-y divide-line">
             {layers.map((layer, index) => (
               <tr key={`${layer.date}-${layer.source}-${index}`} className="transition-colors hover:bg-surface-2/40">
-                <td className="num whitespace-nowrap px-3 py-2 text-[11.5px] text-muted">
+                <td className="num whitespace-nowrap px-3 py-2 text-xs text-muted">
                   {formatBusinessDate(layer.date, lang) || layer.date || DASH}
                 </td>
-                <td className="whitespace-nowrap px-3 py-2 text-[11.5px] text-ink">
-                  <Badge tone="neutral" className="px-2 py-0.5 text-[10.5px] leading-4">
+                <td className="whitespace-nowrap px-3 py-2 text-xs text-ink">
+                  <Badge tone="neutral" className="px-2 py-1 text-xs">
                     {s.layers.sources[layer.source]}
                   </Badge>
                 </td>
-                <td className="num max-w-[220px] truncate whitespace-nowrap px-3 py-2 text-[11.5px] text-muted" title={layer.ref ?? undefined}>
+                <td className="num max-w-[220px] truncate whitespace-nowrap px-3 py-2 text-xs text-muted" title={layer.ref ?? undefined}>
                   <span dir="ltr">{layer.ref ?? DASH}</span>
                 </td>
-                <td className="num whitespace-nowrap px-3 py-2 text-end text-[11.5px] text-muted">{formatQty(layer.qty, lang)}</td>
-                <td className="num whitespace-nowrap px-3 py-2 text-end text-[11.5px] font-semibold text-ink">{formatQty(layer.remainingQty, lang)}</td>
-                <td className="num whitespace-nowrap px-3 py-2 text-end text-[11.5px] text-muted">{formatMoney(layer.unitCostUsdCents, 'USD', lang)}</td>
-                <td className="num whitespace-nowrap px-3 py-2 text-end text-[11.5px] font-semibold text-ink">{formatMoney(layer.remainingValueUsdCents, 'USD', lang)}</td>
+                <td className="num whitespace-nowrap px-3 py-2 text-end text-xs text-muted">{formatQty(layer.qty, lang)}</td>
+                <td className="num whitespace-nowrap px-3 py-2 text-end text-xs font-semibold text-ink">{formatQty(layer.remainingQty, lang)}</td>
+                <td className="num whitespace-nowrap px-3 py-2 text-end text-xs text-muted">{formatMoney(layer.unitCostUsdCents, 'USD', lang)}</td>
+                <td className="num whitespace-nowrap px-3 py-2 text-end text-xs font-semibold text-ink">{formatMoney(layer.remainingValueUsdCents, 'USD', lang)}</td>
               </tr>
             ))}
           </tbody>

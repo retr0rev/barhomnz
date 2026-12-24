@@ -144,16 +144,16 @@ export default function AccountingPage() {
   }
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1400px]">
         <PageHeader title={s.title} description={s.subtitle} />
 
         {periodLock?.locked && periodLock.lockedThrough ? (
           <div
             role="alert"
-            className="mb-4 flex items-start gap-3 rounded-2xl border border-warning/30 bg-warning-soft px-4 py-3 text-[12.5px] leading-6 text-warning"
+            className="mb-4 flex items-start gap-3 rounded-card border border-warning/30 bg-warning-soft px-4 py-3 text-xs text-warning"
           >
-            <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <Lock className="mt-1 size-4 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <p className="font-semibold">{s.periodLock.title}</p>
               <p>
@@ -161,7 +161,7 @@ export default function AccountingPage() {
                   date: formatDateFromISO(periodLock.lockedThrough, lang),
                 })}
               </p>
-              <p className="text-[12px] opacity-90">{s.periodLock.hint}</p>
+              <p className="text-xs opacity-90">{s.periodLock.hint}</p>
             </div>
           </div>
         ) : null}
@@ -170,7 +170,7 @@ export default function AccountingPage() {
           role="tablist"
           aria-label={s.tabsAria}
           onKeyDown={handleTabKeyDown}
-          className="mb-4 flex flex-wrap gap-1 rounded-2xl border border-line bg-surface p-1.5 shadow-soft"
+          className="mb-4 flex flex-wrap gap-1 rounded-card border border-line bg-surface p-2"
         >
           {TABS.map(({ key, icon: Icon }) => {
             const active = activeTab === key
@@ -185,9 +185,9 @@ export default function AccountingPage() {
                 tabIndex={active ? 0 : -1}
                 onClick={() => setActiveTab(key)}
                 className={cn(
-                  'inline-flex h-9 shrink-0 items-center gap-2 rounded-xl px-3 text-[12.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
+                  'inline-flex h-8 shrink-0 items-center gap-2 rounded-control px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
                   active
-                    ? 'bg-brand-soft text-brand shadow-sm'
+                    ? 'bg-brand-soft text-brand '
                     : 'text-muted hover:bg-surface-2 hover:text-ink',
                 )}
               >

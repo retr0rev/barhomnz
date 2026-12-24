@@ -285,8 +285,8 @@ export default function ReportsPage({ params }: { params?: Record<string, string
   }
 
   const currencyControl = (
-    <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-1.5 shadow-soft">
-      <span className="ps-2 text-[11px] font-medium text-muted">{p.currencyViewLabel}</span>
+    <div className="flex items-center gap-2 rounded-card border border-line bg-surface p-2">
+      <span className="whitespace-nowrap ps-2 text-xs font-medium text-muted">{p.currencyViewLabel}</span>
       <Segmented
         size="sm"
         value={viewCurrency}
@@ -305,20 +305,20 @@ export default function ReportsPage({ params }: { params?: Record<string, string
       return (
         <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <Skeleton className="h-9 w-72 rounded-xl" />
+            <Skeleton className="h-10 w-72 rounded-control" />
             <Skeleton className="h-5 w-40" />
           </div>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
             {[0, 1, 2, 3].map((index) => (
-              <Skeleton key={index} className="h-32 rounded-[20px]" />
+              <Skeleton key={index} className="h-32 rounded-card" />
             ))}
           </div>
-          <Skeleton className="mt-4 h-20 rounded-[20px]" />
-          <Skeleton className="mt-4 h-80 rounded-[20px]" />
+          <Skeleton className="mt-4 h-20 rounded-card" />
+          <Skeleton className="mt-4 h-80 rounded-card" />
           <div className="mt-4 grid gap-4 xl:grid-cols-3">
-            <Skeleton className="h-72 rounded-[20px]" />
-            <Skeleton className="h-72 rounded-[20px]" />
-            <Skeleton className="h-72 rounded-[20px]" />
+            <Skeleton className="h-72 rounded-card" />
+            <Skeleton className="h-72 rounded-card" />
+            <Skeleton className="h-72 rounded-card" />
           </div>
         </div>
       )
@@ -328,7 +328,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
       return (
         <Card>
           <EmptyState
-            icon={<TriangleAlert className="size-6" />}
+            icon={<TriangleAlert className="size-4" />}
             title={s.loadErrorTitle}
             description={error}
             action={
@@ -369,7 +369,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
             onChange={(next) => setDays(next)}
             options={RANGE_VALUES.map((value) => ({ value, label: rangeLabel(value) }))}
           />
-          <span className="text-[11.5px] text-muted">
+          <span className="text-xs text-muted">
             {loading
               ? s.updating
               : fill(s.periodCaption, {
@@ -382,7 +382,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
         {!rateAvailable ? (
           <p
             role="status"
-            className="mb-4 rounded-2xl border border-warning/30 bg-warning-soft px-4 py-2.5 text-[12px] text-warning"
+            className="mb-4 rounded-card border border-warning/30 bg-warning-soft px-4 py-3 text-xs text-warning"
           >
             {fill(s.rateMissing, { currency: viewCurrency })}
           </p>
@@ -391,7 +391,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
         {error ? (
           <div
             role="alert"
-            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-[12.5px] leading-5 text-danger"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger"
           >
             <p className="flex items-center gap-2">
               <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
@@ -408,28 +408,28 @@ export default function ReportsPage({ params }: { params?: Record<string, string
             <StatCard
               label={s.statNetRevenue}
               value={fm(summary.revenue)}
-              icon={<BadgeDollarSign className="size-5" />}
-              tone="brand"
+              icon={<BadgeDollarSign className="size-4" />}
+              tone="accent"
               hint={s.statNetRevenueHint}
             />
             <StatCard
               label={s.statNetProfit}
               value={fm(summary.profit)}
-              icon={<TrendingUp className="size-5" />}
+              icon={<TrendingUp className="size-4" />}
               tone="success"
               hint={s.statNetProfitHint}
             />
             <StatCard
               label={s.statMargin}
               value={formatPercentBp(summary.marginBp, 1, lang)}
-              icon={<Percent className="size-5" />}
+              icon={<Percent className="size-4" />}
               tone="accent"
               hint={s.statMarginHint}
             />
             <StatCard
               label={s.statAvgOrder}
               value={fm(summary.avgOrder)}
-              icon={<ChartNoAxesColumn className="size-5" />}
+              icon={<ChartNoAxesColumn className="size-4" />}
               tone="info"
               hint={fill(s.statAvgOrderHint, {
                 orders: formatNumber(summary.orders, 0, 0, lang),
@@ -437,14 +437,14 @@ export default function ReportsPage({ params }: { params?: Record<string, string
             />
           </div>
 
-          <Card className="mt-4 p-4 sm:p-5">
+          <Card className="mt-4 p-4">
             <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3 xl:grid-cols-6">
               {breakdown.map((item) => (
                 <div key={item.label} className="min-w-0">
-                  <p className="text-[11px] text-muted">{item.label}</p>
+                  <p className="text-xs text-muted">{item.label}</p>
                   <p
                     className={cn(
-                      'num mt-0.5 truncate font-display text-[15px] font-semibold text-ink',
+                      'num mt-1 truncate font-display text-sm font-semibold text-ink',
                       item.tone,
                     )}
                   >
@@ -455,11 +455,11 @@ export default function ReportsPage({ params }: { params?: Record<string, string
             </div>
           </Card>
 
-          <Card className="mt-4 p-5">
+          <Card className="mt-4 p-4">
             <CardHeader
               title={s.chartTitle}
               subtitle={fill(s.chartSubtitle, { range: rangeLabel(days) })}
-              icon={<ChartNoAxesColumn className="size-5" />}
+              icon={<ChartNoAxesColumn className="size-4" />}
             />
             <div className="mt-3">
               <SalesChart
@@ -473,37 +473,37 @@ export default function ReportsPage({ params }: { params?: Record<string, string
           </Card>
 
           <div className="mt-4 grid gap-4 xl:grid-cols-3">
-            <Card className="p-5">
+            <Card className="p-4">
               <CardHeader
                 title={s.topTitle}
                 subtitle={s.topSubtitle}
-                icon={<TrendingUp className="size-5" />}
+                icon={<TrendingUp className="size-4" />}
               />
-              <div className="mt-4 space-y-3.5">
+              <div className="mt-4 space-y-4">
                 {data.topProducts.length === 0 ? (
-                  <EmptyState compact icon={<TrendingUp className="size-5" />} title={s.topEmpty} />
+                  <EmptyState compact icon={<TrendingUp className="size-4" />} title={s.topEmpty} />
                 ) : (
                   data.topProducts.map((product, index) => {
                     const name = localizedName(product, lang, product.sku || DASH)
                     return (
                       <div
                         key={`${product.productId ?? 'x'}-${product.sku || name}-${index}`}
-                        className="flex items-start gap-2.5"
+                        className="flex items-start gap-3"
                       >
-                        <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-[10.5px] font-semibold text-muted">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-surface-2 text-xs font-semibold text-muted">
                           {index + 1}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-baseline justify-between gap-2">
-                            <p className="truncate text-[12.5px] font-medium text-ink">{name}</p>
-                            <span className="num shrink-0 text-[12px] font-semibold text-ink">
+                            <p className="truncate text-xs font-medium text-ink">{name}</p>
+                            <span className="num shrink-0 text-xs font-semibold text-ink">
                               {fm(product.revenue)}
                             </span>
                           </div>
                           <div className="mt-1 flex items-center gap-2">
                             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                               <div
-                                className="h-full rounded-full bg-brand transition-[width] duration-500"
+                                className="h-full rounded-full bg-accent transition-[width] duration-500"
                                 style={{
                                   width: `${Math.min(
                                     100,
@@ -512,7 +512,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
                                 }}
                               />
                             </div>
-                            <span className="num shrink-0 text-[10.5px] text-muted">
+                            <span className="num shrink-0 text-xs text-muted">
                               {fill(s.qtyLabel, { qty: formatQty(product.qty, lang) })}
                             </span>
                           </div>
@@ -524,21 +524,21 @@ export default function ReportsPage({ params }: { params?: Record<string, string
               </div>
             </Card>
 
-            <Card className="p-5">
+            <Card className="p-4">
               <CardHeader
                 title={s.categoryTitle}
                 subtitle={s.categorySubtitle}
-                icon={<Wallet className="size-5" />}
+                icon={<Wallet className="size-4" />}
               />
-              <div className="mt-4 space-y-3.5">
+              <div className="mt-4 space-y-4">
                 {data.categoryBreakdown.length === 0 ? (
-                  <EmptyState compact icon={<Wallet className="size-5" />} title={s.categoryEmpty} />
+                  <EmptyState compact icon={<Wallet className="size-4" />} title={s.categoryEmpty} />
                 ) : (
                   data.categoryBreakdown.map((category, index) => {
                     const name = localizedName(category, lang, category.nameEn || DASH)
                     return (
                       <div key={`${category.categoryId ?? 'none'}-${name}-${index}`}>
-                        <div className="flex items-center justify-between gap-2 text-[12px]">
+                        <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="flex min-w-0 items-center gap-2">
                             <span
                               className="size-2.5 shrink-0 rounded-full"
@@ -551,7 +551,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
                             {formatShare(category.share, lang)} · {fm(category.revenue)}
                           </span>
                         </div>
-                        <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-2">
+                        <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-2">
                           <div
                             className="h-full rounded-full transition-[width] duration-500"
                             style={{
@@ -567,17 +567,17 @@ export default function ReportsPage({ params }: { params?: Record<string, string
               </div>
             </Card>
 
-            <Card className="p-5">
+            <Card className="p-4">
               <CardHeader
                 title={s.paymentsTitle}
                 subtitle={s.paymentsSubtitle}
-                icon={<Wallet className="size-5" />}
+                icon={<Wallet className="size-4" />}
               />
               <div className="mt-4">
                 {paymentSlices.length === 0 ? (
                   <EmptyState
                     compact
-                    icon={<Wallet className="size-5" />}
+                    icon={<Wallet className="size-4" />}
                     title={s.paymentsEmpty}
                   />
                 ) : (
@@ -595,7 +595,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
           </div>
 
           <div className="mt-4 grid gap-4 xl:grid-cols-2">
-            <Card className="p-5">
+            <Card className="p-4">
               <CardHeader
                 title={s.hoursTitle}
                 subtitle={
@@ -606,10 +606,10 @@ export default function ReportsPage({ params }: { params?: Record<string, string
                       })
                     : s.hoursSubtitle
                 }
-                icon={<Clock className="size-5" />}
+                icon={<Clock className="size-4" />}
               />
               <div
-                className="mt-5 flex h-[150px] items-end gap-[3px]"
+                className="mt-4 flex h-[150px] items-end gap-1"
                 role="group"
                 aria-label={s.hoursTitle}
               >
@@ -630,11 +630,11 @@ export default function ReportsPage({ params }: { params?: Record<string, string
                       className="group flex h-full flex-1 flex-col items-center justify-end"
                     >
                       <div
-                        className={`w-full max-w-[16px] rounded-t-[5px] transition-colors ${
-                          entry.revenue > 0
-                            ? 'bg-brand/75 group-hover:bg-brand'
-                            : 'bg-surface-2'
-                        }`}
+                        className={`w-full max-w-4 rounded-t-control transition-colors ${
+ entry.revenue > 0
+ ? 'bg-accent/75 group-hover:bg-accent'
+ : 'bg-surface-2'
+ }`}
                         style={{ height: `${pct}%` }}
                       />
                     </div>
@@ -642,7 +642,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
                 })}
               </div>
               <div
-                className="num mt-1.5 flex justify-between text-[10px] text-muted"
+                className="num mt-2 flex justify-between text-xs text-muted"
                 aria-hidden="true"
               >
                 <span>00</span>
@@ -651,16 +651,16 @@ export default function ReportsPage({ params }: { params?: Record<string, string
                 <span>18</span>
                 <span>23</span>
               </div>
-              <p className="mt-3 text-[11.5px] text-muted">{s.hoursHint}</p>
+              <p className="mt-3 text-xs text-muted">{s.hoursHint}</p>
             </Card>
 
-            <Card className="flex flex-col p-5">
+            <Card className="flex flex-col p-4">
               <CardHeader
                 title={s.expensesTitle}
                 subtitle={fill(s.expensesSubtitle, {
                   count: formatNumber(activeExpenses.length, 0, 0, lang),
                 })}
-                icon={<ReceiptText className="size-5" />}
+                icon={<ReceiptText className="size-4" />}
                 action={
                   <Button
                     size="sm"
@@ -676,7 +676,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
                 {activeExpenses.length === 0 ? (
                   <EmptyState
                     compact
-                    icon={<ReceiptText className="size-5" />}
+                    icon={<ReceiptText className="size-4" />}
                     title={s.expensesEmpty}
                     description={s.expensesEmptyDesc}
                   />
@@ -690,22 +690,22 @@ export default function ReportsPage({ params }: { params?: Record<string, string
                     return (
                       <div
                         key={expense.id}
-                        className="flex items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-surface-2"
+                        className="flex items-center gap-3 rounded-control px-2 py-3 transition-colors hover:bg-surface-2"
                       >
                         <span
-                          className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent"
+                          className="flex size-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent"
                           aria-hidden="true"
                         >
                           <ReceiptText className="size-4" />
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <p className="truncate text-[12.5px] font-medium text-ink">{title}</p>
+                            <p className="truncate text-xs font-medium text-ink">{title}</p>
                             <Badge tone="neutral">{categoryLabel}</Badge>
                           </div>
-                          <p className="mt-0.5 text-[10.5px] text-muted">{when}</p>
+                          <p className="mt-1 text-xs text-muted">{when}</p>
                         </div>
-                        <span className="num shrink-0 text-[12.5px] font-semibold text-ink">
+                        <span className="num shrink-0 text-xs font-semibold text-ink">
                           {fm(expense.amountUsdCents)}
                         </span>
                         <Button
@@ -724,7 +724,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
                 )}
               </div>
               {activeExpenses.length > 0 ? (
-                <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-[12.5px]">
+                <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs">
                   <span className="text-muted">{s.expensesTotal}</span>
                   <span className="num font-display font-semibold text-ink">
                     {formatMoney(expensesTotalUsd, 'USD', lang)}
@@ -734,7 +734,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
             </Card>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/60 px-4 py-3 text-[11px] text-muted">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface-2/60 px-4 py-3 text-xs text-muted">
             <span>{s.footerNote}</span>
             <span className="num">
               {fill(s.footerPeriod, {
@@ -749,7 +749,7 @@ export default function ReportsPage({ params }: { params?: Record<string, string
   }
 
   return (
-    <div className="thin-scroll view-enter h-full overflow-y-auto p-5 sm:p-6">
+    <div className="thin-scroll view-enter h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1500px]">
         <PageHeader
           title={p.title}
