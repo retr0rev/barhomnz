@@ -12,6 +12,7 @@ import {
   Sun,
   Wallet,
 } from 'lucide-react'
+import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useAppStore } from '../store/useAppStore'
 import {
@@ -57,6 +58,7 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
 
   const canViewShift = sessionUser ? canAccessRoute(sessionUser, 'shifts') : true
   const canViewInventory = sessionUser ? canAccessRoute(sessionUser, 'inventory') : true
+  const setLowStockCount = useAppStore((state) => state.setLowStockCount)
 
   const { data } = useLoad<{
     shift: CurrentShiftResponse | null
@@ -71,6 +73,11 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
     },
     [route, dataVersion, canViewShift, canViewInventory],
   )
+
+  // The sidebar inventory badge consumes this count from the store.
+  useEffect(() => {
+    setLowStockCount(canViewInventory ? (data?.kpis?.lowStockCount ?? 0) : 0)
+  }, [data, canViewInventory, setLowStockCount])
 
   const shiftOpen = data?.shift?.open !== null && data?.shift?.open !== undefined
   const shiftSummary = data?.shift?.summary ?? null

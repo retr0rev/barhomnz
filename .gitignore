@@ -22,3 +22,7 @@ tmp-*.html
 # Agent tooling (project-scoped skills/config)
 .opencode/
 .impeccable/
+
+# Playwright artifacts
+test-results/
+playwright-report/

@@ -222,6 +222,7 @@ type AutoBackupErrors = Partial<Record<'intervalHours' | 'keep' | 'extraDir', st
 function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
   const settings = useLoad(() => fetchSettings(), [])
   const [enabled, setEnabled] = useState(false)
+  const [onShiftClose, setOnShiftClose] = useState(true)
   const [intervalHours, setIntervalHours] = useState('24')
   const [keep, setKeep] = useState('7')
   const [extraDir, setExtraDir] = useState('')
@@ -232,6 +233,7 @@ function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
     const map = settings.data
     if (!map) return
     setEnabled(map['backup_auto_enabled'] === '1')
+    setOnShiftClose((map['backup_on_shift_close'] ?? '1') !== '0')
     setIntervalHours((map['backup_auto_interval_hours'] ?? '').trim() || '24')
     setKeep((map['backup_auto_keep'] ?? '').trim() || '7')
     setExtraDir(map['backup_extra_dir'] ?? '')
@@ -270,6 +272,7 @@ function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
     try {
       const saved = await saveSettings({
         backup_auto_enabled: enabled ? '1' : '0',
+        backup_on_shift_close: onShiftClose ? '1' : '0',
         backup_auto_interval_hours: String(intervalValue),
         backup_auto_keep: String(keepValue),
         backup_extra_dir: trimmedDir,
@@ -324,6 +327,13 @@ function AutoBackupCard({ s, lang }: { s: SettingsStrings; lang: Lang }) {
             hint={s.data.autoEnabledHint}
             checked={enabled}
             onChange={setEnabled}
+            disabled={saving}
+          />
+          <ToggleRow
+            label={s.data.autoOnShiftClose}
+            hint={s.data.autoOnShiftCloseHint}
+            checked={onShiftClose}
+            onChange={setOnShiftClose}
             disabled={saving}
           />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

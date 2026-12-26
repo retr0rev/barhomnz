@@ -14,7 +14,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Power, TriangleAlert } from 'lucide-react'
 import { useI18n } from '../i18n'
-import { Button, useEscapeKey } from './ui'
+import { Button } from './kit'
+import { useEscapeKey } from '../lib/hooks'
 import {
   getShiftOpen,
   refreshShiftOpen,

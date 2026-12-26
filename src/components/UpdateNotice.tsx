@@ -7,8 +7,9 @@
  * same ShiftBar dialog the exit guard uses.
  */
 import { useEffect, useState } from 'react'
+import { ShoppingCart } from 'lucide-react'
 import { useI18n } from '../i18n'
-import { Button, Icon } from './ui'
+import { Button } from './kit'
 import { requestCloseShift, useShiftOpen } from '../lib/shiftStatus'
 import { checkForUpdates, installUpdate, isDesktopShell, useUpdateState } from '../lib/updates'
 
@@ -48,7 +49,7 @@ export function UpdateNotice() {
     >
       <div className="flex items-start gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-control bg-accent-soft text-accent">
-          <Icon name="pos" className="size-4" />
+          <ShoppingCart className="size-4" aria-hidden="true" />
         </span>
 
         <div className="min-w-0 flex-1">

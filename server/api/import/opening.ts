@@ -101,6 +101,63 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
   }
 
   /* ------------------------------------------------------------------ */
+  /* Preflight: validate unit factors BEFORE any supplier/category/     */
+  /* product row is written. An invalid unit on row N used to surface   */
+  /* only after rows 1..N-1 had already been inserted (or after         */
+  /* categories/products were created), leaving partial catalog rows.   */
+  /* Covers existing products AND duplicate new SKUs whose first row     */
+  /* defines the new product's base unit.                               */
+  /* ------------------------------------------------------------------ */
+  const preflightProducts = await db
+    .prepare('SELECT id, sku, unit, base_unit FROM products')
+    .all<{ id: number; sku: string; unit: string; base_unit: string }>();
+  const preflightBySku = new Map<string, { id: number; unit: string; base_unit: string }>();
+  for (const product of preflightProducts.results) {
+    preflightBySku.set(key(product.sku), product);
+  }
+  const preflightFactors = await loadProductFactors(
+    db,
+    preflightProducts.results.map((product) => product.id),
+  );
+  const pendingNewBySku = new Map<string, { baseUnit: 'piece' | 'kg' }>();
+  for (const row of rows) {
+    const sku = normalizeText(row.sku);
+    let baseUnit: 'piece' | 'kg';
+    let unit: ProductUnit;
+    let factors: Record<string, number>;
+    if (sku === null) {
+      unit = (row.unit ?? 'piece') as ProductUnit;
+      baseUnit = baseUnitFor(unit);
+      factors = preflightFactors.global;
+    } else {
+      const existing = preflightBySku.get(key(sku));
+      if (existing) {
+        baseUnit = existing.base_unit === 'kg' ? 'kg' : 'piece';
+        unit = (row.unit ?? existing.unit) as ProductUnit;
+        factors = preflightFactors.byProduct.get(existing.id) ?? {};
+      } else {
+        const pending = pendingNewBySku.get(key(sku));
+        if (pending) {
+          baseUnit = pending.baseUnit;
+          unit = (row.unit ?? baseUnit) as ProductUnit;
+        } else {
+          unit = (row.unit ?? 'piece') as ProductUnit;
+          baseUnit = baseUnitFor(unit);
+          pendingNewBySku.set(key(sku), { baseUnit });
+        }
+        factors = preflightFactors.global;
+      }
+    }
+    const factor = factorForUnit(baseUnit, unit, factors);
+    if (factor === null) {
+      return fail('INVALID_UNIT', 422, 'Unit is not allowed for this product', { unit });
+    }
+    if (!Number.isSafeInteger(row.qty * factor)) {
+      return fail('VALIDATION_ERROR', 422, 'Quantity is too large');
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Supplier + category resolution (create what is missing, once)      */
   /* ------------------------------------------------------------------ */
 

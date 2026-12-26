@@ -2566,6 +2566,21 @@ export interface BackupRestoreDto {
   reloadRequired: boolean
 }
 
+export interface BackupPreviewDto {
+  file: string
+  sizeBytes: number
+  integrity: string
+  counts: {
+    products: number
+    sales: number
+    customers: number
+    users: number
+    shifts: number
+  }
+  latestSaleAt: string | null
+  latestShiftClosedAt: string | null
+}
+
 export const backupApi = {
   /** `GET /api/backup` — folder, live database size and existing snapshots. */
   status(): Promise<BackupStatusDto> {
@@ -2575,6 +2590,11 @@ export const backupApi = {
   /** `POST /api/backup` — take a snapshot now. */
   create(): Promise<BackupFileDto> {
     return requestJson<BackupFileDto>('/backup', { method: 'POST' })
+  },
+
+  /** `GET /api/backup/preview?file=...` — read-only preview before restoring. */
+  preview(file: string): Promise<BackupPreviewDto> {
+    return requestJson<BackupPreviewDto>(`/backup/preview?file=${encodeURIComponent(file)}`)
   },
 
   /** `POST /api/backup/restore` — swap the live database (signs everyone out). */

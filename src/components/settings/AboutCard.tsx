@@ -63,6 +63,7 @@ export function AboutCard({ s }: { s: SettingsStrings }) {
     { keys: 'Ctrl + K', label: s.data.shortcutCommand },
     { keys: '/', label: s.data.shortcutSearch },
     { keys: 'Esc', label: s.data.shortcutEscape },
+    { keys: '?', label: s.data.shortcutHelp },
   ]
 
   return (

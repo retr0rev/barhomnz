@@ -412,7 +412,10 @@ const ar = {
       'نسخ مجدولة لبياناتك مع إمكانية نسخها إلى مجلد متزامن مع السحابة',
     autoEnabled: 'تمكين النسخ الاحتياطي التلقائي',
     autoEnabledHint:
-      'يُنشئ الخادم نسخة تلقائية باسم auto-* عند كل استحقاق ويحذف النسخ القديمة وفق الحد.',
+      'يُنشئ الخادم نسخة تلقائية باسم auto-* عند كل استحقاق ويحذف النسخ القديمة وفق الحد (يوميًا افتراضيًا).',
+    autoOnShiftClose: 'نسخة احتياطية عند إغلاق الوردية',
+    autoOnShiftCloseHint:
+      'تُحفظ نسخة موثّقة باسم shift-* فور إغلاق الصندوق (تُحفظ آخر 14 نسخة).',
     autoInterval: 'الدورة (بالساعات)',
     autoIntervalHint: 'من 1 إلى 720 ساعة (24 = يوميًا).',
     autoKeep: 'عدد النسخ التلقائية المحفوظة',
@@ -520,6 +523,7 @@ const ar = {
     shortcutCommand: 'فتح لوحة الأوامر',
     shortcutSearch: 'تركيز البحث في نقطة البيع',
     shortcutEscape: 'إغلاق النافذة العلوية',
+    shortcutHelp: 'عرض ورقة الاختصارات',
     localNote:
       'يعمل كل شيء على هذا الجهاز: قاعدة البيانات ملف محلي، ولا تُرسل بيانات المتجر إلى الإنترنت. التحقق من التحديثات فقط يتصل بـ GitHub.',
   },
@@ -934,7 +938,10 @@ const en: typeof ar = {
       'Scheduled snapshots of your data, optionally mirrored to a cloud-synced folder',
     autoEnabled: 'Enable automatic backups',
     autoEnabledHint:
-      'The server creates an auto-* snapshot when due and removes old automatic snapshots beyond the keep limit.',
+      'The server creates an auto-* snapshot when due and removes old automatic snapshots beyond the keep limit (daily by default).',
+    autoOnShiftClose: 'Snapshot when a shift closes',
+    autoOnShiftCloseHint:
+      'A verified shift-* snapshot is written as soon as the drawer closes (last 14 kept).',
     autoInterval: 'Interval (hours)',
     autoIntervalHint: '1 to 720 hours (24 = daily).',
     autoKeep: 'Automatic snapshots to keep',
@@ -1042,6 +1049,7 @@ const en: typeof ar = {
     shortcutCommand: 'Open the command palette',
     shortcutSearch: 'Focus search in POS',
     shortcutEscape: 'Close the top dialog',
+    shortcutHelp: 'Show the shortcut cheat sheet',
     localNote:
       'Everything runs on this computer: the database is a local file and shop data is never sent to the internet. Only update checks contact GitHub.',
   },

@@ -18,6 +18,7 @@ import { Sidebar } from './components/Sidebar'
 import { Topbar } from './components/Topbar'
 import { CommandPalette } from './components/CommandPalette'
 import { LockScreen } from './components/LockScreen'
+import { ShortcutHelp } from './components/ShortcutHelp'
 import { BootErrorScreen, SplashScreen } from './components/Splash'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
@@ -89,6 +90,7 @@ export default function App() {
 
   // `undefined` = still checking for a session; `null` = signed out.
   const [session, setSession] = useState<SessionUser | null | undefined>(undefined)
+  const [helpOpen, setHelpOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -159,13 +161,25 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (route === 'display') return
+      if (route === 'display' || helpOpen) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         if (unlocked) setCommandOpen(!useAppStore.getState().commandOpen)
         return
       }
       if (!unlocked || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
+      const targetEl = event.target as HTMLElement | null
+      const typing =
+        !!targetEl &&
+        (targetEl.tagName === 'INPUT' ||
+          targetEl.tagName === 'TEXTAREA' ||
+          targetEl.tagName === 'SELECT' ||
+          targetEl.isContentEditable)
+      if (event.key === '?' && !typing && !useAppStore.getState().commandOpen) {
+        event.preventDefault()
+        setHelpOpen(true)
+        return
+      }
       const shortcutRoute: Record<string, Route> = {
         F2: 'pos',
         F3: 'products',
@@ -183,7 +197,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [unlocked, setCommandOpen, route])
+  }, [unlocked, setCommandOpen, route, helpOpen])
 
   let content
   if (session === undefined) {
@@ -232,6 +246,7 @@ export default function App() {
   return (
     <>
       {content}
+      <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
       <Toaster
         position="bottom-left"
         theme={theme}

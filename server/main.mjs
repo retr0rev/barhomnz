@@ -28,11 +28,12 @@ import {
   copyBackupToDir,
   createBackup,
   listBackups,
+  previewBackup,
   readBackupFile,
   removeBackup,
   restoreBackup,
 } from './backup.mjs';
-import { runScheduledBackup } from './backupAuto.mjs';
+import { runBackupVerification, runScheduledBackup, runShiftCloseBackup } from './backupAuto.mjs';
 import { resolveRoute } from './routes.mjs';
 import { onRequest as authMiddleware } from './api/_middleware.ts';
 import { hashPassword } from './api/_lib/password.ts';
@@ -169,14 +170,33 @@ export async function applyMigrations(db, log, dataDir) {
     await createPreMigrationBackup(db, write, dataDir);
   }
   for (const file of pending) {
-    const sql = await readFile(join(dir, file), 'utf8');
+    const rawSql = await readFile(join(dir, file), 'utf8');
+    const sql = rawSql.replace(/^\uFEFF/, '');
     write(`[db] applying ${file}`);
+    // The schema change AND its `_migrations` bookkeeping commit in one
+    // transaction: a crash can never leave a migration applied but untracked
+    // (which would re-run it) or tracked but not applied.
+    const appliedAt = new Date().toISOString();
+    const ledger = `INSERT OR IGNORE INTO _migrations (name, applied_at) VALUES ('${String(file).replace(/'/g, "''")}', '${appliedAt}');`;
+    const hasOwnTx = /^\s*BEGIN\b/im.test(sql);
+    let script;
+    if (hasOwnTx) {
+      const commits = [...sql.matchAll(/^\s*COMMIT\s*;\s*$/gim)];
+      if (commits.length === 0) {
+        throw new Error(`Migration ${file} opens a transaction but has no COMMIT`);
+      }
+      const last = commits[commits.length - 1];
+      script = `${sql.slice(0, last.index)}${ledger}\n${sql.slice(last.index)}`;
+    } else {
+      script = `BEGIN IMMEDIATE;\n${sql}\n${ledger}\nCOMMIT;`;
+    }
     // exec() runs multi-statement scripts; the shim maps to raw exec.
-    // A migration may open its own transaction (0006 rebuilds products);
-    // roll that back on failure so the next launch can retry, and restore
-    // the foreign-key guard in case the migration disabled it.
+    // Migrations that open their own transaction (0006 rebuilds products)
+    // now carry the ledger insert inside that same transaction; the others
+    // are wrapped above. Roll back on failure so the next launch retries and
+    // restore the foreign-key guard in case the migration disabled it.
     try {
-      await db.exec(sql);
+      await db.exec(script);
     } catch (error) {
       try {
         await db.exec('ROLLBACK');
@@ -186,10 +206,6 @@ export async function applyMigrations(db, log, dataDir) {
       await db.exec('PRAGMA foreign_keys = ON');
       throw error;
     }
-    await db
-      .prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)')
-      .bind(file, new Date().toISOString())
-      .run();
   }
   write(`[db] migrations up to date (${files.length} file(s))`);
 }
@@ -373,6 +389,16 @@ export async function startServer(options = {}) {
     list: () => listBackups(dataDir),
     create: () => createBackup(env.DB, dataDir),
     copyExtra: (file, extraDir) => copyBackupToDir(dataDir, file, extraDir),
+    preview: (name) => previewBackup(dataDir, name),
+    onShiftClosed: async () => {
+      const result = await runShiftCloseBackup({ db: env.DB, dataDir, log });
+      if (result.ran) {
+        log(`[backup-shift] created ${result.file}${result.copiedTo ? ` (copied to ${result.copiedTo})` : ''}${result.error ? ` — ${result.error}` : ''}`);
+      } else if (result.error) {
+        log(`[backup-shift] skipped — ${result.error}`);
+      }
+      return result;
+    },
     read: (name) => readBackupFile(dataDir, name),
     remove: (name) => removeBackup(dataDir, name),
     restore: async (name) => {
@@ -507,6 +533,13 @@ export async function startServer(options = {}) {
       }
     } catch (error) {
       log(`[backup-auto] ${reason} failed: ${error?.message ?? error}`);
+    }
+    try {
+      const check = await runBackupVerification({ db: env.DB, dataDir, log });
+      if (check.verified) log(`[backup-verify] newest backup verified: ${check.file}`);
+      else if (check.error) log(`[backup-verify] newest backup failed: ${check.error}`);
+    } catch (error) {
+      log(`[backup-verify] failed: ${error?.message ?? error}`);
     }
   };
   const BACKUP_AUTO_CHECK_MS = 5 * 60 * 1000;

@@ -115,6 +115,19 @@ import { PaymentModal } from '../components/pos/PaymentModal'
 import { ReceiptModal } from '../components/ReceiptView'
 
 const PRICING_MODE_STORAGE_KEY = 'barhomnz-pricing-mode'
+const POS_CURRENCY_STORAGE_KEY = 'barhomnz-pos-currency'
+
+/** Last sale currency used on this device, falling back to the shop default. */
+function readStoredPosCurrency(defaultCurrency: 'USD' | 'SYP'): CurrencyCode {
+  if (typeof window === 'undefined') return defaultCurrency === 'SYP' ? 'SYP' : 'USD'
+  try {
+    const stored = window.localStorage.getItem(POS_CURRENCY_STORAGE_KEY)
+    if (stored === 'USD' || stored === 'SYP') return stored
+  } catch {
+    /* storage unavailable — use the shop default */
+  }
+  return defaultCurrency === 'SYP' ? 'SYP' : 'USD'
+}
 const PAID_DISPLAY_HOLD_MS = 3000
 
 type Lang = 'ar' | 'en'
@@ -448,7 +461,9 @@ export default function PosPage() {
   const [note, setNote] = useState('')
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerDto | null>(null)
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false)
-  const [currency, setCurrency] = useState<CurrencyCode>(settings.defaultCurrency === 'SYP' ? 'SYP' : 'USD')
+  const [currency, setCurrency] = useState<CurrencyCode>(() =>
+    readStoredPosCurrency(settings.defaultCurrency === 'SYP' ? 'SYP' : 'USD'),
+  )
   const [pricingMode, setPricingMode] = useState<PricingMode>(readStoredPricingMode)
   const [promotions, setPromotions] = useState<PromotionRule[]>([])
   const [displayHold, setDisplayHold] = useState(false)
@@ -940,6 +955,11 @@ export default function PosPage() {
   const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
     if (nextCurrency === currency) return
     setCurrency(nextCurrency)
+    try {
+      window.localStorage.setItem(POS_CURRENCY_STORAGE_KEY, nextCurrency)
+    } catch {
+      /* best-effort preference */
+    }
     // Prices are entered in the payment currency: recompute every line's
     // default price in the new currency and drop manual overrides.
     applyLineDefaults(nextCurrency, pricingOptions)

@@ -671,6 +671,9 @@ export async function onRequestCollectDebt(context: CustomersContext): Promise<R
           ],
         });
         await db.exec('COMMIT');
+        // A retry that succeeds must clear the earlier attempt's failure;
+        // otherwise the loop exits with lastError set and reports a 500.
+        lastError = null;
       } catch (innerError) {
         try {
           await db.exec('ROLLBACK');

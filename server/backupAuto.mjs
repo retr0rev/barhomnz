@@ -7,6 +7,8 @@
  *   backup_auto_keep             1..365 (default 7)
  *   backup_extra_dir             optional folder, e.g. a OneDrive/Drive mirror
  *   backup_auto_last_at          ISO timestamp written by the runner only
+ *   backup_on_shift_close        '0' | '1' (default 1 — snapshot after shift close)
+ *   backup_last_verified_at      ISO timestamp of the last integrity verification
  *
  * The pure helpers (`parseBackupAutoSettings`, `isBackupDue`,
  * `pickAutoBackupsToPrune`) are deterministic and unit-tested directly.
@@ -19,6 +21,7 @@ import {
   isSafeBackupName,
   listBackups,
   removeBackup,
+  validateBackup,
 } from './backup.mjs'
 
 const DEFAULT_INTERVAL_HOURS = 24
@@ -59,6 +62,7 @@ export function parseBackupAutoSettings(settingsMap) {
   const extraDir = CONTROL_CHARS.test(extraRaw) ? '' : extraRaw.trim()
 
   const lastRaw = text('backup_auto_last_at').trim()
+  const verifiedRaw = text('backup_last_verified_at').trim()
 
   return {
     enabled: text('backup_auto_enabled').trim() === '1',
@@ -66,6 +70,9 @@ export function parseBackupAutoSettings(settingsMap) {
     keep,
     extraDir,
     lastAt: lastRaw === '' ? null : lastRaw,
+    onShiftClose: text('backup_on_shift_close').trim() !== '0',
+    lastVerifiedAt: verifiedRaw === '' ? null : verifiedRaw,
+    lastVerifiedFile: text('backup_last_verified_file').trim() || null,
   }
 }
 
@@ -92,11 +99,16 @@ export function isBackupDue(lastAt, now, intervalHours) {
  * Manual snapshots, pre-restore and pre-migration copies are never listed.
  */
 export function pickAutoBackupsToPrune(files, keep) {
-  const limit = Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : DEFAULT_KEEP
+  return pickBackupsToPrune(files, keep, 'auto-', DEFAULT_KEEP)
+}
+
+/** Names beyond the newest `keep` for any backup prefix (oldest last). */
+export function pickBackupsToPrune(files, keep, prefix, fallbackKeep = DEFAULT_KEEP) {
+  const limit = Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : fallbackKeep
   const autoFiles = (Array.isArray(files) ? files : [])
     .filter(
       (entry) =>
-        entry && typeof entry.file === 'string' && entry.file.startsWith('auto-'),
+        entry && typeof entry.file === 'string' && entry.file.startsWith(prefix),
     )
     .slice()
     .sort((a, b) => {
@@ -185,6 +197,8 @@ export async function runScheduledBackup({ db, dataDir, settings, now, log } = {
     let error
     try {
       await writeSetting(db, 'backup_auto_last_at', current.toISOString())
+      await writeSetting(db, 'backup_last_verified_at', current.toISOString())
+      await writeSetting(db, 'backup_last_verified_file', backup.file)
     } catch (writeError) {
       error = `Could not record the last backup time: ${
         writeError instanceof Error ? writeError.message : String(writeError)
@@ -226,5 +240,126 @@ export async function runScheduledBackup({ db, dataDir, settings, now, log } = {
       ran: false,
       error: error instanceof Error ? error.message : String(error),
     }
+  }
+}
+
+
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Snapshot after a shift closes (called by the shift close handler through
+ * the injected backup surface). Best effort: never throws, and a missing /
+ * disabled setting simply returns `{ ran: false }`.
+ */
+export async function runShiftCloseBackup({ db, dataDir, now, settings, log } = {}) {
+  try {
+    if (!db || typeof db.prepare !== 'function') return { ran: false, error: 'Database handle is required' }
+    const current = now instanceof Date && Number.isFinite(now.getTime()) ? now : new Date()
+    const map = settings !== undefined && settings !== null ? settings : await readSettingsMap(db)
+    const parsed = parseBackupAutoSettings(map)
+    if (!parsed.onShiftClose) return { ran: false }
+
+    let backup
+    try {
+      backup = createBackup(db, dataDir, 'shift')
+    } catch (error) {
+      return { ran: false, error: messageOf(error) }
+    }
+
+    let copiedTo = null
+    let copyError
+    if (parsed.extraDir) {
+      try {
+        copiedTo = copyBackupToDir(dataDir, backup.file, parsed.extraDir)
+      } catch (error) {
+        copyError = messageOf(error)
+        if (typeof log === 'function') log(`[backup-shift] extra copy failed: ${copyError}`)
+      }
+    }
+
+    let error
+    try {
+      await writeSetting(db, 'backup_shift_last_at', current.toISOString())
+      await writeSetting(db, 'backup_last_verified_at', current.toISOString())
+      await writeSetting(db, 'backup_last_verified_file', backup.file)
+    } catch (writeError) {
+      error = `Could not record the shift backup: ${messageOf(writeError)}`
+    }
+
+    const pruned = []
+    try {
+      const names = pickBackupsToPrune(listBackups(dataDir), 14, 'shift-', 14)
+      for (const name of names) {
+        if (!isSafeBackupName(name)) continue
+        try {
+          removeBackup(dataDir, name)
+          pruned.push(name)
+        } catch (removeError) {
+          if (typeof log === 'function') log(`[backup-shift] could not prune ${name}: ${messageOf(removeError)}`)
+        }
+      }
+    } catch (pruneError) {
+      error = error ?? `Could not prune old shift backups: ${messageOf(pruneError)}`
+    }
+
+    return {
+      ran: true,
+      file: backup.file,
+      copiedTo,
+      pruned,
+      ...(copyError ? { copyError } : {}),
+      ...(error ? { error } : {}),
+    }
+  } catch (error) {
+    return { ran: false, error: messageOf(error) }
+  }
+}
+
+const VERIFY_INTERVAL_MS = 30 * 24 * 3600 * 1000
+
+/**
+ * Integrity-verify the newest backup. Runs automatically at most once every
+ * 30 days (the scheduler calls it on startup and on each tick); `force`
+ * ignores the interval. This is a real read of the file — an untested
+ * backup is only a rumour — but it never swaps the live database.
+ */
+export async function runBackupVerification({ db, dataDir, now, force = false, log } = {}) {
+  try {
+    const current = now instanceof Date && Number.isFinite(now.getTime()) ? now : new Date()
+    const files = listBackups(dataDir)
+    if (files.length === 0) return { verified: false, reason: 'no-backups' }
+    const newest = files[0]
+    if (!force && db && typeof db.prepare === 'function') {
+      let map = {}
+      try {
+        map = await readSettingsMap(db)
+      } catch {
+        map = {}
+      }
+      const parsed = parseBackupAutoSettings(map)
+      const last = parsed.lastVerifiedAt ? Date.parse(parsed.lastVerifiedAt) : NaN
+      if (Number.isFinite(last) && current.getTime() - last < VERIFY_INTERVAL_MS) {
+        return { verified: false, reason: 'not-due', file: parsed.lastVerifiedFile ?? newest.file }
+      }
+    }
+    try {
+      validateBackup(dataDir, newest.file)
+    } catch (error) {
+      if (typeof log === 'function') log(`[backup-verify] newest backup ${newest.file} failed: ${messageOf(error)}`)
+      return { verified: false, error: messageOf(error), file: newest.file }
+    }
+    if (db && typeof db.prepare === 'function') {
+      try {
+        await writeSetting(db, 'backup_last_verified_at', current.toISOString())
+        await writeSetting(db, 'backup_last_verified_file', newest.file)
+      } catch (error) {
+        if (typeof log === 'function') log(`[backup-verify] could not record verification: ${messageOf(error)}`)
+      }
+    }
+    return { verified: true, file: newest.file }
+  } catch (error) {
+    return { verified: false, error: messageOf(error) }
   }
 }

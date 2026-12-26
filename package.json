@@ -1,7 +1,7 @@
 {
   "name": "barhomnz",
   "private": true,
-  "version": "5.1.1",
+  "version": "5.1.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,7 +17,9 @@
     "verify:auth": "node server/build.mjs && node server/dist/verify-auth.mjs",
     "app": "tauri dev",
     "app:build": "tauri build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:e2e": "npm run build && npm run server:build && playwright test",
+    "test:e2e:headed": "npm run build && npm run server:build && playwright test --headed"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
@@ -41,6 +43,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^24.19.5",

@@ -7,10 +7,11 @@
  * line is selected.
  */
 import { useState, type FormEvent } from 'react'
+import { X } from 'lucide-react'
 import { useI18n } from '../i18n'
 import { productsApi, type ProductSummary } from '../lib/api'
 import { kgInputToGrams } from '../lib/inventory'
-import { Button, Icon, IconButton } from './ui'
+import { Button } from './kit'
 
 const INPUT_CLASS =
   'h-10 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink outline-none transition-colors duration-150 placeholder:text-muted hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/25'
@@ -91,9 +92,15 @@ export function NewProductDialog({
             <h2 className="text-base font-semibold text-ink">{t.purchases.newProduct}</h2>
             <p className="mt-1 text-xs text-muted">{t.purchases.newProductHint}</p>
           </div>
-          <IconButton aria-label={t.purchases.cancel} onClick={onCancel} disabled={saving}>
-            <Icon name="close" className="size-4" />
-          </IconButton>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t.purchases.cancel}
+            onClick={onCancel}
+            disabled={saving}
+          >
+            <X className="size-4" aria-hidden="true" />
+          </Button>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">

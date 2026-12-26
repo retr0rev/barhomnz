@@ -54,6 +54,8 @@ interface AppState {
   pinEnabled: boolean
   unlocked: boolean
   commandOpen: boolean
+  /** Low-stock product count shown as the sidebar inventory badge. */
+  lowStockCount: number
   dataVersion: number
   /** Signed-in user (role + permissions), kept in memory only. */
   sessionUser: SessionUser | null
@@ -70,6 +72,7 @@ interface AppState {
   lock: () => void
   unlock: () => void
   setCommandOpen: (open: boolean) => void
+  setLowStockCount: (count: number) => void
   bumpData: () => void
   setSessionUser: (user: SessionUser | null) => void
 }
@@ -142,6 +145,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   pinEnabled: false,
   unlocked: true,
   commandOpen: false,
+  lowStockCount: 0,
   dataVersion: 0,
   sessionUser: null,
 
@@ -251,6 +255,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   unlock: () => set({ unlocked: true }),
 
   setCommandOpen: (commandOpen) => set({ commandOpen }),
+  setLowStockCount: (lowStockCount) => set({ lowStockCount }),
 
   bumpData: () => set((state) => ({ dataVersion: state.dataVersion + 1 })),
 

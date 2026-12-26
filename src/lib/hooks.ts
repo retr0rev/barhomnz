@@ -129,3 +129,16 @@ export function useMediaQuery(query: string): boolean {
   }, [query])
   return matches
 }
+
+
+/** Close-on-Escape for dialogs/drawers: one document listener while `active`. */
+export function useEscapeKey(active: boolean, handler: () => void): void {
+  useEffect(() => {
+    if (!active) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handler()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [active, handler])
+}

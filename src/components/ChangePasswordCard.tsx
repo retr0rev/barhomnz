@@ -11,7 +11,7 @@
 import { useState, type FormEvent } from 'react'
 import { useI18n } from '../i18n'
 import { AuthError, changePassword } from '../lib/auth'
-import { Button } from './ui'
+import { Button } from './kit'
 
 const INPUT_CLASS =
   'h-10 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink outline-none transition-colors duration-150 placeholder:text-muted hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/25 disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-muted disabled:opacity-60'

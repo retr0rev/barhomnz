@@ -20,9 +20,18 @@ export async function createMigratedDb(): Promise<TestDatabase> {
   const files = readdirSync(migrationsDir)
     .filter((file) => file.endsWith('.sql'))
     .sort();
+  // Match the real migration runner: the ledger table exists on every
+  // migrated database (backup validation requires it).
+  await handle.exec(
+    'CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)',
+  );
   for (const file of files) {
     const sql = readFileSync(join(migrationsDir, file), 'utf8');
     await handle.exec(sql);
+    await handle
+      .prepare('INSERT OR IGNORE INTO _migrations (name, applied_at) VALUES (?, ?)')
+      .bind(file, new Date().toISOString())
+      .run();
   }
   return {
     db: handle,

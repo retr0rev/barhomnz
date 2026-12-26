@@ -182,6 +182,7 @@ export const ROUTES = [
   // Local database backups (desktop app only)
   { method: 'GET', pattern: '/api/backup', handler: backup.onRequestGet },
   { method: 'POST', pattern: '/api/backup', handler: backup.onRequestPostCreate },
+  { method: 'GET', pattern: '/api/backup/preview', handler: backup.onRequestGetPreview },
   { method: 'GET', pattern: '/api/backup/download', handler: backup.onRequestGetDownload },
   { method: 'POST', pattern: '/api/backup/restore', handler: backup.onRequestPostRestore },
   { method: 'POST', pattern: '/api/backup/delete', handler: backup.onRequestPostDelete },

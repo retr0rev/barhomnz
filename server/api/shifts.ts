@@ -434,6 +434,19 @@ async function closeShift(context: ShiftsContext, shiftId: number): Promise<Resp
   if (!dto) {
     return fail('SHIFT_NOT_FOUND', 404, 'Shift not found', { shiftId });
   }
+  // Data-safety: snapshot after a successful close. The backup surface is
+  // optional (API tests construct the handler without one) and best-effort —
+  // a failed backup must never undo or fail the close.
+  try {
+    const backupSurface = context.env.BACKUP as
+      | { onShiftClosed?: () => Promise<unknown> }
+      | undefined;
+    if (typeof backupSurface?.onShiftClosed === 'function') {
+      await backupSurface.onShiftClosed();
+    }
+  } catch (error) {
+    console.error('[backup-shift] failed:', error);
+  }
   return json(dto);
 }
 

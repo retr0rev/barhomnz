@@ -97,6 +97,7 @@ const SETTINGS_WHITELIST = [
   'backup_auto_interval_hours',
   'backup_auto_keep',
   'backup_extra_dir',
+  'backup_on_shift_close',
 ] as const;
 
 const WRITABLE_KEYS: ReadonlySet<string> = new Set(SETTINGS_WHITELIST);
@@ -264,6 +265,7 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     'blind_shift_close',
     'label_show_cost',
     'backup_auto_enabled',
+    'backup_on_shift_close',
   ] as const) {
     if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
     if (values[key] !== '0' && values[key] !== '1') {

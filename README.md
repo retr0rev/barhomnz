@@ -1,4 +1,4 @@
-# Barhomnz برهومنز — v5.1.1
+# Barhomnz برهومنز — v5.1.2
 
 نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
@@ -6,6 +6,24 @@
 A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 5.1.2
+
+- **Verified, automatic backups:** every snapshot is integrity-checked and table-checked before it is accepted; daily
+  automatic backups are on by default; closing a shift writes a `shift-*` backup; the newest snapshot is re-verified at
+  most once a month; failed automatic backups never prune older good copies.
+- **Restore preview + dashboard status:** Restore shows a read-only preview (integrity, products, invoices, customers,
+  users, shifts, latest invoice) before the confirmation; the dashboard shows whether the newest backup is fresh with a
+  one-click **Back up now** action.
+- **Server hardening:** migrations + `_migrations` bookkeeping commit atomically; opening-stock validates unit factors
+  before writing any supplier/category/product; SYP cheques check their USD amount against the latest rate (±10%);
+  a debt-collection retry that succeeds clears the stale error.
+- **One UI kit:** the legacy `components/ui.tsx` was folded into `components/kit` and removed.
+- **Small UX wins:** `?` opens a keyboard-shortcut cheat sheet; the sidebar shows a low-stock badge; POS remembers the
+  last sale currency per device.
+- **Browser E2E:** Playwright smoke test (Edge) covers login → shortcut sheet → POS sale → refund → shift close →
+  automatic `shift-*` backup → restore preview → real restore → re-login and data check; runs in the release workflow.
+- Installer still needs an Authenticode certificate for SmartScreen — see `docs/CODE_SIGNING.md`.
 
 ## What's new in 5.1.1
 

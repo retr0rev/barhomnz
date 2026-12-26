@@ -21,6 +21,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
   const pinEnabled = useAppStore((state) => state.pinEnabled)
   const lock = useAppStore((state) => state.lock)
   const sessionUser = useAppStore((state) => state.sessionUser)
+  const lowStockCount = useAppStore((state) => state.lowStockCount)
 
   const userName =
     sessionUser?.username || settings?.cashierName?.trim() || username || s.sidebar.defaultUser
@@ -149,7 +150,22 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
                             {item.shortcut}
                           </kbd>
                         ) : null}
+                        {item.route === 'inventory' && lowStockCount > 0 ? (
+                          <span
+                            className="col-start-3 row-start-1 inline-flex h-5 min-w-5 items-center justify-center justify-self-end rounded-full bg-tide px-1.5 font-sans text-[11px] font-semibold leading-none text-tide-ink tabular-nums"
+                            title={label}
+                            aria-label={`${label}: ${lowStockCount}`}
+                          >
+                            {lowStockCount > 99 ? '99+' : lowStockCount}
+                          </span>
+                        ) : null}
                       </>
+                    ) : null}
+                    {collapsed && item.route === 'inventory' && lowStockCount > 0 ? (
+                      <span
+                        className="absolute top-1.5 end-1.5 size-2 rounded-full bg-tide"
+                        aria-hidden="true"
+                      />
                     ) : null}
                   </button>
                 )

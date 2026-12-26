@@ -81,6 +81,9 @@ describe('parseBackupAutoSettings', () => {
       keep: 7,
       extraDir: '',
       lastAt: null,
+      onShiftClose: true,
+      lastVerifiedAt: null,
+      lastVerifiedFile: null,
     });
     expect(parseBackupAutoSettings(undefined)).toEqual({
       enabled: false,
@@ -88,6 +91,9 @@ describe('parseBackupAutoSettings', () => {
       keep: 7,
       extraDir: '',
       lastAt: null,
+      onShiftClose: true,
+      lastVerifiedAt: null,
+      lastVerifiedFile: null,
     });
     expect(
       parseBackupAutoSettings({
@@ -103,6 +109,9 @@ describe('parseBackupAutoSettings', () => {
       keep: 7,
       extraDir: '',
       lastAt: null,
+      onShiftClose: true,
+      lastVerifiedAt: null,
+      lastVerifiedFile: null,
     });
   });
 
@@ -121,6 +130,9 @@ describe('parseBackupAutoSettings', () => {
       keep: 3,
       extraDir: 'C:\\Sync\\Backups',
       lastAt: '2026-12-01T00:00:00.000Z',
+      onShiftClose: true,
+      lastVerifiedAt: null,
+      lastVerifiedFile: null,
     });
   });
 
@@ -241,7 +253,8 @@ describe('settings API: scheduled backup keys', () => {
     open.push(testDb);
 
     const settings = await getSettings(testDb.db);
-    expect(settings.backup_auto_enabled).toBe('0');
+    expect(settings.backup_auto_enabled).toBe('1');
+    expect(settings.backup_on_shift_close).toBe('1');
     expect(settings.backup_auto_interval_hours).toBe('24');
     expect(settings.backup_auto_keep).toBe('7');
     expect(settings.backup_extra_dir).toBe('');
@@ -369,6 +382,7 @@ describe('runScheduledBackup', () => {
     const dataDir = tempDir('bh-auto-data-');
     const now = new Date('2026-12-20T10:00:00.000Z');
 
+    await putSettings(testDb.db, { backup_auto_enabled: '0' });
     expect(await runScheduledBackup({ db: testDb.db, dataDir, now })).toEqual({ ran: false });
     expect(listBackups(dataDir)).toEqual([]);
 

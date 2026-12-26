@@ -10,6 +10,7 @@
  *   GET  /api/backup              status + list of existing backups
  *   POST /api/backup              take a backup now (mirrors it to
  *                                 `backup_extra_dir` when configured)
+ *   GET  /api/backup/preview      read-only contents preview for restore
  *   POST /api/backup/restore      restore one file (same app data folder)
  *   POST /api/backup/delete       delete one backup file
  *   GET  /api/backup/download     raw .db download for off-machine copies
@@ -33,6 +34,15 @@ interface BackupSurface {
   create: () => BackupFile
   /** Optional mirror of one backup into an extra (cloud-synced) folder. */
   copyExtra?: (file: string, extraDir: string) => string
+  /** Read-only snapshot preview (integrity + row counts), optional. */
+  preview?: (name: string) => {
+    file: string
+    sizeBytes: number
+    integrity: string
+    counts: Record<string, number>
+    latestSaleAt: string | null
+    latestShiftClosedAt: string | null
+  }
   read: (name: string) => Uint8Array
   remove: (name: string) => { file: string; removed: boolean }
   restore: (name: string) => Promise<{ restoredFrom: string; safetyFile: string }>
@@ -125,6 +135,22 @@ export async function onRequestPostCreate(context: BackupContext): Promise<Respo
       },
       201,
     )
+  } catch (error) {
+    return toFailure(error)
+  }
+}
+
+/** `GET /api/backup/preview?file=...` — read-only preview before restoring. */
+export async function onRequestGetPreview(context: BackupContext): Promise<Response> {
+  const backup = surface(context)
+  if (!backup) return fail('BACKUP_UNAVAILABLE', 501, 'Backups are only available in the desktop app')
+  if (typeof backup.preview !== 'function') {
+    return fail('BACKUP_UNAVAILABLE', 501, 'Backup preview is not available on this host')
+  }
+  const file = new URL(context.request.url).searchParams.get('file') ?? ''
+  if (!file) return fail('BACKUP_INVALID', 400, 'A backup file name is required')
+  try {
+    return json(backup.preview(file))
   } catch (error) {
     return toFailure(error)
   }

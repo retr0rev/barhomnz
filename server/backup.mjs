@@ -121,8 +121,18 @@ export function listBackups(dataDir) {
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
 }
 
-/** Snapshot the live database into the backups folder. */
-export function createBackup(db, dataDir, prefix = 'barhomnz') {
+/**
+ * Snapshot the live database into the backups folder.
+ *
+ * Every normal snapshot is opened read-only and must pass `integrity_check`
+ * plus the required-table check before it is reported as a backup. A failed
+ * verification removes the file and throws, so callers never rotate away a
+ * good copy in favour of an unverified one. `pre-restore` safety copies skip
+ * verification: they must be attempted even when the live database is the
+ * thing that is damaged.
+ */
+export function createBackup(db, dataDir, prefix = 'barhomnz', options = {}) {
+  const verify = options.verify !== false
   const dir = backupDir(dataDir)
   mkdirSync(dir, { recursive: true })
   const name = uniqueName(dir, `${prefix}-${stamp()}.db`)
@@ -130,12 +140,72 @@ export function createBackup(db, dataDir, prefix = 'barhomnz') {
   try {
     db.raw.exec(`VACUUM INTO ${sqlString(path)}`)
   } catch (error) {
+    rmSync(path, { force: true })
     throw new BackupError('BACKUP_FAILED', `Could not write the backup: ${String(error)}`)
+  }
+  if (verify) {
+    try {
+      validateBackup(dataDir, name)
+    } catch (error) {
+      rmSync(path, { force: true })
+      throw new BackupError(
+        'BACKUP_FAILED',
+        `The new backup failed verification: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
   }
   return {
     file: name,
     sizeBytes: sizeOf(path),
     createdAt: statSync(path).mtime.toISOString(),
+  }
+}
+
+/**
+ * Read-only preview of what a backup contains before restoring it. Never
+ * modifies the backup or the live database.
+ */
+export function previewBackup(dataDir, name) {
+  const info = validateBackup(dataDir, name)
+  let probe
+  const count = (table) => {
+    try {
+      const row = probe.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()
+      const value = row ? Object.values(row)[0] : 0
+      return Number(value) || 0
+    } catch {
+      return 0
+    }
+  }
+  const latest = (sql) => {
+    try {
+      const row = probe.prepare(sql).get()
+      const value = row ? Object.values(row)[0] : null
+      return typeof value === 'string' ? value : null
+    } catch {
+      return null
+    }
+  }
+  try {
+    probe = new DatabaseSync(info.path, { readOnly: true })
+    return {
+      file: name,
+      sizeBytes: info.sizeBytes,
+      integrity: 'ok',
+      counts: {
+        products: count('products'),
+        sales: count('sales'),
+        customers: count('customers'),
+        users: count('users'),
+        shifts: count('shifts'),
+      },
+      latestSaleAt: latest('SELECT MAX(created_at) FROM sales'),
+      latestShiftClosedAt: latest("SELECT MAX(closed_at) FROM shifts WHERE status = 'closed'"),
+    }
+  } catch (error) {
+    throw new BackupError('BACKUP_CORRUPT', `The backup could not be previewed: ${String(error)}`)
+  } finally {
+    probe?.close()
   }
 }
 
@@ -193,7 +263,7 @@ export function restoreBackup({ db, dataDir, dbPath, name, reopen }) {
   const source = validateBackup(dataDir, name)
 
   // Safety copy of what is live right now, before the swap.
-  const safety = createBackup(db, dataDir, 'pre-restore')
+  const safety = createBackup(db, dataDir, 'pre-restore', { verify: false })
   const safetyName = safety.file
   const safetyPath = join(backupDir(dataDir), safetyName)
   const stagedPath = `${dbPath}.restore-${process.pid}-${Date.now()}.tmp`

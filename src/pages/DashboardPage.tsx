@@ -51,6 +51,7 @@ import { EmptyState } from '../components/kit/EmptyState'
 import { Segmented } from '../components/kit/Segmented'
 import { SalesChart } from '../components/SalesChart'
 import { DonutChart } from '../components/DonutChart'
+import { BackupStatusBanner } from '../components/BackupStatusBanner'
 
 const strings = dashboardStrings
 
@@ -201,6 +202,8 @@ export default function DashboardPage() {
             </>
           }
         />
+
+        <BackupStatusBanner />
 
         {error ? (
           <div

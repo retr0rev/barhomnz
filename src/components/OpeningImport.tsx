@@ -6,8 +6,9 @@
  * batch (one purchase receipt per supplier). No file pickers, no wizards.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, Truck } from 'lucide-react'
 import { useI18n } from '../i18n'
-import { Badge, Button, Icon } from './ui'
+import { Badge, Button } from './kit'
 import {
   newClientRequestId,
   openingImportApi,
@@ -147,7 +148,7 @@ export function OpeningImport({
         <section className="space-y-4 rounded-card border border-line bg-surface p-6">
           <div className="flex items-start gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-control bg-success-soft text-success">
-              <Icon name="purchases" className="size-4" />
+              <Truck className="size-4" aria-hidden="true" />
             </span>
             <div>
               <h1 className="text-base font-semibold text-ink">{t.opening.successTitle}</h1>
@@ -198,7 +199,11 @@ export function OpeningImport({
     <div className="mx-auto w-full max-w-6xl space-y-4 p-4 lg:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button variant="ghost" className="px-3" onClick={onClose}>
-          <Icon name={lang === 'ar' ? 'chevron-right' : 'chevron-left'} className="size-4" />
+          {lang === 'ar' ? (
+            <ChevronRight className="size-4" aria-hidden="true" />
+          ) : (
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          )}
           {t.opening.backToPurchases}
         </Button>
         <p className="text-xs text-muted">{t.opening.title}</p>

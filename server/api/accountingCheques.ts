@@ -195,6 +195,47 @@ function validateChequeInput(
   return { ok: true, value };
 }
 
+/**
+ * Sanity-check a SYP cheque's USD equivalent against the latest exchange
+ * rate. SYP minor units are whole pounds; USD cents = pounds × 100 / rate.
+ * A ±10% band tolerates the UI's manual USD override and rounding while
+ * catching a forgotten or wildly stale conversion. When no SYP rate has ever
+ * been recorded the check is skipped (cannot verify without a rate).
+ */
+async function validateSypChequeRate(
+  db: DatabaseHandle,
+  value: ChequeInput,
+): Promise<Response | null> {
+  if ((value.currency ?? 'USD') !== 'SYP') return null;
+  const row = await db
+    .prepare(
+      `SELECT units_per_usd FROM exchange_rates
+        WHERE currency = 'SYP'
+        ORDER BY effective_date DESC, id DESC LIMIT 1`,
+    )
+    .first<{ units_per_usd: string }>();
+  const rateText = (row?.units_per_usd ?? '').trim();
+  if (!rateText || !/^\d+(?:\.\d+)?$/.test(rateText)) return null;
+  const [intPart, fracPart = ''] = rateText.split('.');
+  const rateNumerator = BigInt(`${intPart}${fracPart}` || '0');
+  if (rateNumerator <= 0n) return null;
+  const scale = fracPart.length;
+  const numerator = BigInt(value.amountMinor) * 100n * 10n ** BigInt(scale);
+  const expectedBig = (numerator + rateNumerator / 2n) / rateNumerator;
+  if (expectedBig <= 0n || expectedBig > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  const expectedUsdCents = Number(expectedBig);
+  const tolerance = Math.max(1, Math.round(expectedUsdCents * 0.1));
+  if (Math.abs(value.amountUsdCents - expectedUsdCents) > tolerance) {
+    return validationFail('SYP cheque USD amount does not match the current rate', [
+      {
+        path: ['amountUsdCents'],
+        message: `Expected about ${expectedUsdCents} USD cents at rate ${rateText} (within 10%)`,
+      },
+    ]);
+  }
+  return null;
+}
+
 const statusSchema = z.object({
   status: z.enum(CHEQUE_STATUSES),
   date: dateSchema.nullable().optional(),
@@ -458,6 +499,8 @@ async function handleCreate(context: AccountingContext): Promise<Response> {
   const actorName = actorUsername(context);
 
   try {
+    const rateFailure = await validateSypChequeRate(db, input);
+    if (rateFailure) return rateFailure;
     const result = await db
       .prepare(
         `INSERT INTO cheques
@@ -543,6 +586,10 @@ async function handlePatch(context: AccountingContext): Promise<Response> {
     const validated = validateChequeInput(merged);
     if (!validated.ok) return validated.response;
     const v = validated.value;
+    if ('currency' in raw || 'amountMinor' in raw || 'amountUsdCents' in raw) {
+      const rateFailure = await validateSypChequeRate(db, v);
+      if (rateFailure) return rateFailure;
+    }
 
     await db
       .prepare(
