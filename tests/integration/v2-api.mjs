@@ -295,14 +295,16 @@ async function main() {
   const bizDate = rates0.data?.date;
   check(/^\d{4}-\d{2}-\d{2}$/.test(bizDate ?? ''), 'business date shape', bizDate);
   const tlRate = await api('POST', '/api/rates', { currency: 'TL', effectiveDate: bizDate, unitsPerUsd: '38.50' });
-  eq(tlRate.status, 201, 'save TL rate');
+  eq(tlRate.status, 422, 'retired TL rate rejected');
+  eq(errCode(tlRate), 'UNSUPPORTED_CURRENCY', 'retired TL rate error code');
   const sypRate = await api('POST', '/api/rates', { currency: 'SYP', effectiveDate: bizDate, unitsPerUsd: '14500' });
   eq(sypRate.status, 201, 'save SYP rate');
   const rates1 = await api('GET', '/api/rates');
-  eq(rates1.data?.rates?.TL?.unitsPerUsd, '38.50', 'TL rate read back');
-  check(typeof rates1.data?.rates?.TL?.createdAt === 'string', 'rate createdAt present');
+  eq(rates1.data?.rates?.TL, null, 'retired TL rate is not served');
+  eq(rates1.data?.rates?.SYP?.unitsPerUsd, '14500', 'SYP rate read back');
+  check(typeof rates1.data?.rates?.SYP?.createdAt === 'string', 'rate createdAt present');
 
-  const open = await api('POST', '/api/shifts/open', { floats: { USD: 10000, TL: 0, SYP: 0 } });
+  const open = await api('POST', '/api/shifts/open', { floats: { USD: 10000, SYP: 0 } });
   eq(open.status, 201, 'open shift → 201');
   const shiftId = open.data?.id;
   const cur0 = await api('GET', '/api/shifts/current');
@@ -559,7 +561,44 @@ async function main() {
   eq(detail2b.data?.refundState, 'partially_refunded', 'sale2 refundState partially_refunded');
   eq(detail2b.data?.status, 'completed', 'sale2 legacy status stays completed');
 
-  // Return remaining lines with credit refund → adds to customer credit balance
+  // Store-credit refunds are unsupported. Reject explicitly without changing
+  // customer debt, points or the refundable sale state.
+  const custBeforeRejectedCredit = (await api('GET', '/api/customers')).data?.find(
+    (c) => c.id === customerId,
+  );
+  eq(custBeforeRejectedCredit?.creditBalanceUsdCents, 480, 'customer debt 480 before rejected credit refund');
+  const rejectedCreditRefund = await api('POST', `/api/sales/${s2.id}/refunds`, {
+    clientRequestId: 'refund-sale2-credit-rejected',
+    lines: [
+      { saleItemId: lineA2.id, qty: 1, restock: true },
+      { saleItemId: lineB2.id, qty: 1, restock: false },
+    ],
+    reasonText: 'رفض رصيد المتجر',
+    refundMethod: 'credit',
+  });
+  eq(rejectedCreditRefund.status, 422, 'store-credit refund → 422', rejectedCreditRefund.data);
+  eq(
+    errCode(rejectedCreditRefund),
+    'STORE_CREDIT_UNSUPPORTED',
+    'store-credit refund error code',
+  );
+  const custAfterRejectedCredit = (await api('GET', '/api/customers')).data?.find(
+    (c) => c.id === customerId,
+  );
+  eq(
+    custAfterRejectedCredit?.creditBalanceUsdCents,
+    480,
+    'rejected credit refund did not increase customer debt',
+  );
+  eq(
+    custAfterRejectedCredit?.loyaltyPoints,
+    custBeforeRejectedCredit?.loyaltyPoints,
+    'rejected credit refund did not change customer points',
+  );
+  const afterRejectedCredit = await api('GET', `/api/sales/${s2.id}`);
+  eq(afterRejectedCredit.data?.refundState, 'partially_refunded', 'rejected credit refund kept sale state');
+
+  // Return remaining lines with cash → points/status still settle correctly
   const refund2 = await api('POST', `/api/sales/${s2.id}/refunds`, {
     clientRequestId: 'refund-sale2-2',
     lines: [
@@ -567,26 +606,27 @@ async function main() {
       { saleItemId: lineB2.id, qty: 1, restock: false },
     ],
     reasonText: 'إرجاع الباقي',
-    refundMethod: 'credit',
+    refundMethod: 'cash',
   });
-  eq(refund2.status, 201, 'second refund (credit) → 201', refund2.data);
-  eq(refund2.data?.refundMethod, 'credit', 'refund2 method credit');
+  eq(refund2.status, 201, 'second refund (cash) → 201', refund2.data);
+  eq(refund2.data?.refundMethod, 'cash', 'refund2 method cash');
   eq(refund2.data?.totalDueMinor, 3450 - 985, 'refund2 remaining total 2465');
-  const custAfterCredit = (await api('GET', '/api/customers')).data?.find((c) => c.id === customerId);
-  eq(custAfterCredit?.creditBalanceUsdCents, 480 + 2465, 'credit refund added to customer balance');
+  eq(refund2.data?.creditUsdCents, 0, 'cash refund records zero customer credit');
+  const custAfterRefund2 = (await api('GET', '/api/customers')).data?.find((c) => c.id === customerId);
+  eq(custAfterRefund2?.creditBalanceUsdCents, 480, 'cash refund did not change customer debt');
   eq(r1?.pointsReversed, 20, 'partial refund reversed 20 points (roundDiv 69*985/3450)');
   eq(refund2.data?.pointsReversed, 49, 'remaining refund reversed 49 points (69 - 20)');
-  eq(custAfterCredit?.loyaltyPoints, 0, 'customer points deducted and clamped at zero');
+  eq(custAfterRefund2?.loyaltyPoints, 0, 'customer points deducted and clamped at zero');
   const detail2c = await api('GET', `/api/sales/${s2.id}`);
   eq(detail2c.data?.refundState, 'refunded', 'sale2 refundState refunded');
 
-  // Credit refund without customer → 422
+  // Credit refund without customer is rejected by the same unsupported-method gate.
   const refundNoCust = await api('POST', `/api/sales/${sale4.data.id}/refunds`, {
     clientRequestId: 'refund-nocust-1',
     refundMethod: 'credit',
   });
   eq(refundNoCust.status, 422, 'credit refund without customer → 422');
-  eq(errCode(refundNoCust), 'CUSTOMER_REQUIRED', 'credit refund no customer code');
+  eq(errCode(refundNoCust), 'STORE_CREDIT_UNSUPPORTED', 'credit refund no customer code');
 
   // ShamCash refund confirmation gate
   const shamRefundNoConfirm = await api('POST', `/api/sales/${shamSale.data.id}/refunds`, {
@@ -784,8 +824,8 @@ async function main() {
   check(Array.isArray(history.data) && history.data.length === 1, 'history has 1 shift');
   eq(history.data?.[0]?.salesCount >= 1, true, 'history shift salesCount >= 1');
   const close = await api('POST', `/api/shifts/${shiftId}/close`, {
-    countedCash: { USD: 50000, TL: 100, SYP: 1000 },
-    countedShamCash: { USD: 0, TL: 0, SYP: 0 },
+    countedCash: { USD: 50000, SYP: 1000 },
+    countedShamCash: { USD: 0, SYP: 0 },
     notes: 'closed test',
   });
   eq(close.status, 200, 'close shift → 200');

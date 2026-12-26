@@ -1,4 +1,4 @@
-﻿import type { ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 
 export interface SegmentOption<T extends string | number> {
@@ -42,7 +42,9 @@ export function Segmented<T extends string | number>({
             aria-pressed={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              'inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-control border font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
+              // Coarse pointers (touch POS terminals) get 44×44px minimum targets;
+              // mouse/keyboard desktops keep the compact 24px/32px sizing.
+              'inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-control border font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg pointer-coarse:min-h-11 pointer-coarse:min-w-11',
               size === 'sm' ? 'h-6 px-2 text-xs' : 'h-8 px-3 text-xs',
               active
                 ? 'border-line bg-surface text-ink'
@@ -57,4 +59,3 @@ export function Segmented<T extends string | number>({
     </div>
   )
 }
-

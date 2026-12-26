@@ -1,4 +1,4 @@
-﻿import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '../../lib/cn'
@@ -77,6 +77,8 @@ export function Modal({
   const titleId = useId()
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  const dismissibleRef = useRef(dismissible)
+  dismissibleRef.current = dismissible
 
   useEffect(() => {
     if (!open) return
@@ -93,7 +95,7 @@ export function Modal({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (dismissible) {
+        if (dismissibleRef.current) {
           e.stopPropagation()
           onCloseRef.current()
         }
@@ -105,17 +107,24 @@ export function Modal({
     return () => {
       cancelAnimationFrame(raf)
       document.removeEventListener('keydown', onKeyDown, true)
-      previous?.focus?.({ preventScroll: true })
+      if (previous?.isConnected) previous.focus({ preventScroll: true })
     }
-  }, [open, dismissible])
+    // Focus capture/restoration belongs to the open lifecycle only. A submit
+    // in progress toggles `dismissible`; rerunning this effect then moved
+    // keyboard focus back to the page behind the still-open dialog.
+  }, [open])
 
   if (!open) return null
+
+  const dismissBackdrop = () => {
+    if (dismissibleRef.current) onCloseRef.current()
+  }
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
       <div
         className="absolute inset-0 animate-fade-in bg-overlay"
-        onClick={dismissible ? onClose : undefined}
+        onClick={dismissBackdrop}
         aria-hidden="true"
       />
       <div
@@ -181,4 +190,3 @@ export function Modal({
     document.body,
   )
 }
-

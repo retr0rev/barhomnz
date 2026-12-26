@@ -13,11 +13,16 @@
 import { createServer } from 'node:http';
 import { readFile, stat, mkdir, readdir } from 'node:fs/promises';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
-import { join, extname, dirname, resolve as resolvePath } from 'node:path';
+import { join, extname, dirname, relative, isAbsolute, sep, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 import { openDatabase } from './sqlite.mjs';
+import {
+  MAX_REQUEST_BODY_BYTES,
+  RequestBodyTooLargeError,
+  readBodyLimited,
+} from './requestBody.mjs';
 import {
   backupDir,
   copyBackupToDir,
@@ -31,6 +36,7 @@ import { runScheduledBackup } from './backupAuto.mjs';
 import { resolveRoute } from './routes.mjs';
 import { onRequest as authMiddleware } from './api/_middleware.ts';
 import { hashPassword } from './api/_lib/password.ts';
+import { normalizePathname } from './api/_lib/path.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -215,17 +221,32 @@ async function ensureOwner(db, log) {
   log(`[auth] created first-run owner "${username}" — change this password in Settings`);
 }
 
-/** Read a Node request body into a Buffer. */
-async function readBody(req) {
-  const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
-  return Buffer.concat(chunks);
+/**
+ * Publish a recovered handle after a failed restore and bring its schema up
+ * to date. Returns true when the handle was adopted. Recovery migration
+ * errors are logged but do not hide the original restore failure.
+ */
+export async function publishRecoveredDatabase(env, recovered, log, dataDir) {
+  if (!recovered) return false;
+  env.DB = recovered;
+  try {
+    await applyMigrations(env.DB, log, dataDir);
+    await ensureOwner(env.DB, log);
+  } catch (recoveryError) {
+    log(
+      `[db] failed to finish recovery after restore error: ${
+        recoveryError?.message ?? recoveryError
+      }`,
+    );
+  }
+  return true;
 }
 
 /** Build a web `Request` from the Node request. */
-async function toWebRequest(req, body) {
-  const host = req.headers.host ?? `${HOST}:${DEFAULT_PORT}`;
-  const url = `http://${host}${req.url}`;
+async function toWebRequest(req, body, requestUrl) {
+  const url =
+    requestUrl ??
+    new URL(req.url ?? '/', `http://${req.headers.host ?? `${HOST}:${DEFAULT_PORT}`}`);
   const headers = new Headers();
   for (const [key, value] of Object.entries(req.headers)) {
     if (value === undefined) continue;
@@ -234,7 +255,7 @@ async function toWebRequest(req, body) {
   }
   const method = (req.method ?? 'GET').toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD' && body.length > 0;
-  return new Request(url, { method, headers, body: hasBody ? body : undefined });
+  return new Request(url.toString(), { method, headers, body: hasBody ? body : undefined });
 }
 
 /** Write a web `Response` back to the Node response. */
@@ -264,7 +285,7 @@ async function serveStatic(nodeRes, pathname, distDir) {
 
   // Reject traversal: the resolved path must stay inside dist/.
   const candidate = resolvePath(distDir, relative);
-  if (!candidate.startsWith(distDir)) {
+  if (!isInsideDirectory(distDir, candidate)) {
     nodeRes.writeHead(403, { 'Content-Type': 'text/plain' });
     nodeRes.end('Forbidden');
     return;
@@ -300,6 +321,13 @@ async function serveStatic(nodeRes, pathname, distDir) {
 
   nodeRes.writeHead(200, headers);
   nodeRes.end(body);
+}
+
+/** True when `target` is the root directory or a child of `root`. */
+function isInsideDirectory(root, target) {
+  const rel = relative(root, target);
+  if (rel === '') return true;
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /**
@@ -348,13 +376,23 @@ export async function startServer(options = {}) {
     read: (name) => readBackupFile(dataDir, name),
     remove: (name) => removeBackup(dataDir, name),
     restore: async (name) => {
-      const result = restoreBackup({
-        db: env.DB,
-        dataDir,
-        dbPath,
-        name,
-        reopen: openDatabase,
-      });
+      let result;
+      try {
+        result = restoreBackup({
+          db: env.DB,
+          dataDir,
+          dbPath,
+          name,
+          reopen: openDatabase,
+        });
+      } catch (error) {
+        // restoreBackup always tries to hand back a usable handle on failure
+        // (either the unchanged live DB or the pre-restore safety snapshot).
+        // Publish it before surfacing the error; otherwise env.DB would keep
+        // pointing at the handle that restoreBackup closed.
+        await publishRecoveredDatabase(env, error?.recoveredDb, log, dataDir);
+        throw error;
+      }
       // Publish the new handle before any await, then bring its schema up
       // to date in case the backup predates a migration.
       env.DB = result.db;
@@ -368,6 +406,9 @@ export async function startServer(options = {}) {
   const server = createServer(async (req, nodeRes) => {
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? HOST}`);
+      // The router, permission matrix and handlers all consume this one
+      // canonical path. Interior `//` must never make them disagree.
+      url.pathname = normalizePathname(url.pathname);
       const pathname = url.pathname;
 
       if (!pathname.startsWith('/api')) {
@@ -375,8 +416,31 @@ export async function startServer(options = {}) {
         return;
       }
 
-      const body = await readBody(req);
-      const request = await toWebRequest(req, body);
+      let body;
+      try {
+        body = await readBodyLimited(req, MAX_REQUEST_BODY_BYTES);
+      } catch (error) {
+        if (!(error instanceof RequestBodyTooLargeError)) throw error;
+        const response = new Response(
+          JSON.stringify({
+            error: {
+              code: 'PAYLOAD_TOO_LARGE',
+              message: `Request body exceeds the ${error.limit}-byte limit`,
+            },
+          }),
+          {
+            status: 413,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'no-store',
+              connection: 'close',
+            },
+          },
+        );
+        await sendWebResponse(nodeRes, response);
+        return;
+      }
+      const request = await toWebRequest(req, body, url);
 
       // `/api` and `/api/health` are the unauthenticated liveness probe.
       if (pathname === '/api' || pathname === '/api/health') {

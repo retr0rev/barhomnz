@@ -61,6 +61,8 @@ function hasArabic(value: string): boolean {
 
 interface ProductLookup {
   id: number;
+  /** Index into `toCreate` while a new product is still pending insertion. */
+  pendingIndex?: number;
   categoryId: number | null;
   nameEn: string | null;
   nameAr: string | null;
@@ -239,6 +241,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
       });
       productsBySku.set(key(autoSku), {
         id: -1,
+        pendingIndex: toCreate.length - 1,
         categoryId,
         nameEn: normalizeText(row.nameEn),
         nameAr: normalizeText(row.nameAr),
@@ -251,7 +254,11 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
 
     const existing = productsBySku.get(key(sku));
     if (existing) {
-      rowProduct.push({ newIndex: null, productId: existing.id });
+      rowProduct.push(
+        existing.id > 0
+          ? { newIndex: null, productId: existing.id }
+          : { newIndex: existing.pendingIndex ?? null, productId: null },
+      );
       continue;
     }
 
@@ -268,6 +275,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
     });
     productsBySku.set(key(sku), {
       id: -1,
+      pendingIndex: toCreate.length - 1,
       categoryId,
       nameEn: normalizeText(row.nameEn),
       nameAr: normalizeText(row.nameAr),

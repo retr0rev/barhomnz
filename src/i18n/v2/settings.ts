@@ -6,7 +6,7 @@
 
 const ar = {
   title: 'الإعدادات',
-  subtitle: 'خصّص متجرك، العملات، الضريبة، الأمان، والنسخ الاحتياطي',
+  subtitle: 'بيانات المتجر والعملات والضريبة والأمان والنسخ الاحتياطي.',
   tabsAria: 'أقسام الإعدادات',
   tabs: {
     store: 'المتجر',
@@ -57,15 +57,10 @@ const ar = {
   },
   appearance: {
     modeTitle: 'وضع العرض',
-    modeSubtitle: 'فاتح أو داكن أو اتبع إعداد النظام تلقائياً',
+    modeSubtitle: 'فاتح أو داكن أو مطابق لإعداد النظام',
     modeLight: 'فاتح',
     modeDark: 'داكن',
     modeSystem: 'حسب النظام',
-    themesTitle: 'الألوان',
-    themesSubtitle: 'لون كحلي واحد هادئ مع أوضاع فاتح وداكن',
-    themesAria: 'لوحة ألوان التطبيق',
-    paletteDescription:
-      'كحلي واحد للعناصر الأساسية، ورمادي محايد للأسطح، وألوان نجاح وتحذير وخطر منفصلة. تبقى تفضيلات السمة المحفوظة من الإصدارات السابقة كما هي دون تغيير.',
     note: 'يُطبَّق المظهر فوراً ويُحفظ على هذا الجهاز.',
   },
   currencies: {
@@ -532,7 +527,7 @@ const ar = {
 
 const en: typeof ar = {
   title: 'Settings',
-  subtitle: 'Customize your shop, currencies, tax, security, and backups',
+  subtitle: 'Store, currency, tax, security and backup settings.',
   tabsAria: 'Settings sections',
   tabs: {
     store: 'Store',
@@ -583,15 +578,10 @@ const en: typeof ar = {
   },
   appearance: {
     modeTitle: 'Display mode',
-    modeSubtitle: 'Light, dark, or follow your system setting automatically',
+    modeSubtitle: 'Light, dark, or match your system setting',
     modeLight: 'Light',
     modeDark: 'Dark',
     modeSystem: 'System',
-    themesTitle: 'Colors',
-    themesSubtitle: 'One calm navy accent across light and dark modes',
-    themesAria: 'App color palette',
-    paletteDescription:
-      'A single navy accent for primary actions, neutral gray surfaces, and separate success, warning and danger colors. Saved theme preferences from earlier versions keep working unchanged.',
     note: 'Applies instantly and is saved on this device.',
   },
   currencies: {

@@ -29,7 +29,7 @@ import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { periodLockGuard } from './_lib/accountingExtras';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
-import { postSource, reverseSource } from '../accounting/posting';
+import { postSource, reverseSource, withTransaction } from '../accounting/posting';
 
 export interface ExpensesEnv {
   DB: DatabaseHandle;
@@ -402,33 +402,41 @@ export async function onRequestDelete(context: ExpensesContext): Promise<Respons
 
   const voidedAt = utcTimestamp(new Date());
   const actor = context.data?.actor?.email ?? null;
-  const result = await db
-    .prepare(
-      `UPDATE expenses
-          SET voided_at = ?, voided_by = ?, void_reason = ?,
-              void_client_request_id = ?
-        WHERE id = ? AND voided_at IS NULL`,
-    )
-    .bind(
-      voidedAt,
-      actor,
-      normalizeText(data.reason),
-      data.clientRequestId,
-      id,
-    )
-    .run();
+  let result;
+  try {
+    result = await withTransaction(db, async () => {
+      const update = await db
+        .prepare(
+          `UPDATE expenses
+              SET voided_at = ?, voided_by = ?, void_reason = ?,
+                  void_client_request_id = ?
+            WHERE id = ? AND voided_at IS NULL`,
+        )
+        .bind(
+          voidedAt,
+          actor,
+          normalizeText(data.reason),
+          data.clientRequestId,
+          id,
+        )
+        .run();
+      // Keep the void and its GL reversal atomic. If the reversal fails the
+      // UPDATE rolls back instead of returning 200 with a stale expense entry.
+      if (Number(update.meta.changes) === 1) {
+        await reverseSource(db, 'expense', id);
+      }
+      return update;
+    });
+  } catch (err) {
+    console.error('accounting reverse failed (expense)', id, err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to void expense');
+  }
 
   const updated = await fetchExpenseRow(db, id);
   if (!updated) return fail('EXPENSE_NOT_FOUND', 404, 'Expense not found', { expenseId: id });
   if (result.meta.changes !== 1) {
     if (updated.void_client_request_id === data.clientRequestId) return json(toDto(updated), 200);
     return fail('ALREADY_VOIDED', 409, 'This expense was already voided', { expenseId: id });
-  }
-  // Accounting hook: reverse the voided expense's journal entry.
-  try {
-    await reverseSource(db, 'expense', id);
-  } catch (err) {
-    console.error('accounting reverse failed (expense)', id, err);
   }
   return json(toDto(updated), 200);
 }

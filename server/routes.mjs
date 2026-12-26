@@ -58,6 +58,7 @@ import * as customers from './api/customers.ts';
 import * as heldCarts from './api/heldCarts.ts';
 import * as purchaseOrders from './api/purchaseOrders.ts';
 import * as system from './api/system.ts';
+import { normalizePathname } from './api/_lib/path.ts';
 
 /**
  * `pattern` uses `:name` segments; `:rest` at the end matches any
@@ -296,8 +297,9 @@ export const ROUTES = [
  * `null` when it does not match.
  */
 export function matchPattern(pattern, pathname) {
+  const canonicalPath = normalizePathname(pathname);
   const patternParts = pattern.split('/').filter(Boolean);
-  const pathParts = pathname.split('/').filter(Boolean);
+  const pathParts = canonicalPath.split('/').filter(Boolean);
 
   const params = {};
   for (let i = 0; i < patternParts.length; i += 1) {
@@ -322,9 +324,10 @@ export function matchPattern(pattern, pathname) {
 /** Find the first route matching method + pathname. */
 export function resolveRoute(method, pathname) {
   const upper = method.toUpperCase();
+  const canonicalPath = normalizePathname(pathname);
   for (const route of ROUTES) {
     if (route.method !== upper) continue;
-    const params = matchPattern(route.pattern, pathname);
+    const params = matchPattern(route.pattern, canonicalPath);
     if (params) return { route, params };
   }
   return null;

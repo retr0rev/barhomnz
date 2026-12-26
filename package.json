@@ -20,7 +20,6 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@fontsource-variable/alexandria": "^5.3.1",
     "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-process": "^2.4.0",

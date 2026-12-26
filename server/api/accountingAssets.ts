@@ -16,7 +16,13 @@
  *   with today's store date, then (on patch) post the updated acquisition.
  */
 import { z } from 'zod';
-import { createJournalEntry, reverseEntry, systemAccountId, todayStoreDate } from '../accounting/posting';
+import {
+  createJournalEntry,
+  reverseEntry,
+  systemAccountId,
+  todayStoreDate,
+  withTransaction,
+} from '../accounting/posting';
 import {
   accountingErrorResponse,
   actorUsername,
@@ -448,33 +454,32 @@ async function handleCreate(context: AccountingContext): Promise<Response> {
     const notes = normalizeNullableText(input.notes);
     const salvage = input.salvageUsdCents ?? 0;
 
-    const result = await db
-      .prepare(
-        `INSERT INTO fixed_assets
-           (code, name_ar, name_en, category, purchase_date, cost_usd_cents,
-            salvage_usd_cents, useful_life_months, accumulated_depreciation_usd_cents,
-            funding_account_id, status, notes, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'active', ?, ?)`,
-      )
-      .bind(
-        code,
-        input.nameAr,
-        input.nameEn,
-        category,
-        input.purchaseDate,
-        input.costUsdCents,
-        salvage,
-        input.usefulLifeMonths,
-        input.fundingAccountId,
-        notes,
-        actorName,
-      )
-      .run();
-    const id = Number(result.meta.last_row_id);
-
-    try {
+    const id = await withTransaction(db, async () => {
+      const result = await db
+        .prepare(
+          `INSERT INTO fixed_assets
+             (code, name_ar, name_en, category, purchase_date, cost_usd_cents,
+              salvage_usd_cents, useful_life_months, accumulated_depreciation_usd_cents,
+              funding_account_id, status, notes, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'active', ?, ?)`,
+        )
+        .bind(
+          code,
+          input.nameAr,
+          input.nameEn,
+          category,
+          input.purchaseDate,
+          input.costUsdCents,
+          salvage,
+          input.usefulLifeMonths,
+          input.fundingAccountId,
+          notes,
+          actorName,
+        )
+        .run();
+      const assetId = Number(result.meta.last_row_id);
       await createAssetAcquisitionEntry(db, {
-        assetId: id,
+        assetId,
         nameAr: input.nameAr,
         code,
         costUsdCents: input.costUsdCents,
@@ -482,14 +487,8 @@ async function handleCreate(context: AccountingContext): Promise<Response> {
         purchaseDate: input.purchaseDate,
         createdBy: actorName,
       });
-    } catch (err) {
-      try {
-        await db.prepare('DELETE FROM fixed_assets WHERE id = ?').bind(id).run();
-      } catch (cleanupErr) {
-        console.error('[accounting] failed to remove asset after posting failure', cleanupErr);
-      }
-      throw err;
-    }
+      return assetId;
+    });
 
     const dto = await loadAssetDto(db, id);
     if (!dto) throw new Error(`Fixed asset ${id} missing after insert`);
@@ -601,49 +600,51 @@ async function handlePatch(context: AccountingContext): Promise<Response> {
     const category = normalizeNullableText(v.category);
     const notes = normalizeNullableText(v.notes);
 
-    await db
-      .prepare(
-        `UPDATE fixed_assets
-            SET code = ?, name_ar = ?, name_en = ?, category = ?, purchase_date = ?,
-                cost_usd_cents = ?, salvage_usd_cents = ?, useful_life_months = ?,
-                funding_account_id = ?, notes = ?,
-                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-          WHERE id = ?`,
-      )
-      .bind(
-        code,
-        v.nameAr,
-        v.nameEn,
-        category,
-        v.purchaseDate,
-        v.costUsdCents,
-        salvage,
-        v.usefulLifeMonths,
-        v.fundingAccountId,
-        notes,
-        id,
-      )
-      .run();
+    await withTransaction(db, async () => {
+      await db
+        .prepare(
+          `UPDATE fixed_assets
+              SET code = ?, name_ar = ?, name_en = ?, category = ?, purchase_date = ?,
+                  cost_usd_cents = ?, salvage_usd_cents = ?, useful_life_months = ?,
+                  funding_account_id = ?, notes = ?,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(
+          code,
+          v.nameAr,
+          v.nameEn,
+          category,
+          v.purchaseDate,
+          v.costUsdCents,
+          salvage,
+          v.usefulLifeMonths,
+          v.fundingAccountId,
+          notes,
+          id,
+        )
+        .run();
 
-    if (financialChanged) {
-      const active = await findActiveJournalEntry(db, 'fixed_asset', id);
-      if (active) {
-        await reverseEntry(db, active.id, {
-          date: today,
-          reason: 'تعديل أصل ثابت',
+      if (financialChanged) {
+        const active = await findActiveJournalEntry(db, 'fixed_asset', id);
+        if (active) {
+          await reverseEntry(db, active.id, {
+            date: today,
+            reason: 'تعديل أصل ثابت',
+            createdBy: actorName,
+          });
+        }
+        await createAssetAcquisitionEntry(db, {
+          assetId: id,
+          nameAr: v.nameAr,
+          code,
+          costUsdCents: v.costUsdCents,
+          fundingAccountId: v.fundingAccountId,
+          purchaseDate: v.purchaseDate,
           createdBy: actorName,
         });
       }
-      await createAssetAcquisitionEntry(db, {
-        assetId: id,
-        nameAr: v.nameAr,
-        code,
-        costUsdCents: v.costUsdCents,
-        fundingAccountId: v.fundingAccountId,
-        purchaseDate: v.purchaseDate,
-        createdBy: actorName,
-      });
-    }
+    });
 
     const dto = await loadAssetDto(db, id);
     if (!dto) throw new Error(`Fixed asset ${id} missing after update`);
@@ -719,16 +720,17 @@ async function handleDelete(context: AccountingContext): Promise<Response> {
       );
     }
 
-    const active = await findActiveJournalEntry(db, 'fixed_asset', id);
-    if (active) {
-      await reverseEntry(db, active.id, {
-        date: today,
-        reason: `حذف أصل ثابت — ${existing.name_ar}`,
-        createdBy: actorName,
-      });
-    }
-
-    await db.prepare('DELETE FROM fixed_assets WHERE id = ?').bind(id).run();
+    await withTransaction(db, async () => {
+      const active = await findActiveJournalEntry(db, 'fixed_asset', id);
+      if (active) {
+        await reverseEntry(db, active.id, {
+          date: today,
+          reason: `حذف أصل ثابت — ${existing.name_ar}`,
+          createdBy: actorName,
+        });
+      }
+      await db.prepare('DELETE FROM fixed_assets WHERE id = ?').bind(id).run();
+    });
 
     await auditSafe(db, context, {
       action: 'fixed_asset.delete',
@@ -812,6 +814,7 @@ async function handleDepreciate(context: AccountingContext): Promise<Response> {
     let expenseAccountId: number | null = null;
     let accumAccountId: number | null = null;
 
+    await withTransaction(db, async () => {
     for (const asset of assets) {
       const existingDep = await db
         .prepare('SELECT id FROM fixed_asset_depreciations WHERE asset_id = ? AND period = ?')
@@ -919,6 +922,7 @@ async function handleDepreciate(context: AccountingContext): Promise<Response> {
         entryNo: entry.entryNo,
       });
     }
+    });
 
     const totalAmountUsdCents = processed.reduce((sum, item) => sum + item.amountUsdCents, 0);
 

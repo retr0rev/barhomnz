@@ -6,7 +6,7 @@
  */
 const ar = {
   title: 'المنتجات',
-  description: 'أدر كتالوج منتجاتك وأسعارها وتصنيفاتها، وتابع مخزونها من مكان واحد.',
+  description: 'المنتجات والأسعار والتصنيفات ومستويات المخزون.',
   addProduct: 'إضافة منتج',
   manageCategories: 'إدارة التصنيفات',
   exportCsv: 'تصدير CSV',
@@ -251,7 +251,7 @@ const ar = {
 
 const en: typeof ar = {
   title: 'Products',
-  description: 'Manage your product catalog, prices, categories and stock in one place.',
+  description: 'Products, prices, categories and stock levels.',
   addProduct: 'Add product',
   manageCategories: 'Manage categories',
   exportCsv: 'Export CSV',

@@ -139,7 +139,6 @@ const ar = {
     lockPinHint: 'قفل التطبيق — فعّل PIN من الإعدادات',
     lockedToast: 'تم قفل التطبيق',
     pinRequiredToast: 'فعّل قفل PIN أولاً من الإعدادات',
-    localDataNote: 'بياناتك محلية وآمنة',
   },
   command: {
     title: 'لوحة الأوامر',
@@ -202,16 +201,7 @@ const ar = {
     },
   },
   login: {
-    heroEyebrow: 'بيع أذكى، مخزون أهدأ',
-    heroTitleLine1: 'متجرك بين يديك،',
-    heroTitleLine2: 'حتى دون إنترنت.',
-    heroText:
-      'نقطة بيع سريعة، مخزون دقيق، وتقارير تفهمها من نظرة — بالعربية وبالعملات التي تستخدمها.',
-    featureOffline: 'يعمل دون اتصال',
-    featureCurrencies: 'USD · SYP',
-    featureLocal: 'بياناتك على جهازك',
-    welcome: 'أهلاً بعودتك',
-    subtitle: 'سجّل الدخول لفتح المتجر',
+    subtitle: 'أدخل بيانات حسابك للمتابعة.',
     username: 'اسم المستخدم',
     usernamePlaceholder: 'أدخل اسم المستخدم',
     password: 'كلمة المرور',
@@ -236,14 +226,6 @@ const ar = {
     retry: 'إعادة المحاولة',
   },
   lock: {
-    heroEyebrow: 'بيع أذكى، مخزون أهدأ',
-    heroTitleLine1: 'متجرك بين يديك،',
-    heroTitleLine2: 'حتى دون إنترنت.',
-    heroText:
-      'نقطة بيع سريعة، مخزون دقيق، وتقارير تفهمها من نظرة — بالعربية وبالعملات التي تستخدمها.',
-    featureOffline: 'يعمل دون اتصال',
-    featureCurrencies: 'USD · SYP',
-    featureLocal: 'بياناتك على جهازك',
     welcomeBack: 'أهلاً بعودتك',
     enterPin: 'أدخل رمز PIN للمتابعة إلى {store}',
     storeFallback: 'متجرك',
@@ -397,7 +379,6 @@ const en: typeof ar = {
     lockPinHint: 'Lock app — enable PIN in Settings',
     lockedToast: 'App locked',
     pinRequiredToast: 'Enable PIN lock first in Settings',
-    localDataNote: 'Your data is local and secure',
   },
   command: {
     title: 'Command palette',
@@ -460,16 +441,7 @@ const en: typeof ar = {
     },
   },
   login: {
-    heroEyebrow: 'Smarter selling, calmer stock',
-    heroTitleLine1: 'Your store in your hands,',
-    heroTitleLine2: 'even without internet.',
-    heroText:
-      'Fast checkout, accurate stock, and reports you understand at a glance — in Arabic and in the currencies you use.',
-    featureOffline: 'Works offline',
-    featureCurrencies: 'USD · SYP',
-    featureLocal: 'Your data stays on your device',
-    welcome: 'Welcome back',
-    subtitle: 'Sign in to open the shop',
+    subtitle: 'Enter your account details to continue.',
     username: 'Username',
     usernamePlaceholder: 'Enter your username',
     password: 'Password',
@@ -494,14 +466,6 @@ const en: typeof ar = {
     retry: 'Try again',
   },
   lock: {
-    heroEyebrow: 'Smarter selling, calmer stock',
-    heroTitleLine1: 'Your store in your hands,',
-    heroTitleLine2: 'even without internet.',
-    heroText:
-      'Fast checkout, accurate stock, and reports you understand at a glance — in Arabic and in the currencies you use.',
-    featureOffline: 'Works offline',
-    featureCurrencies: 'USD · SYP',
-    featureLocal: 'Your data stays on your device',
     welcomeBack: 'Welcome back',
     enterPin: 'Enter your PIN to continue to {store}',
     storeFallback: 'your store',

@@ -8,10 +8,9 @@
 const ar = {
   page: {
     title: 'المشتريات',
-    subtitleOrders:
-      'أدر أوامر الشراء وتابع استلام الشحنات؛ يُحدَّث المخزون والتكلفة تلقائيًا عند الاستلام.',
-    subtitleInvoices: 'فواتير الشراء الواردة من الموردين، مع المدفوعات والمتبقي والتعديلات.',
-    subtitleSuppliers: 'بيانات الموردين وتواصلهم في مكان واحد، لتتمكن من إنشاء أوامر الشراء بسرعة.',
+    subtitleOrders: 'أوامر الشراء واستلام الشحنات وتحديث المخزون والتكلفة.',
+    subtitleInvoices: 'فواتير الشراء مع المدفوعات والمتبقي والتعديلات.',
+    subtitleSuppliers: 'بيانات الموردين لإنشاء أوامر الشراء.',
     subtitlePrices:
       'قارن تكلفة الوحدة الأساسية لكل منتج بين المورّدين وفق آخر فواتير الشراء.',
     tabs: {
@@ -542,12 +541,9 @@ const ar = {
 const en: typeof ar = {
   page: {
     title: 'Purchases',
-    subtitleOrders:
-      'Manage purchase orders and track shipments; stock and cost update automatically on receipt.',
-    subtitleInvoices:
-      'Supplier purchase invoices with payments, remaining balances and editing.',
-    subtitleSuppliers:
-      'Supplier contact details in one place so you can create purchase orders quickly.',
+    subtitleOrders: 'Purchase orders, shipment receiving and stock/cost updates.',
+    subtitleInvoices: 'Supplier invoices, payments, remaining balances and edits.',
+    subtitleSuppliers: 'Supplier contact details for purchase orders.',
     subtitlePrices:
       'Compare each product’s base-unit cost across suppliers using the latest purchase invoices.',
     tabs: {

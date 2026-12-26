@@ -1,9 +1,8 @@
-﻿import {
+import {
   BadgeDollarSign,
   ChartNoAxesColumn,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Package,
   ReceiptText,
   ShoppingCart,
@@ -29,11 +28,9 @@ import {
   SALE_STATE_TONES,
 } from '../lib/constants'
 import {
-  formatDate,
   formatDateTime,
   formatMoney,
   formatNumber,
-  formatProductCount,
   formatQty,
   formatRelativeTime,
   formatShare,
@@ -83,18 +80,10 @@ function paymentMethodColor(method: string): string | undefined {
   return undefined
 }
 
-function greetingKey(): 'morning' | 'afternoon' | 'evening' {
-  const hour = new Date().getHours()
-  if (hour < 12) return 'morning'
-  if (hour < 17) return 'afternoon'
-  return 'evening'
-}
-
 export default function DashboardPage() {
   const { lang } = useI18n()
   const s = tr(strings, lang)
   const settings = useAppStore((state) => state.settings)
-  const settingsRaw = useAppStore((state) => state.settingsRaw)
   const rates = useAppStore((state) => state.rates)
   const dataVersion = useAppStore((state) => state.dataVersion)
   const sessionUser = useAppStore((state) => state.sessionUser)
@@ -160,7 +149,7 @@ export default function DashboardPage() {
     return (
       <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto w-full max-w-[1500px]">
-          <PageHeader title={s.title} description={s.subtitle} actions={currencyControl} />
+          <PageHeader title={s.title} actions={currencyControl} />
           <PageSkeleton />
         </div>
       </div>
@@ -171,7 +160,7 @@ export default function DashboardPage() {
     return (
       <div className="thin-scroll h-full overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto w-full max-w-[1500px]">
-          <PageHeader title={s.title} description={s.subtitle} />
+          <PageHeader title={s.title} />
           <Card>
             <EmptyState
               icon={<TriangleAlert className="size-4" />}
@@ -193,9 +182,6 @@ export default function DashboardPage() {
 
   const today = data.today
   const lowStock = data.lowStock
-  const cashier = settingsRaw?.['cashier_name']?.trim() || s.defaultCashier
-  const greeting = s.greetings[greetingKey()]
-  const description = fill(s.headerDescription, { greeting, name: cashier })
   const ForwardIcon = lang === 'ar' ? ChevronLeft : ChevronRight
   const lowStockThreshold = settings?.lowStockThreshold ?? 0
   const maxTopRevenue = Math.max(...data.topProducts.map((product) => product.revenue), 1)
@@ -206,7 +192,6 @@ export default function DashboardPage() {
       <div className="mx-auto w-full max-w-[1500px]">
         <PageHeader
           title={s.title}
-          description={description}
           actions={
             <>
               {currencyControl}
@@ -240,68 +225,7 @@ export default function DashboardPage() {
           </div>
         ) : null}
 
-        <section
-          aria-label={s.hero.todaySales}
-          className="hero-pattern animate-fade-in relative overflow-hidden rounded-card p-4 text-sidebar-ink sm:p-6"
-        >
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-            <div className="min-w-0">
-              <p className="flex items-center gap-2 text-xs text-sidebar-muted">
-                <Clock className="size-4" />
-                {s.hero.todaySales} · {formatDate(Date.now(), 'long', lang)}
-              </p>
-              <p className="num mt-2 font-display text-2xl font-semibold sm:text-2xl">
-                {fm(today.revenue)}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-sidebar-muted">
-                <span>{s.hero.netAfterRefunds}</span>
-                <span className="opacity-40" aria-hidden="true">
-                  •
-                </span>
-                <span>
-                  <b className="num text-sidebar-ink">{fmtCount(today.orders)}</b> {s.hero.ordersUnit}
-                </span>
-                <span className="opacity-40" aria-hidden="true">
-                  •
-                </span>
-                <span>
-                  {s.hero.avgOrder} <b className="num text-sidebar-ink">{fm(today.avgOrder)}</b>
-                </span>
-                {today.itemsSold > 0 ? (
-                  <>
-                    <span className="opacity-40" aria-hidden="true">
-                      •
-                    </span>
-                    <span>
-                      <b className="num text-sidebar-ink">{formatQty(today.itemsSold, lang)}</b>{' '}
-                      {s.hero.itemsSoldUnit}
-                    </span>
-                  </>
-                ) : null}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => navigate('pos')}
-                className="border-sidebar-ink/15 bg-sidebar-ink text-sidebar hover:border-sidebar-ink hover:bg-sidebar-ink/90 focus-visible:ring-sidebar-ink focus-visible:ring-offset-sidebar"
-                icon={<ShoppingCart className="size-4" />}
-              >
-                {s.openPos}
-              </Button>
-              <Button
-                variant="ghost"
-                className="text-sidebar-muted hover:bg-sidebar-ink/10 hover:text-sidebar-ink focus-visible:ring-sidebar-ink focus-visible:ring-offset-sidebar"
-                icon={<ReceiptText className="size-4" />}
-                onClick={() => navigate('sales')}
-              >
-                {s.viewSales}
-              </Button>
-            </div>
-          </div>
-        </section>
-
-        <div className="stagger-children mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
           <StatCard
             label={s.stats.revenue}
             countValue={conv(today.revenue)}
@@ -343,7 +267,7 @@ export default function DashboardPage() {
         </div>
 
         {canViewShift ? (
-          <Card className="mt-4 border-brand/25 p-4">
+          <Card className="mt-4 p-4">
             <CardHeader
               title={s.drawer.title}
               subtitle={openShift ? s.drawer.subtitleOpen : s.drawer.subtitleClosed}
@@ -442,7 +366,7 @@ export default function DashboardPage() {
           </Card>
         ) : null}
 
-        <div className="stagger-children mt-4 grid gap-4 xl:grid-cols-3">
+        <div className="mt-4 grid gap-4 xl:grid-cols-3">
           <Card className="p-4 xl:col-span-2">
             <CardHeader
               title={s.chart.title}
@@ -505,7 +429,7 @@ export default function DashboardPage() {
           </Card>
         </div>
 
-        <div className="stagger-children mt-4 grid gap-4 xl:grid-cols-3">
+        <div className="mt-4 grid gap-4 xl:grid-cols-3">
           <Card className="p-4">
             <CardHeader
               title={s.topProducts.title}
@@ -519,7 +443,7 @@ export default function DashboardPage() {
                 data.topProducts.map((product, index) => (
                   <div key={`${product.productId ?? 'x'}-${product.sku}-${index}`}>
                     <div className="flex items-center gap-3">
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-surface-2 text-xs font-semibold text-muted">
+                      <span className="num w-5 shrink-0 text-xs font-semibold text-muted">
                         {index + 1}
                       </span>
                       <div className="min-w-0 flex-1">
@@ -687,7 +611,7 @@ export default function DashboardPage() {
                       onClick={() => navigate('sales')}
                       className="flex w-full items-center gap-3 rounded-control px-2 py-3 text-start transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand">
+                      <span className="flex size-8 shrink-0 items-center justify-center text-muted">
                         <ReceiptText className="size-4" />
                       </span>
                       <span className="min-w-0 flex-1">
@@ -712,14 +636,6 @@ export default function DashboardPage() {
               )}
             </div>
           </Card>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface-2/60 px-4 py-3 text-xs text-muted">
-          <span>{s.footer.baseNote}</span>
-          <span className="inline-flex items-center gap-2">
-            <Wallet className="size-4" />
-            {formatProductCount(data.totalProducts, lang)}
-          </span>
         </div>
       </div>
     </div>

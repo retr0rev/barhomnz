@@ -35,7 +35,7 @@ export const CURRENCY_META: Record<
     nameAr: 'دولار أمريكي',
     nameEn: 'US Dollar',
     name: { ar: 'دولار أمريكي', en: 'US Dollar' },
-    color: 'var(--accent)',
+    color: 'var(--chart-1)',
   },
   // Legacy-only entry: historical TL rows still format/display defensively;
   // Turkish Lira is not selectable for any new operation.
@@ -44,14 +44,14 @@ export const CURRENCY_META: Record<
     nameAr: 'ليرة تركية',
     nameEn: 'Turkish Lira',
     name: { ar: 'ليرة تركية', en: 'Turkish Lira' },
-    color: 'var(--line-strong)',
+    color: 'var(--muted)',
   },
   SYP: {
     symbol: 'ل.س',
     nameAr: 'ليرة سورية',
     nameEn: 'Syrian Pound',
     name: { ar: 'ليرة سورية', en: 'Syrian Pound' },
-    color: 'var(--muted)',
+    color: 'var(--chart-3)',
   },
 }
 
@@ -114,12 +114,12 @@ export const PAYMENT_ICONS: Record<SalePaymentMethod, LucideIcon> = {
 }
 
 export const PAYMENT_COLORS: Record<SalePaymentMethod, string> = {
-  cash: 'var(--accent)',
-  shamcash: 'var(--brand-strong)',
-  card: 'var(--muted)',
-  wallet: 'var(--line-strong)',
-  credit: 'var(--sidebar-active)',
-  points: 'var(--info)',
+  cash: 'var(--chart-1)',
+  shamcash: 'var(--chart-2)',
+  card: 'var(--chart-3)',
+  wallet: 'var(--chart-4)',
+  credit: 'var(--chart-5)',
+  points: 'var(--chart-6)',
 }
 
 export const REFUND_METHODS: readonly RefundMethod[] = [
@@ -381,10 +381,10 @@ export const UNIT_FACTOR_SETTING_KEYS: Partial<Record<ProductUnit, string>> = {
 }
 
 export const PIE_COLORS: readonly string[] = [
-  'var(--accent)',
-  'var(--brand-strong)',
-  'var(--muted)',
-  'var(--line-strong)',
-  'var(--sidebar-active)',
-  'var(--info)',
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--chart-6)',
 ]

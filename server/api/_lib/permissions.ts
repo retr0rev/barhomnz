@@ -11,6 +11,7 @@
  */
 import { isRole, rolePermissions } from '../../../shared/v3-users';
 import { verifyPassword } from './password';
+import { normalizePathname } from './path';
 
 export interface ActorLike {
   email?: string;
@@ -130,8 +131,7 @@ export function permissionForRequest(
 ): string | null {
   const upper = (method || 'GET').toUpperCase();
   const read = READ_METHODS.has(upper);
-  let path = (pathname || '').split('?')[0].split('#')[0];
-  if (path.length > 1) path = path.replace(/\/+$/, '');
+  const path = normalizePathname((pathname || '').split('?')[0].split('#')[0]);
   if (!path.startsWith('/api')) return null;
 
   const matches = (pattern: RegExp): boolean => pattern.test(path);

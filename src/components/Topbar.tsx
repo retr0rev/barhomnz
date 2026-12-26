@@ -1,4 +1,4 @@
-﻿import {
+import {
   Bell,
   ChevronDown,
   Globe,
@@ -104,8 +104,6 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
       ].join('\n')
     : s.topbar.shiftTitle
   const lowStockAria = fill(s.topbar.lowStockAria, { count: lowStockCount })
-  const pageTitle = s.nav.items[route].label
-
   const displayName = sessionUser?.username || username || s.sidebar.defaultUser
   const roleLabel = sessionUser ? s.roles[sessionUser.role] : s.sidebar.role
   const initial = displayName.trim().slice(0, 1).toUpperCase() || '؟'
@@ -136,9 +134,6 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
             <PanelRightClose className="size-4" strokeWidth={1.75} />
           )}
         </button>
-        <h1 className="hidden shrink-0 whitespace-nowrap font-display text-base font-semibold text-ink sm:block">
-          {pageTitle}
-        </h1>
         <div className="hidden h-8 items-center gap-2 rounded-control border border-line bg-surface px-3 2xl:flex">
           <Store className="size-4 shrink-0 text-muted" strokeWidth={1.75} />
           <span className="max-w-[170px] truncate text-xs font-medium text-ink">
@@ -307,4 +302,3 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
 }
 
 export default Topbar
-

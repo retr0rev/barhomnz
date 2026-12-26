@@ -7,29 +7,12 @@
 
 const ar = {
   title: 'لوحة التحكم',
-  subtitle: 'نظرة سريعة على أداء متجرك',
-  headerDescription: '{greeting}، {name}. هذه نظرة سريعة على أداء متجرك.',
-  defaultCashier: 'مدير المتجر',
-  greetings: {
-    morning: 'صباح الخير',
-    afternoon: 'طاب يومك',
-    evening: 'مساء الخير',
-  },
   viewCurrencyLabel: 'عرض القيم بـ',
   startSelling: 'ابدأ البيع',
-  openPos: 'فتح نقطة البيع',
-  viewSales: 'عرض المبيعات',
   retry: 'إعادة المحاولة',
   loadError: 'تعذّر تحميل لوحة التحكم',
   refreshError: 'تعذّر تحديث البيانات؛ تُعرض آخر نتيجة محمّلة.',
   missingRate: 'سعر الصرف غير متوفر لعملة {currency} اليوم؛ تُعرض القيم بالدولار الأمريكي.',
-  hero: {
-    todaySales: 'مبيعات اليوم',
-    netAfterRefunds: 'صافي بعد المرتجعات',
-    ordersUnit: 'طلب',
-    avgOrder: 'متوسط الفاتورة',
-    itemsSoldUnit: 'وحدة مباعة',
-  },
   stats: {
     revenue: 'مبيعات اليوم',
     revenueHint: 'صافي المبيعات بعد خصم المرتجعات',
@@ -51,7 +34,7 @@ const ar = {
     totalApprox: 'الإجمالي التقريبي (دولار أمريكي)',
     missingRate: 'سعر صرف الليرة السورية غير متوفر — تعذّر حساب الإجمالي التقريبي بالدولار.',
     openDrawer: 'فتح الصندوق',
-    openShifts: 'فتح الصندوق',
+    openShifts: 'عرض الصندوق',
     noOpenTitle: 'لا توجد وردية مفتوحة',
     noOpenDescription: 'افتح وردية من صفحة الصندوق لعرض النقد المتوقع في الدرج هنا.',
   },
@@ -96,37 +79,16 @@ const ar = {
     emptyTitle: 'لا توجد فواتير بعد',
     emptyDescription: 'ابدأ أول عملية بيع من نقطة البيع.',
   },
-  footer: {
-    baseNote:
-      'جميع القيم محسوبة بالأساس بالدولار الأمريكي (USD) وتُحوَّل للعرض بسعر الصرف الحالي.',
-  },
 }
 
 const en: typeof ar = {
   title: 'Dashboard',
-  subtitle: 'A quick look at how your store is doing',
-  headerDescription: '{greeting}, {name}. Here is a quick look at how your store is doing.',
-  defaultCashier: 'Store manager',
-  greetings: {
-    morning: 'Good morning',
-    afternoon: 'Good afternoon',
-    evening: 'Good evening',
-  },
   viewCurrencyLabel: 'View values in',
   startSelling: 'Start selling',
-  openPos: 'Open point of sale',
-  viewSales: 'View sales',
   retry: 'Try again',
   loadError: 'Could not load the dashboard',
   refreshError: 'Could not refresh the data; showing the last loaded result.',
   missingRate: 'No exchange rate is available for {currency} today; values are shown in US dollars.',
-  hero: {
-    todaySales: "Today's sales",
-    netAfterRefunds: 'Net after refunds',
-    ordersUnit: 'orders',
-    avgOrder: 'Average order',
-    itemsSoldUnit: 'units sold',
-  },
   stats: {
     revenue: "Today's revenue",
     revenueHint: 'Net sales after refunds',
@@ -148,7 +110,7 @@ const en: typeof ar = {
     totalApprox: 'Approximate total (USD)',
     missingRate: 'SYP exchange rate is unavailable — could not compute the approximate USD total.',
     openDrawer: 'Open drawer',
-    openShifts: 'Open drawer',
+    openShifts: 'View drawer',
     noOpenTitle: 'No shift is open',
     noOpenDescription: 'Open a shift from the Register page to see expected drawer cash here.',
   },
@@ -192,10 +154,6 @@ const en: typeof ar = {
     all: 'History',
     emptyTitle: 'No invoices yet',
     emptyDescription: 'Start your first sale from the point of sale.',
-  },
-  footer: {
-    baseNote:
-      'All values are stored in US dollars (USD) and converted for display at the current exchange rate.',
   },
 }
 

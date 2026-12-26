@@ -1,4 +1,4 @@
-﻿import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { cn } from '../../lib/cn'
 
@@ -72,7 +72,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:border-line disabled:bg-surface-2 disabled:text-muted',
+        // Fine pointers keep the compact desktop sizes; touchscreens get at
+        // least a 44×44px target without changing the visual size elsewhere.
+        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:border-line disabled:bg-surface-2 disabled:text-muted pointer-coarse:min-h-11 pointer-coarse:min-w-11',
         VARIANTS[variant],
         SIZES[size],
         className,
@@ -85,4 +87,3 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     </button>
   )
 })
-

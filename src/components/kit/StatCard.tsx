@@ -1,23 +1,13 @@
-﻿import type { ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import { useCountUp } from '../../lib/hooks'
 
 export type StatTone = 'brand' | 'accent' | 'info' | 'success' | 'danger' | 'warning'
 
-const TONE_ICON: Record<StatTone, string> = {
-  brand: 'bg-accent-soft text-accent',
-  accent: 'bg-accent-soft text-accent',
-  info: 'bg-surface-2 text-muted',
-  success: 'bg-surface-2 text-muted',
-  danger: 'bg-surface-2 text-muted',
-  warning: 'bg-surface-2 text-muted',
-}
-
 export function StatCard({
   label,
   value,
   icon,
-  tone = 'brand',
   hint,
   className,
   loading,
@@ -27,6 +17,7 @@ export function StatCard({
   label: string
   value?: ReactNode
   icon: ReactNode
+  /** @deprecated Kept for call-site compatibility; metrics use one ink tone. */
   tone?: StatTone
   hint?: ReactNode
   className?: string
@@ -49,28 +40,20 @@ export function StatCard({
         className,
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-muted">{label}</p>
-          {loading ? (
-            <div className="skeleton mt-2 h-8 w-24" />
-          ) : (
-            <p className="num mt-1 break-words font-display text-2xl font-semibold text-ink">
-              {shown}
-            </p>
-          )}
-        </div>
-        <div
-          className={cn(
-            'flex size-10 shrink-0 items-center justify-center rounded-control',
-            TONE_ICON[tone],
-          )}
-        >
+      <div className="flex min-w-0 items-center gap-2 text-muted">
+        <span aria-hidden="true" className="shrink-0 [&>svg]:size-4">
           {icon}
-        </div>
+        </span>
+        <p className="truncate text-xs font-medium">{label}</p>
       </div>
-      {hint ? <div className="mt-2 text-xs text-muted">{hint}</div> : null}
+      {loading ? (
+        <div className="skeleton mt-3 h-8 w-24" />
+      ) : (
+        <p className="num mt-2 break-words font-display text-2xl font-semibold leading-8 text-ink">
+          {shown}
+        </p>
+      )}
+      {hint ? <div className="mt-1 text-xs text-muted">{hint}</div> : null}
     </div>
   )
 }
-

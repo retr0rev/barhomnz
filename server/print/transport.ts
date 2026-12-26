@@ -35,7 +35,11 @@ export interface SpawnOptionsLike {
 }
 
 export interface ChildProcessLike {
-  stdin: { write(data: string | Buffer): unknown; end(): unknown } | null;
+  stdin: {
+    write(data: string | Buffer): unknown;
+    end(): unknown;
+    on?(event: 'error', listener: (error: Error) => void): unknown;
+  } | null;
   stdout?: { on(event: 'data', listener: (chunk: string | Buffer) => void): unknown } | null;
   stderr?: { on(event: 'data', listener: (chunk: string | Buffer) => void): unknown } | null;
   on(event: 'error', listener: (error: Error) => void): unknown;
@@ -275,6 +279,10 @@ export function sendWindowsRawPrinter(
         new Error(errorText || `PowerShell exited with code ${code === null ? 'null' : code}`),
       );
     });
+    // Writing to a child that exited (or was killed on timeout) can emit EPIPE
+    // on stdin. Without this listener that stream error is uncaught and takes
+    // the whole local server down.
+    child.stdin?.on?.('error', (error) => finish(asError(error)));
 
     try {
       child.stdin?.write(RAW_PRINT_SCRIPT);

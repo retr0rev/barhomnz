@@ -2,11 +2,28 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+// Local API server started by `npm run local` (or `node server/dist/main.mjs`).
+// Dev and preview are static-only UIs, so forward `/api` to it. Keep the Host
+// header unchanged (no `changeOrigin`): the server's CSRF guard compares the
+// browser's Origin with the request URL's origin, which it derives from Host.
+const API_PROXY = {
+  '/api': {
+    target: 'http://127.0.0.1:8787',
+    changeOrigin: false,
+  },
+}
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     outDir: 'dist',
     sourcemap: false,
+  },
+  server: {
+    proxy: API_PROXY,
+  },
+  preview: {
+    proxy: API_PROXY,
   },
   test: {
     environment: 'jsdom',

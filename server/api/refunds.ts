@@ -709,9 +709,19 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
   }
 
   // 5. Effective refund method: explicit refundMethod ?? legacy sale
-  //    method. Store credit needs a customer; ShamCash needs the owner's
-  //    transfer confirmation.
+  //    method. Store credit is intentionally unsupported: there is no
+  //    separate redemption ledger, and the legacy `credit_balance` column is
+  //    customer receivable debt (increasing it here charged the customer for
+  //    their own refund). ShamCash needs transfer confirmation.
   const effectiveMethod: RefundMethod = data.refundMethod ?? sale.payment_method;
+  if (effectiveMethod === 'credit') {
+    return fail(
+      'STORE_CREDIT_UNSUPPORTED',
+      422,
+      'Store-credit refunds are not supported; use cash, ShamCash, card or wallet',
+      { saleId, refundMethod: 'credit' },
+    );
+  }
   const storedPaymentMethod: PaymentMethod =
     effectiveMethod === 'cash' || effectiveMethod === 'shamcash'
       ? effectiveMethod
@@ -724,11 +734,6 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
       .bind(customerId)
       .first<{ id: number }>();
     if (!customerRow) customerId = null;
-  }
-  if (effectiveMethod === 'credit' && customerId === null) {
-    return fail('CUSTOMER_REQUIRED', 422, 'A customer is required for a store credit refund', {
-      saleId,
-    });
   }
   if (effectiveMethod === 'shamcash' && data.shamcashSentConfirmed !== true) {
     return fail(
@@ -814,7 +819,8 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
     return fail('ALREADY_REFUNDED', 409, 'There is nothing left to return', { saleId });
   }
 
-  // 7. Points reversal and store-credit refund bookkeeping.
+  // 7. Points reversal. Store-credit refunds were rejected above, so a
+  //    refund must never mutate customer receivable/credit balance debt.
   let pointsReversed = 0;
   if (sale.points_earned > 0 && customerId !== null && sale.net_usd_cents > 0) {
     const priorTotals = await db
@@ -837,7 +843,7 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
       return fail('INTERNAL_ERROR', 500, 'Failed to compute points reversal');
     }
   }
-  const creditUsdCents = effectiveMethod === 'credit' ? computed.refundUsdCents : 0;
+  const creditUsdCents: number = 0;
 
   const createdAt = utcTimestamp(now);
   const shop = await loadShopSettings(db);
@@ -995,19 +1001,6 @@ export async function onRequestPost(context: RefundsContext): Promise<Response> 
         .bind(pointsReversed, customerId),
     );
   }
-  if (customerId !== null && creditUsdCents > 0) {
-    statements.push(
-      db
-        .prepare(
-          `UPDATE customers
-              SET credit_balance_usd_cents = credit_balance_usd_cents + ?,
-                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-            WHERE id = ?`,
-        )
-        .bind(creditUsdCents, customerId),
-    );
-  }
-
   for (const line of computed.lines) {
     if (!line.restock) continue;
     statements.push(

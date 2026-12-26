@@ -8,7 +8,7 @@ const ar = {
   close: 'إغلاق',
   header: {
     title: 'المخزون',
-    description: 'تابع أرصدة المخزون وحركاته، وراقب المنتجات التي تحتاج إلى إعادة تزويد.',
+    description: 'أرصدة المخزون وحركاته وتنبيهات إعادة التزويد.',
     adjustAction: 'تسوية مخزون',
     exportAction: 'تصدير CSV',
   },
@@ -150,7 +150,7 @@ const en: typeof ar = {
   header: {
     title: 'Inventory',
     description:
-      'Track stock levels and movements, and watch products that need restocking.',
+      'Stock balances, movements and restock alerts.',
     adjustAction: 'Adjust stock',
     exportAction: 'Export CSV',
   },

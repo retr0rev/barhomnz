@@ -5,6 +5,10 @@
   "identifier": "com.barhomnz.pos",
   "build": {
     "frontendDist": "../dist",
+    "beforeDevCommand": {
+      "script": "npm run build && npm run server:build",
+      "wait": true
+    },
     "beforeBuildCommand": "npm run build && npm run server:build && npm run stage"
   },
   "app": {

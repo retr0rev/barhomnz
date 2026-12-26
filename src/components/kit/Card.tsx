@@ -1,4 +1,4 @@
-﻿import type { HTMLAttributes, ReactNode } from 'react'
+import type { HTMLAttributes, ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
@@ -25,14 +25,17 @@ export function CardHeader({
 }) {
   return (
     <div className={cn('flex items-start justify-between gap-4', className)}>
-      <div className="flex min-w-0 items-start gap-3">
+      <div className="flex min-w-0 items-start gap-2.5">
         {icon ? (
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
+          <span
+            aria-hidden="true"
+            className="mt-1 shrink-0 text-muted [&>svg]:size-4"
+          >
             {icon}
-          </div>
+          </span>
         ) : null}
         <div className="min-w-0">
-          <h3 className="font-display text-base font-semibold text-ink">{title}</h3>
+          <h3 className="font-display text-base font-semibold leading-6 text-ink">{title}</h3>
           {subtitle ? <p className="mt-1 text-xs text-muted">{subtitle}</p> : null}
         </div>
       </div>
@@ -40,4 +43,3 @@ export function CardHeader({
     </div>
   )
 }
-

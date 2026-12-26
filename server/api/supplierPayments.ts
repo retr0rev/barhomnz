@@ -18,7 +18,7 @@ import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { periodLockGuard } from './_lib/accountingExtras';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
-import { postSource, reverseSource } from '../accounting/posting';
+import { postSource, reverseSource, withTransaction } from '../accounting/posting';
 
 export interface SupplierPaymentsEnv {
   DB: DatabaseHandle;
@@ -344,19 +344,24 @@ export async function onRequestDelete(context: SupplierPaymentsContext): Promise
   }
 
   const actorEmail = context.data?.actor?.email ?? null;
-  await db
-    .prepare(
-      `UPDATE supplier_payments
-          SET voided_at = ?, voided_by = ?
-        WHERE id = ? AND voided_at IS NULL`,
-    )
-    .bind(new Date().toISOString(), actorEmail, id)
-    .run();
-  // Accounting hook: reverse the voided payment's journal entry.
   try {
-    await reverseSource(db, 'supplier_payment', id);
+    await withTransaction(db, async () => {
+      const update = await db
+        .prepare(
+          `UPDATE supplier_payments
+              SET voided_at = ?, voided_by = ?
+            WHERE id = ? AND voided_at IS NULL`,
+        )
+        .bind(new Date().toISOString(), actorEmail, id)
+        .run();
+      // The payment status and its GL reversal must commit together.
+      if (Number(update.meta.changes) === 1) {
+        await reverseSource(db, 'supplier_payment', id);
+      }
+    });
   } catch (err) {
     console.error('accounting reverse failed (supplier_payment)', id, err);
+    return fail('INTERNAL_ERROR', 500, 'Failed to void supplier payment');
   }
   return json({ id, voided: true }, 200);
 }

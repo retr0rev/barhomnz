@@ -1,4 +1,4 @@
-﻿import type { ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 
 export function PageHeader({
@@ -15,7 +15,7 @@ export function PageHeader({
   return (
     <div
       className={cn(
-        'mb-6 flex flex-wrap items-end justify-between gap-4 sm:flex-nowrap',
+        'mb-6 flex flex-wrap items-end justify-between gap-4',
         className,
       )}
     >
@@ -24,9 +24,8 @@ export function PageHeader({
         {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
       </div>
       {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>
       ) : null}
     </div>
   )
 }
-

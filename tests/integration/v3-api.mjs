@@ -1,5 +1,5 @@
 /**
- * Barhomnz 3.0 end-to-end API integration suite.
+ * Barhomnz 3.0 end-to-end API integration suite, kept current for 5.1.
  *
  * Starts the bundled local server (`server/dist/main.mjs`) against a fresh
  * temporary data directory, then walks all 10 v3 features through real HTTP:
@@ -9,6 +9,11 @@
  * movements + X/Z reports, stocktakes, inventory reports (reorder, dead
  * stock, inventory age + CSV), purchase returns / landed cost / supplier
  * price comparison, and settings validation.
+ *
+ * 5.1 note: Turkish Lira is retired. Valid catalogs, promotions, sales,
+ * drawers, cash movements and X/Z reports use USD/SYP only; the suite also
+ * asserts explicit retirement responses for TL settings, rates, prices,
+ * payment rows and non-zero TL floats/cash movements.
  *
  * Usage:
  *   npm run server:build && node tests/integration/v3-api.mjs
@@ -265,6 +270,8 @@ async function main() {
   /* ================================================================== */
   const settings0 = await api('GET', '/api/settings');
   eq(settings0.status, 200, 'GET settings → 200');
+  // Includes retired TL keys: legacy rows remain readable through GET even
+  // though new writes to them are rejected (asserted below).
   const v3Defaults = [
     'printer_enabled', 'printer_connection', 'printer_host', 'printer_port',
     'printer_name', 'printer_encoding', 'printer_codepage', 'printer_cols',
@@ -325,14 +332,12 @@ async function main() {
     [{ blind_shift_close: 'true' }, 422, 'blind_shift_close true'],
     [{ cash_denom_usd: '1,0,-2' }, 422, 'cash_denom_usd negative'],
     [{ cash_denom_usd: '1,a' }, 422, 'cash_denom_usd letter'],
-    [{ cash_denom_tl: '' }, 422, 'cash_denom_tl empty'],
     [{ cash_denom_syp: Array.from({ length: 31 }, (_, i) => String(i + 1)).join(',') }, 422, 'cash_denom_syp 31 items'],
     [{ dead_stock_days: '0' }, 422, 'dead_stock_days 0'],
     [{ dead_stock_days: '3651' }, 422, 'dead_stock_days 3651'],
     [{ label_width_mm: '5' }, 422, 'label_width_mm 5'],
     [{ label_height_mm: '5' }, 422, 'label_height_mm 5'],
     [{ reorder_lead_days: '400' }, 422, 'reorder_lead_days 400'],
-    [{ rounding_step_tl: '-5' }, 422, 'rounding_step_tl -5'],
     [{ printer_host: 'h'.repeat(121) }, 422, 'printer_host too long'],
   ];
   for (const [values, expectedStatus, name] of invalidSettings) {
@@ -340,6 +345,33 @@ async function main() {
     eq(r.status, expectedStatus, `settings invalid ${name} → ${expectedStatus}`);
     eq(errCode(r), 'VALIDATION_ERROR', `settings invalid ${name} code`);
   }
+  // Turkish Lira was retired in 4.1: new writes of the TL-only settings are
+  // rejected with 422 UNSUPPORTED_CURRENCY (not a generic validation error),
+  // and legacy stored rows stay readable and untouched.
+  const legacyBeforeRetired = await api('GET', '/api/settings');
+  for (const [values, name] of [
+    [{ cash_denom_tl: '' }, 'cash_denom_tl empty'],
+    [{ cash_denom_tl: '1000,500' }, 'cash_denom_tl value'],
+    [{ rounding_step_tl: '-5' }, 'rounding_step_tl -5'],
+    [{ rounding_step_tl: '0' }, 'rounding_step_tl 0'],
+  ]) {
+    const r = await api('PUT', '/api/settings', { values });
+    eq(r.status, 422, `settings retired ${name} → 422`);
+    eq(errCode(r), 'UNSUPPORTED_CURRENCY', `settings retired ${name} code UNSUPPORTED_CURRENCY`);
+    check(
+      Array.isArray(r.data?.error?.details?.keys) && r.data.error.details.keys.includes(Object.keys(values)[0]),
+      `settings retired ${name} details.keys`,
+      r.data,
+    );
+  }
+  const retiredDefaultCurrency = await api('PUT', '/api/settings', { values: { default_currency: 'TL' } });
+  eq(retiredDefaultCurrency.status, 422, 'settings retired default_currency TL → 422');
+  eq(errCode(retiredDefaultCurrency), 'UNSUPPORTED_CURRENCY', 'settings retired default_currency TL code UNSUPPORTED_CURRENCY');
+  eq(retiredDefaultCurrency.data?.error?.details?.key, 'default_currency', 'settings retired default_currency TL details.key');
+  const legacyAfterRetired = await api('GET', '/api/settings');
+  eq(legacyAfterRetired.data?.cash_denom_tl, legacyBeforeRetired.data?.cash_denom_tl, 'retired cash_denom_tl legacy value readable and unchanged');
+  eq(legacyAfterRetired.data?.rounding_step_tl, legacyBeforeRetired.data?.rounding_step_tl, 'retired rounding_step_tl legacy value readable and unchanged');
+  eq(legacyAfterRetired.data?.default_currency, 'USD', 'rejected default_currency TL left current setting unchanged');
   const unknownKey = await api('PUT', '/api/settings', { values: { totally_unknown_v3: '1' } });
   eq(unknownKey.status, 400, 'settings unknown key → 400');
   eq(errCode(unknownKey), 'VALIDATION_ERROR', 'settings unknown key code');
@@ -361,9 +393,7 @@ async function main() {
       label_height_mm: '40',
       dead_stock_days: '60',
       cash_denom_usd: ' 1000 , 500 , 100 ',
-      cash_denom_tl: '1000,500',
       cash_denom_syp: '5000,1000',
-      rounding_step_tl: '0',
       rounding_step_syp: '0',
       reorder_lead_days: '7',
       reorder_cover_days: '14',
@@ -373,11 +403,13 @@ async function main() {
   eq(validSettings.data?.label_width_mm, '50', 'valid settings label_width_mm saved');
   eq(validSettings.data?.label_height_mm, '40', 'valid settings label_height_mm saved');
   eq(validSettings.data?.cash_denom_usd, '1000,500,100', 'cash_denom_usd normalized without spaces');
-  eq(validSettings.data?.cash_denom_tl, '1000,500', 'cash_denom_tl saved');
+  eq(validSettings.data?.cash_denom_syp, '5000,1000', 'cash_denom_syp saved');
   eq(validSettings.data?.reorder_lead_days, '7', 'reorder_lead_days saved');
   const getSettingsAfterValid = await api('GET', '/api/settings');
   eq(getSettingsAfterValid.data?.cash_denom_usd, '1000,500,100', 'GET settings reflects normalized cash_denom_usd');
   eq(getSettingsAfterValid.data?.label_width_mm, '50', 'GET settings reflects label_width_mm');
+  eq(getSettingsAfterValid.data?.cash_denom_tl, legacyBeforeRetired.data?.cash_denom_tl, 'valid settings write does not overwrite legacy cash_denom_tl');
+  eq(getSettingsAfterValid.data?.rounding_step_tl, legacyBeforeRetired.data?.rounding_step_tl, 'valid settings write does not overwrite legacy rounding_step_tl');
   check(Object.values(getSettingsAfterValid.data ?? {}).every((v) => typeof v === 'string'), 'all settings values serialized as strings');
 
   /* ================================================================== */
@@ -675,7 +707,6 @@ async function main() {
     costUsdCents: 400,
     salePriceUsdCents: 1000,
     wholesalePriceUsdCents: 700,
-    salePriceTlMinor: 40000,
     salePriceSypMinor: 15000,
     onHand: 50,
     unit: 'piece',
@@ -686,8 +717,8 @@ async function main() {
   const pPct = pPctRes.data;
   createdProducts.pPct = pPct;
   eq(pPct?.wholesalePriceUsdCents, 700, 'product create wholesalePriceUsdCents saved');
-  eq(pPct?.salePriceTlMinor, 40000, 'product create salePriceTlMinor saved');
   eq(pPct?.salePriceSypMinor, 15000, 'product create salePriceSypMinor saved');
+  eq(pPct?.salePriceTlMinor, null, 'product create retired salePriceTlMinor is null');
   eq(pPct?.hasImage, false, 'new product hasImage false');
   eq(pPct?.imageUpdatedAt, null, 'new product imageUpdatedAt null');
   eq(pPct?.onHand, 50, 'product P_PCT onHand 50');
@@ -723,43 +754,52 @@ async function main() {
   eq(prodList.res.status, 200, 'GET products list → 200');
   const listPct = prodList.list.find((p) => p.id === S.pPct);
   eq(listPct?.wholesalePriceUsdCents, 700, 'list product wholesalePriceUsdCents');
-  eq(listPct?.salePriceTlMinor, 40000, 'list product salePriceTlMinor');
   eq(listPct?.salePriceSypMinor, 15000, 'list product salePriceSypMinor');
+  eq(listPct?.salePriceTlMinor, null, 'list product retired salePriceTlMinor is null');
   eq(listPct?.hasImage, false, 'list product hasImage false');
   eq(listPct?.imageUpdatedAt, null, 'list product imageUpdatedAt null');
 
   // PATCH pricing fields update + null clear + restore.
   const patchPrices = await api('PATCH', `/api/products/${S.pPct}`, {
-    wholesalePriceUsdCents: 800, salePriceTlMinor: 41000, salePriceSypMinor: 16000,
+    wholesalePriceUsdCents: 800, salePriceSypMinor: 16000,
   });
   eq(patchPrices.status, 200, 'PATCH product v3 prices → 200');
   eq(patchPrices.data?.wholesalePriceUsdCents, 800, 'PATCH wholesalePriceUsdCents');
-  eq(patchPrices.data?.salePriceTlMinor, 41000, 'PATCH salePriceTlMinor');
   eq(patchPrices.data?.salePriceSypMinor, 16000, 'PATCH salePriceSypMinor');
+  eq(patchPrices.data?.salePriceTlMinor, null, 'PATCH retired salePriceTlMinor stays null');
   const clearPrices = await api('PATCH', `/api/products/${S.pPct}`, {
     wholesalePriceUsdCents: null, salePriceTlMinor: null, salePriceSypMinor: null,
   });
   eq(clearPrices.status, 200, 'PATCH product prices null → 200');
   eq(clearPrices.data?.wholesalePriceUsdCents, null, 'explicit null clears wholesalePriceUsdCents');
-  eq(clearPrices.data?.salePriceTlMinor, null, 'explicit null clears salePriceTlMinor');
   eq(clearPrices.data?.salePriceSypMinor, null, 'explicit null clears salePriceSypMinor');
+  eq(clearPrices.data?.salePriceTlMinor, null, 'explicit null accepted for retired salePriceTlMinor');
   const afterClear = await findProduct(S.pPct);
-  eq(afterClear?.salePriceTlMinor, null, 'list reflects cleared salePriceTlMinor');
+  eq(afterClear?.salePriceSypMinor, null, 'list reflects cleared salePriceSypMinor');
+  eq(afterClear?.salePriceTlMinor, null, 'list reflects legacy salePriceTlMinor null');
   const restorePrices = await api('PATCH', `/api/products/${S.pPct}`, {
-    wholesalePriceUsdCents: 700, salePriceTlMinor: 40000, salePriceSypMinor: 15000,
+    wholesalePriceUsdCents: 700, salePriceSypMinor: 15000,
   });
   eq(restorePrices.status, 200, 'PATCH product prices restored → 200');
   eq(restorePrices.data?.salePriceSypMinor, 15000, 'prices restored');
 
   // Invalid pricing fields.
-  const negTl = await api('POST', '/api/products', { sku: 'V3-BAD1', nameEn: 'Bad 1', costUsdCents: 100, salePriceTlMinor: -1 });
-  check(negTl.status === 400 || negTl.status === 422, 'POST negative salePriceTlMinor → 400/422', negTl.status);
-  eq(errCode(negTl), 'VALIDATION_ERROR', 'negative salePriceTlMinor code');
+  // Fixed TL prices were retired in 4.1: numeric values are rejected on
+  // create/patch; only an explicit null (legacy clear) or omission is allowed.
+  const retiredTlCreate = await api('POST', '/api/products', {
+    sku: 'V3-BAD1', nameEn: 'Bad 1', costUsdCents: 100, salePriceTlMinor: 40000,
+  });
+  check(retiredTlCreate.status === 400 || retiredTlCreate.status === 422, 'POST numeric salePriceTlMinor (retired TL) → 400/422', retiredTlCreate.status);
+  eq(errCode(retiredTlCreate), 'VALIDATION_ERROR', 'retired TL price create code');
   const fracWholesale = await api('POST', '/api/products', { sku: 'V3-BAD2', nameEn: 'Bad 2', costUsdCents: 100, wholesalePriceUsdCents: 1.5 });
   check(fracWholesale.status === 400 || fracWholesale.status === 422, 'POST non-int wholesalePriceUsdCents → 400/422');
   eq(errCode(fracWholesale), 'VALIDATION_ERROR', 'non-int wholesale code');
   const strSyp = await api('POST', '/api/products', { sku: 'V3-BAD3', nameEn: 'Bad 3', costUsdCents: 100, salePriceSypMinor: 'abc' });
   check(strSyp.status === 400 || strSyp.status === 422, 'POST non-numeric salePriceSypMinor → 400/422');
+  const retiredTlPatch = await api('PATCH', `/api/products/${S.pPct}`, { salePriceTlMinor: 41000 });
+  check(retiredTlPatch.status === 400 || retiredTlPatch.status === 422, 'PATCH numeric salePriceTlMinor (retired TL) → 400/422', retiredTlPatch.status);
+  eq(errCode(retiredTlPatch), 'VALIDATION_ERROR', 'retired TL price patch code');
+  eq((await findProduct(S.pPct))?.salePriceTlMinor, null, 'rejected retired TL price left legacy field null');
   const negPatch = await api('PATCH', `/api/products/${S.pPct}`, { salePriceSypMinor: -5 });
   check(negPatch.status === 400 || negPatch.status === 422, 'PATCH negative salePriceSypMinor → 400/422');
   eq(errCode(negPatch), 'VALIDATION_ERROR', 'PATCH negative salePriceSypMinor code');
@@ -852,22 +892,31 @@ async function main() {
   const bizDate = rates0.data?.date;
   check(/^\d{4}-\d{2}-\d{2}$/.test(bizDate ?? ''), 'business date shape YYYY-MM-DD', bizDate);
   S.bizDate = bizDate;
+  check(rates0.data?.rates?.TL === null, 'GET rates never serves legacy TL rate (null)', rates0.data?.rates);
+  // Turkish Lira is retired: publishing a TL rate is explicitly rejected.
   const tlRate = await api('POST', '/api/rates', { currency: 'TL', effectiveDate: bizDate, unitsPerUsd: '38.50' });
-  eq(tlRate.status, 201, 'save TL rate → 201');
-  S.tlRateId = tlRate.data?.id;
+  eq(tlRate.status, 422, 'save TL rate (retired) → 422');
+  eq(errCode(tlRate), 'UNSUPPORTED_CURRENCY', 'save retired TL rate code UNSUPPORTED_CURRENCY');
+  eq(tlRate.data?.error?.details?.currency, 'TL', 'save retired TL rate details.currency TL');
   const sypRate = await api('POST', '/api/rates', { currency: 'SYP', effectiveDate: bizDate, unitsPerUsd: '14500' });
   eq(sypRate.status, 201, 'save SYP rate → 201');
   S.sypRateId = sypRate.data?.id;
   const rates1 = await api('GET', '/api/rates');
-  eq(rates1.data?.rates?.TL?.unitsPerUsd, '38.50', 'TL rate read back 38.50');
   eq(rates1.data?.rates?.SYP?.unitsPerUsd, '14500', 'SYP rate read back 14500');
-  check(typeof rates1.data?.rates?.TL?.id === 'number', 'TL rate has id');
+  check(rates1.data?.rates?.TL === null, 'GET rates keeps legacy TL slot null after SYP save');
+  check(typeof rates1.data?.rates?.SYP?.id === 'number', 'SYP rate has id');
 
-  const openShift = await api('POST', '/api/shifts/open', { floats: { USD: 10000, TL: 0, SYP: 0 } });
+  // Non-zero TL floats are rejected for new writes; TL is only a legacy
+  // zero placeholder. No shift is opened by the rejected attempt.
+  const tlFloatOpen = await api('POST', '/api/shifts/open', { floats: { USD: 10000, TL: 100, SYP: 0 } });
+  check(tlFloatOpen.status === 400 || tlFloatOpen.status === 422, 'open shift with non-zero TL float (retired) → 400/422', tlFloatOpen.status);
+  eq(errCode(tlFloatOpen), 'VALIDATION_ERROR', 'open shift non-zero TL float code');
+  eq((await api('GET', '/api/shifts/current')).data?.open ?? null, null, 'rejected TL float did not open a shift');
+  const openShift = await api('POST', '/api/shifts/open', { floats: { USD: 10000, SYP: 0 } });
   eq(openShift.status, 201, 'open shift → 201');
   eq(openShift.data?.status, 'open', 'shift status open');
   S.shiftId = openShift.data?.id;
-  const openAgain = await api('POST', '/api/shifts/open', { floats: { USD: 0, TL: 0, SYP: 0 } });
+  const openAgain = await api('POST', '/api/shifts/open', { floats: { USD: 0, SYP: 0 } });
   eq(openAgain.status, 409, 'second open shift → 409');
   eq(errCode(openAgain), 'SHIFT_ALREADY_OPEN', 'second open shift code SHIFT_ALREADY_OPEN');
   const curShift0 = await api('GET', '/api/shifts/current');
@@ -1167,13 +1216,15 @@ async function main() {
   /* ================================================================== */
   section('Sales — cross-currency split payments');
   /* ================================================================== */
-  // Invoice USD 3000 minor: card TL 38500 (= $10), cash SYP 145000 (= $10), cash USD 1500 ($15 -> applied $10, change $5).
+  // Invoice USD 3000 minor: card SYP 145000 (= $10), cash SYP 145000 (= $10),
+  // cash USD 1500 ($15 -> applied $10, change $5). TL is retired, so the
+  // foreign-currency rows use SYP instead of the legacy TL card row.
   const crossRes = await api('POST', '/api/sales', {
     clientRequestId: 'v3-sale-cross-1',
     paymentCurrency: 'USD',
     lines: [{ productId: S.pNo, qty: 3, unit: 'piece', unitPriceMinor: 1000 }],
     payments: [
-      { method: 'card', currency: 'TL', amountMinor: 38500 },
+      { method: 'card', currency: 'SYP', amountMinor: 145000 },
       { method: 'cash', currency: 'SYP', amountMinor: 145000 },
       { method: 'cash', currency: 'USD', amountMinor: 1500 },
     ],
@@ -1188,18 +1239,18 @@ async function main() {
   eq(crossSale?.changeMinor, 0, 'cross sale legacy changeMinor 0');
   eq(crossSale?.promoDiscountPaymentMinor, 0, 'cross sale promo 0');
   check(Array.isArray(crossSale?.payments) && crossSale.payments.length === 3, 'cross sale 3 payment rows', crossSale?.payments?.length);
-  const pTL = crossSale.payments?.[0];
-  eq(pTL?.method, 'card', 'cross row 0 method card');
-  eq(pTL?.currency, 'TL', 'cross row 0 currency TL');
-  eq(pTL?.amountMinor, 38500, 'cross row 0 amountMinor 38500');
-  eq(pTL?.tenderedMinor, null, 'cross row 0 tenderedMinor null');
-  eq(pTL?.changeMinor, null, 'cross row 0 changeMinor null');
-  eq(pTL?.rateId, S.tlRateId, 'cross row 0 rateId TL');
-  eq(pTL?.rateUnitsPerUsd, '38.50', 'cross row 0 rateUnitsPerUsd 38.50');
-  eq(pTL?.appliedInvoiceMinor, 1000, 'cross row 0 appliedInvoiceMinor 1000');
-  eq(pTL?.tenderedInvoiceMinor, null, 'cross row 0 tenderedInvoiceMinor null');
-  eq(pTL?.changeInvoiceMinor, null, 'cross row 0 changeInvoiceMinor null');
-  eq(pTL?.usdCents, 1000, 'cross row 0 usdCents 1000');
+  const pCardSYP = crossSale.payments?.[0];
+  eq(pCardSYP?.method, 'card', 'cross row 0 method card');
+  eq(pCardSYP?.currency, 'SYP', 'cross row 0 currency SYP');
+  eq(pCardSYP?.amountMinor, 145000, 'cross row 0 amountMinor 145000');
+  eq(pCardSYP?.tenderedMinor, null, 'cross row 0 tenderedMinor null');
+  eq(pCardSYP?.changeMinor, null, 'cross row 0 changeMinor null');
+  eq(pCardSYP?.rateId, S.sypRateId, 'cross row 0 rateId SYP');
+  eq(pCardSYP?.rateUnitsPerUsd, '14500', 'cross row 0 rateUnitsPerUsd 14500');
+  eq(pCardSYP?.appliedInvoiceMinor, 1000, 'cross row 0 appliedInvoiceMinor 1000');
+  eq(pCardSYP?.tenderedInvoiceMinor, null, 'cross row 0 tenderedInvoiceMinor null');
+  eq(pCardSYP?.changeInvoiceMinor, null, 'cross row 0 changeInvoiceMinor null');
+  eq(pCardSYP?.usdCents, 1000, 'cross row 0 usdCents 1000');
 
   const pSYP = crossSale.payments?.[1];
   eq(pSYP?.method, 'cash', 'cross row 1 method cash');
@@ -1232,7 +1283,7 @@ async function main() {
   const crossDetail = await api('GET', `/api/sales/${S.crossSale}`);
   eq(crossDetail.status, 200, 'GET cross sale detail → 200');
   eq(crossDetail.data?.payments?.length, 3, 'GET cross sale detail 3 payments');
-  eq(crossDetail.data?.payments?.[0]?.rateUnitsPerUsd, '38.50', 'GET cross detail row 0 rate');
+  eq(crossDetail.data?.payments?.[0]?.rateUnitsPerUsd, '14500', 'GET cross detail row 0 rate');
   eq(crossDetail.data?.payments?.[2]?.changeMinor, 500, 'GET cross detail row 2 change 500');
   const crossRow = readSaleRow(S.crossSale);
 
@@ -1242,8 +1293,8 @@ async function main() {
     paymentCurrency: 'USD',
     lines: [{ productId: S.pNo, qty: 1, unit: 'piece', unitPriceMinor: 1000 }],
     payments: [
-      { method: 'card', currency: 'TL', amountMinor: 38500 },
-      { method: 'card', currency: 'TL', amountMinor: 38500 },
+      { method: 'card', currency: 'SYP', amountMinor: 145000 },
+      { method: 'card', currency: 'SYP', amountMinor: 145000 },
     ],
   });
   eq(crossNonCash.status, 422, 'cross card rows exceed total → 422');
@@ -1252,13 +1303,13 @@ async function main() {
     clientRequestId: 'v3-cross-err-insuf',
     paymentCurrency: 'USD',
     lines: [{ productId: S.pNo, qty: 1, unit: 'piece', unitPriceMinor: 1000 }],
-    payments: [{ method: 'cash', currency: 'TL', amountMinor: 19250 }],
+    payments: [{ method: 'cash', currency: 'SYP', amountMinor: 72500 }],
   });
   eq(crossInsuf.status, 422, 'cross cash insufficient → 422');
   eq(errCode(crossInsuf), 'INSUFFICIENT_PAYMENT', 'cross cash insufficient code');
   eq(crossInsuf.data?.error?.details?.remainingMinor, 500, 'cross cash insufficient remainingMinor 500');
   for (const [method, extra, name] of [
-    ['credit', { amountMinor: 38500 }, 'credit'],
+    ['credit', { amountMinor: 145000 }, 'credit'],
     ['points', { points: 5 }, 'points'],
   ]) {
     const bad = await api('POST', '/api/sales', {
@@ -1266,13 +1317,32 @@ async function main() {
       paymentCurrency: 'USD',
       lines: [{ productId: S.pNo, qty: 1, unit: 'piece', unitPriceMinor: 1000 }],
       payments: [
-        { method, currency: 'TL', ...(method === 'credit' ? { amountMinor: 38500 } : { points: 5 }) },
+        { method, currency: 'SYP', ...(method === 'credit' ? { amountMinor: 145000 } : { points: 5 }) },
         { method: 'cash', currency: 'USD', amountMinor: 2000 },
       ],
     });
     eq(bad.status, 422, `cross-currency ${name} method → 422`);
     eq(errCode(bad), 'INVALID_PAYMENT', `cross-currency ${name} method code INVALID_PAYMENT`);
   }
+  // Turkish Lira was retired from new sale writes: a TL payment row or a TL
+  // payment currency is a schema validation error and never creates a sale.
+  const tlPaymentRow = await api('POST', '/api/sales', {
+    clientRequestId: 'v3-cross-err-tl-row',
+    paymentCurrency: 'USD',
+    lines: [{ productId: S.pNo, qty: 1, unit: 'piece', unitPriceMinor: 1000 }],
+    payments: [{ method: 'card', currency: 'TL', amountMinor: 38500 }],
+  });
+  check(tlPaymentRow.status === 400 || tlPaymentRow.status === 422, 'retired TL payment row → 400/422', tlPaymentRow.status);
+  eq(errCode(tlPaymentRow), 'VALIDATION_ERROR', 'retired TL payment row code VALIDATION_ERROR');
+  const tlPaymentCurrency = await api('POST', '/api/sales', {
+    clientRequestId: 'v3-cross-err-tl-currency',
+    paymentCurrency: 'TL',
+    paymentMethod: 'cash',
+    tenderedMinor: 1000,
+    lines: [{ productId: S.pNo, qty: 1, unit: 'piece', unitPriceMinor: 1000 }],
+  });
+  check(tlPaymentCurrency.status === 400 || tlPaymentCurrency.status === 422, 'retired TL paymentCurrency → 400/422', tlPaymentCurrency.status);
+  eq(errCode(tlPaymentCurrency), 'VALIDATION_ERROR', 'retired TL paymentCurrency code VALIDATION_ERROR');
 
   /* ================================================================== */
   section('Approvals — cashier discount limit & refunds');
@@ -1487,8 +1557,8 @@ async function main() {
   bytes = Buffer.concat(bufs);
   check(bufHas(bytes, CUT_BYTES), 'cross receipt has cut bytes');
   check(bytes.includes(Buffer.from(crossSale?.receiptNo ?? 'NO-RECEIPT', 'utf8')), 'cross receipt has receiptNo');
-  check(bytes.includes(Buffer.from('TL', 'utf8')), 'cross receipt mentions TL payment currency');
   check(bytes.includes(Buffer.from('SYP', 'utf8')), 'cross receipt mentions SYP payment currency');
+  check(bytes.includes(Buffer.from('USD', 'utf8')), 'cross receipt mentions USD payment currency');
 
   // Open drawer standalone.
   before = printer.connections.length;
@@ -1572,31 +1642,38 @@ async function main() {
   const cmBadKind = await api('POST', '/api/cash-movements', { kind: 'loan', currency: 'USD', amountMinor: 100, reason: 'x' });
   check(cmBadKind.status === 400 || cmBadKind.status === 422, 'cash movement invalid kind → 400/422');
 
-  const cmPayInTL = await api('POST', '/api/cash-movements', {
-    clientRequestId: 'v3-cm-tl-in', kind: 'pay_in', currency: 'TL', amountMinor: 5000, reason: 'change float', note: 'TL float',
+  // TL was retired as an active currency; cash movements now use USD / SYP.
+  const cmTlRetired = await api('POST', '/api/cash-movements', {
+    clientRequestId: 'v3-cm-tl-retired', kind: 'pay_in', currency: 'TL', amountMinor: 5000, reason: 'retired TL float',
   });
-  eq(cmPayInTL.status, 201, 'pay_in TL 5000 → 201', cmPayInTL.data);
-  eq(cmPayInTL.data?.kind, 'pay_in', 'pay_in TL kind');
-  eq(cmPayInTL.data?.currency, 'TL', 'pay_in TL currency');
-  eq(cmPayInTL.data?.amountMinor, 5000, 'pay_in TL amount 5000');
-  eq(cmPayInTL.data?.shiftId, S.shiftId, 'pay_in TL shiftId');
-  eq(cmPayInTL.data?.businessDate, S.bizDate, 'pay_in TL businessDate today');
-  eq(cmPayInTL.data?.reason, 'change float', 'pay_in TL reason');
-  eq(cmPayInTL.data?.note, 'TL float', 'pay_in TL note');
-  eq(cmPayInTL.data?.actor, OWNER_USER, 'pay_in TL actor owner');
-  eq(cmPayInTL.data?.clientRequestId, 'v3-cm-tl-in', 'pay_in TL clientRequestId');
-  check(typeof cmPayInTL.data?.createdAt === 'string', 'pay_in TL createdAt');
+  check(cmTlRetired.status === 400 || cmTlRetired.status === 422, 'cash movement with retired TL currency → 400/422', cmTlRetired.status);
+  eq(errCode(cmTlRetired), 'VALIDATION_ERROR', 'cash movement retired TL currency code VALIDATION_ERROR');
 
-  const cmPayOutTL = await api('POST', '/api/cash-movements', {
-    clientRequestId: 'v3-cm-tl-out', kind: 'pay_out', currency: 'TL', amountMinor: 2000, reason: 'supplier small buy',
+  const cmPayInSYP = await api('POST', '/api/cash-movements', {
+    clientRequestId: 'v3-cm-syp-in', kind: 'pay_in', currency: 'SYP', amountMinor: 5000, reason: 'change float', note: 'SYP float',
   });
-  eq(cmPayOutTL.status, 201, 'pay_out TL 2000 → 201', cmPayOutTL.data);
-  const cmPayOutTLTooMuch = await api('POST', '/api/cash-movements', {
-    clientRequestId: 'v3-cm-tl-out-bad', kind: 'pay_out', currency: 'TL', amountMinor: 6000, reason: 'too much',
+  eq(cmPayInSYP.status, 201, 'pay_in SYP 5000 → 201', cmPayInSYP.data);
+  eq(cmPayInSYP.data?.kind, 'pay_in', 'pay_in SYP kind');
+  eq(cmPayInSYP.data?.currency, 'SYP', 'pay_in SYP currency');
+  eq(cmPayInSYP.data?.amountMinor, 5000, 'pay_in SYP amount 5000');
+  eq(cmPayInSYP.data?.shiftId, S.shiftId, 'pay_in SYP shiftId');
+  eq(cmPayInSYP.data?.businessDate, S.bizDate, 'pay_in SYP businessDate today');
+  eq(cmPayInSYP.data?.reason, 'change float', 'pay_in SYP reason');
+  eq(cmPayInSYP.data?.note, 'SYP float', 'pay_in SYP note');
+  eq(cmPayInSYP.data?.actor, OWNER_USER, 'pay_in SYP actor owner');
+  eq(cmPayInSYP.data?.clientRequestId, 'v3-cm-syp-in', 'pay_in SYP clientRequestId');
+  check(typeof cmPayInSYP.data?.createdAt === 'string', 'pay_in SYP createdAt');
+
+  const cmPayOutSYP = await api('POST', '/api/cash-movements', {
+    clientRequestId: 'v3-cm-syp-out', kind: 'pay_out', currency: 'SYP', amountMinor: 2000, reason: 'supplier small buy',
   });
-  eq(cmPayOutTLTooMuch.status, 422, 'pay_out TL exceeding expected → 422');
-  eq(errCode(cmPayOutTLTooMuch), 'INSUFFICIENT_DRAWER_CASH', 'pay_out exceeding code INSUFFICIENT_DRAWER_CASH');
-  eq(cmPayOutTLTooMuch.data?.error?.details?.currency, 'TL', 'pay_out exceeding details.currency TL');
+  eq(cmPayOutSYP.status, 201, 'pay_out SYP 2000 → 201', cmPayOutSYP.data);
+  const cmPayOutSYPTooMuch = await api('POST', '/api/cash-movements', {
+    clientRequestId: 'v3-cm-syp-out-bad', kind: 'pay_out', currency: 'SYP', amountMinor: 150000, reason: 'too much',
+  });
+  eq(cmPayOutSYPTooMuch.status, 422, 'pay_out SYP exceeding expected → 422');
+  eq(errCode(cmPayOutSYPTooMuch), 'INSUFFICIENT_DRAWER_CASH', 'pay_out exceeding code INSUFFICIENT_DRAWER_CASH');
+  eq(cmPayOutSYPTooMuch.data?.error?.details?.currency, 'SYP', 'pay_out exceeding details.currency SYP');
 
   const cmPayInUSD = await api('POST', '/api/cash-movements', {
     clientRequestId: 'v3-cm-usd-in', kind: 'pay_in', currency: 'USD', amountMinor: 2000, reason: 'owner deposit',
@@ -1662,24 +1739,23 @@ async function main() {
   eq(x1?.totals?.grossSalesUsdCents, x0?.totals?.grossSalesUsdCents, 'X report gross stable between cash movements');
   eq(x1?.totals?.discountsUsdCents, x0?.totals?.discountsUsdCents, 'X report discounts stable between cash movements');
   check(Array.isArray(x1?.paymentTotals), 'X report paymentTotals array');
-  const ptCardTL = (x1?.paymentTotals ?? []).find((p) => p.method === 'card' && p.currency === 'TL');
-  check(ptCardTL && ptCardTL.amountMinor === 38500 && ptCardTL.count === 1, 'X report paymentTotals card TL 38500 x1', ptCardTL);
+  const ptCardSYP = (x1?.paymentTotals ?? []).find((p) => p.method === 'card' && p.currency === 'SYP');
+  check(ptCardSYP && ptCardSYP.amountMinor === 145000 && ptCardSYP.count === 1, 'X report paymentTotals card SYP 145000 x1', ptCardSYP);
   const ptCashSYP = (x1?.paymentTotals ?? []).find((p) => p.method === 'cash' && p.currency === 'SYP');
   check(ptCashSYP && ptCashSYP.amountMinor === 145000 && ptCashSYP.count === 1, 'X report paymentTotals cash SYP 145000 x1', ptCashSYP);
   const ptCashUSD = (x1?.paymentTotals ?? []).find((p) => p.method === 'cash' && p.currency === 'USD');
   check(ptCashUSD && ptCashUSD.amountMinor > 0 && ptCashUSD.count >= 1, 'X report paymentTotals cash USD present', ptCashUSD);
-  const ptCardUSD = (x1?.paymentTotals ?? []).find((p) => p.method === 'card' && p.currency === 'TL');
-  check(ptCardUSD && typeof ptCardUSD.count === 'number' && typeof ptCardUSD.amountMinor === 'number', 'paymentTotals rows shape');
-  deepEq(x1?.cashMovements?.payIn, { USD: 2000, TL: 5000, SYP: 0 }, 'X report cashMovements.payIn');
-  deepEq(x1?.cashMovements?.payOut, { USD: 0, TL: 2000, SYP: 0 }, 'X report cashMovements.payOut');
+  check(ptCardSYP && typeof ptCardSYP.count === 'number' && typeof ptCardSYP.amountMinor === 'number', 'paymentTotals rows shape');
+  deepEq(x1?.cashMovements?.payIn, { USD: 2000, TL: 0, SYP: 5000 }, 'X report cashMovements.payIn');
+  deepEq(x1?.cashMovements?.payOut, { USD: 0, TL: 0, SYP: 2000 }, 'X report cashMovements.payOut');
   deepEq(x1?.cashMovements?.drop, { USD: 500, TL: 0, SYP: 0 }, 'X report cashMovements.drop');
   eq(x1?.cashMovements?.noSaleCount, 1, 'X report cashMovements.noSaleCount 1');
   deepEq(x1?.opening, { USD: 10000, TL: 0, SYP: 0 }, 'X report opening floats');
   eq(x1?.expected?.USD?.cash, x0?.expected?.USD?.cash + 2000 - 500, 'X report expected USD cash reflects pay_in - drop');
-  eq(x1?.expected?.TL?.cash, x0?.expected?.TL?.cash + 5000 - 2000, 'X report expected TL cash reflects pay_in - pay_out');
-  eq(x1?.expected?.SYP?.cash, x0?.expected?.SYP?.cash, 'X report expected SYP cash unchanged by other-currency movements');
+  eq(x1?.expected?.SYP?.cash, x0?.expected?.SYP?.cash + 5000 - 2000, 'X report expected SYP cash reflects pay_in - pay_out');
+  eq(x1?.expected?.TL?.cash, 0, 'X report expected TL cash stays 0 (retired bucket)');
   eq(x0?.expected?.USD?.cash, 10000 + 1800 + 2000 + 1700 + 1900 + 1000 + 1000 + 900 + 950 + 500 + 200 - 950 - 500, 'X expected USD cash matches expected sale/refund flows');
-  eq(x0?.expected?.TL?.cash, 0, 'X expected TL cash 0 (TL card not drawer)');
+  eq(x0?.expected?.TL?.cash, 0, 'X expected TL cash 0 (retired bucket, card SYP not drawer)');
   eq(x0?.expected?.SYP?.cash, 145000, 'X expected SYP cash 145000 from cross-currency cash row');
   eq(x1?.counted, null, 'X report open counted null');
   eq(x1?.variance, null, 'X report open variance null');
@@ -2573,14 +2649,15 @@ async function main() {
   S.xFinal = xFinal;
   check(xFinal?.totals?.salesCount >= x1.totals.salesCount + 3, 'final X report includes report seed sales', { open: xFinal?.totals?.salesCount, before: x1.totals.salesCount });
 
+  // TL was retired: valid drawer counts carry USD/SYP only. The legacy TL
+  // bucket stays at its zero opening float.
   const countedCash = {
     USD: xFinal.expected.USD.cash + 100,
-    TL: xFinal.expected.TL.cash,
     SYP: xFinal.expected.SYP.cash,
   };
   const closeRes = await api('POST', `/api/shifts/${S.shiftId}/close`, {
     countedCash,
-    countedShamCash: { USD: 0, TL: 0, SYP: 0 },
+    countedShamCash: { USD: 0, SYP: 0 },
     notes: 'V3 shift closed',
   });
   eq(closeRes.status, 200, 'close shift → 200', closeRes.data);
@@ -2593,13 +2670,15 @@ async function main() {
   eq(usdTotal?.expectedCashMinor, xFinal.expected.USD.cash, 'closed shift USD expected stored');
   eq(usdTotal?.countedCashMinor, countedCash.USD, 'closed shift USD counted stored');
   eq(usdTotal?.varianceCashMinor, 100, 'closed shift USD variance +100');
+  eq(tlTotal?.expectedCashMinor, 0, 'closed shift retired TL expected stays 0');
+  eq(tlTotal?.countedCashMinor, 0, 'closed shift retired TL counted 0');
   eq(tlTotal?.varianceCashMinor, 0, 'closed shift TL variance 0');
   eq(sypTotal?.varianceCashMinor, 0, 'closed shift SYP variance 0');
   eq(sypTotal?.countedCashMinor, xFinal.expected.SYP.cash, 'closed shift SYP counted matches expected');
 
   const closeAgain = await api('POST', `/api/shifts/${S.shiftId}/close`, {
-    countedCash: { USD: 0, TL: 0, SYP: 0 },
-    countedShamCash: { USD: 0, TL: 0, SYP: 0 },
+    countedCash: { USD: 0, SYP: 0 },
+    countedShamCash: { USD: 0, SYP: 0 },
   });
   eq(closeAgain.status, 409, 'close shift again → 409');
   eq(errCode(closeAgain), 'SHIFT_NOT_OPEN', 'close shift again code SHIFT_NOT_OPEN');
@@ -2632,9 +2711,10 @@ async function main() {
   check(zReport?.counted !== null && typeof zReport?.counted?.USD?.cash === 'number', 'Z report counted object');
   eq(zReport?.counted?.USD?.cash, countedCash.USD, 'Z report counted USD cash');
   eq(zReport?.variance?.USD?.cash, 100, 'Z report variance USD cash +100');
+  eq(zReport?.counted?.TL?.cash, 0, 'Z report retired TL counted 0');
   eq(zReport?.variance?.TL?.cash, 0, 'Z report variance TL 0');
   eq(zReport?.expected?.USD?.cash, xFinal.expected.USD.cash, 'Z report expected matches X');
-  deepEq(zReport?.cashMovements?.payIn, { USD: 2000, TL: 5000, SYP: 0 }, 'Z report cashMovements payIn');
+  deepEq(zReport?.cashMovements?.payIn, { USD: 2000, TL: 0, SYP: 5000 }, 'Z report cashMovements payIn');
   eq(zReport?.notes, 'V3 shift closed', 'Z report notes');
   check(typeof zReport?.text === 'string' && zReport.text.split('\n').length > 20, 'Z report text multi-line');
   check(zReport?.text?.includes('(Z)'), 'Z report text includes (Z) title');
@@ -2694,7 +2774,7 @@ async function main() {
   const crossSaleAudit = (auditSaleCreate.data ?? []).find((r) => r.entityId === String(S.crossSale));
   check(Boolean(crossSaleAudit), 'audit sale.create exists for cross-currency sale');
   eq(crossSaleAudit?.metadata?.payments?.length, 3, 'cross sale audit metadata.payments 3');
-  deepEq((crossSaleAudit?.metadata?.payments ?? []).map((p) => p.currency), ['TL', 'SYP', 'USD'], 'cross sale audit payments currencies');
+  deepEq((crossSaleAudit?.metadata?.payments ?? []).map((p) => p.currency), ['SYP', 'SYP', 'USD'], 'cross sale audit payments currencies');
   const promoPctSaleAudit = (auditSaleCreate.data ?? []).find((r) => r.entityId === String(S.salePct));
   eq(promoPctSaleAudit?.metadata?.promoDiscountPaymentMinor, 200, 'promo sale audit metadata.promoDiscountPaymentMinor 200');
   eq(promoPctSaleAudit?.metadata?.approvedBy, null, 'unapproved sale audit metadata.approvedBy null');
@@ -2768,7 +2848,8 @@ async function main() {
   eq((await api('GET', '/api/health')).data?.ok, true, 'legacy health still ok');
   eq((await api('GET', '/api/auth/me')).data?.username, OWNER_USER, 'legacy auth/me still owner');
   const legacyRates = await api('GET', '/api/rates');
-  eq(legacyRates.data?.rates?.TL?.unitsPerUsd, '38.50', 'legacy rates still readable');
+  check(legacyRates.data?.rates?.TL === null, 'legacy GET rates TL slot returned as null (retired)');
+  eq(legacyRates.data?.rates?.SYP?.unitsPerUsd, '14500', 'legacy rates still readable for SYP');
   const legacySettings = await api('GET', '/api/settings');
   eq(legacySettings.data?.shop_name_en, 'Barhomnz V3 Test Shop', 'legacy settings still readable');
   const kpis = await api('GET', '/api/inventory/kpis');
@@ -2793,8 +2874,8 @@ async function main() {
     eq(saleRow?.change_minor, 0, 'DB cross sale legacy change_minor 0');
     const paymentRows = checkDb.prepare('SELECT method, currency, rate_id, rate_units_per_usd, amount_payment_minor, tendered_payment_minor, change_payment_minor, applied_invoice_minor, tendered_invoice_minor, change_invoice_minor FROM sale_payments WHERE sale_id = ? ORDER BY id ASC').all(S.crossSale);
     eq(paymentRows.length, 3, 'DB cross sale 3 sale_payments rows');
-    eq(paymentRows[0]?.currency, 'TL', 'DB cross row 0 currency TL');
-    eq(paymentRows[0]?.rate_id, S.tlRateId, 'DB cross row 0 rate_id');
+    eq(paymentRows[0]?.currency, 'SYP', 'DB cross row 0 currency SYP');
+    eq(paymentRows[0]?.rate_id, S.sypRateId, 'DB cross row 0 rate_id SYP');
     eq(paymentRows[0]?.applied_invoice_minor, 1000, 'DB cross row 0 applied_invoice_minor 1000');
     eq(paymentRows[1]?.currency, 'SYP', 'DB cross row 1 currency SYP');
     eq(paymentRows[1]?.applied_invoice_minor, 1000, 'DB cross row 1 applied_invoice_minor 1000');

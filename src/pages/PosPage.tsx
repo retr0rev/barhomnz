@@ -1,4 +1,4 @@
-﻿/**
+/**
  * POS page (Barhomnz 2.0) — product grid + current cart + payment/hold flow.
  *
  * Layout and UX follow Raseed's POS: left product area (header, held orders,
@@ -39,6 +39,7 @@ import { toast } from 'sonner'
 import type { CurrencyCode, ProductUnit } from '../../shared/types'
 import type { PromotionRule } from '../../shared/promotions'
 import {
+  customersApi,
   heldCartsApi,
   parseSettingsV2,
   printApi,
@@ -56,8 +57,10 @@ import type { SaleCalcLineInput } from '../lib/saleCalc'
 import { productUnitFactor } from '../lib/units'
 import {
   apiErrorText,
+  buildHeldCartRequest,
   calcTotalsSafe,
   computeDiscountTotalMinor,
+  heldCartCustomerId,
   initialUnitForProduct,
   parseHeldPayload,
   rateUnits,
@@ -1060,25 +1063,22 @@ export default function PosPage() {
     }
     setHoldSaving(true)
     try {
-      const payload = {
-        v: 1 as const,
+      const customerId = selectedCustomer?.id ?? null
+      const request = buildHeldCartRequest({
+        label,
         lines: lines.map((line) => ({
           productId: line.productId,
           qty: line.qty,
           unit: line.unit,
           unitPriceMinor: line.unitPriceMinor,
         })),
+        customerId,
         discount,
         currency,
         note,
-      }
-      await heldCartsApi.create({
-        label,
-        payload: JSON.stringify(payload),
         totalMinor: totals.totalDueMinor,
-        currency,
-        itemCount: lines.length,
       })
+      await heldCartsApi.create(request)
       setHoldOpen(false)
       resetCart()
       await heldLoad.reload()
@@ -1146,6 +1146,28 @@ export default function PosPage() {
       return
     }
 
+    // Restore the customer snapshot before mutating the ticket. The held DTO
+    // only carries id/name; credit checkout and the balance hint need the full
+    // current customer record from the customer list.
+    const savedCustomerId = heldCartCustomerId(payload, cart.customerId)
+    let restoredCustomer: CustomerDto | null = null
+    if (savedCustomerId !== null) {
+      if (selectedCustomer?.id === savedCustomerId) {
+        restoredCustomer = selectedCustomer
+      } else {
+        try {
+          const customers = await customersApi.list()
+          restoredCustomer = customers.find((entry) => entry.id === savedCustomerId) ?? null
+        } catch (e) {
+          // Do not resume without the saved customer and drop the server copy:
+          // the cashier can retry once the lookup succeeds.
+          toast.error(apiErrorText(e, s.errors.network))
+          return
+        }
+        if (restoredCustomer === null) toast.error(s.errors.customerNotFound)
+      }
+    }
+
     const nextTexts: Record<number, string> = {}
     for (const line of nextLines) {
       nextTexts[line.productId] =
@@ -1156,7 +1178,7 @@ export default function PosPage() {
     setDiscount(payload.discount)
     setCurrency(targetCurrency)
     setNote(payload.note)
-    setSelectedCustomer(null)
+    setSelectedCustomer(restoredCustomer)
     setQuery('')
     setCategoryId('all')
     setFavoritesOnly(false)
@@ -1864,7 +1886,7 @@ export default function PosPage() {
                 <span className="num font-display text-2xl font-semibold text-ink">
                   {formatMoney(totals.totalDueMinor, currency, lang)}
                 </span>
-                {currency !== 'USD' && ratePresent ? (
+                {currency !== 'USD' && ratePresent && totals.currency === currency ? (
                   <span className="num block text-xs text-muted">
                     {fill(s.cart.usdApprox, {
                       amount: formatMoney(totals.netUsdCents, 'USD', lang),
@@ -2050,4 +2072,3 @@ export default function PosPage() {
     </div>
   )
 }
-

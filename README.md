@@ -171,9 +171,15 @@ npm run server:build   # bundle the local server
 npm run local     # serve http://127.0.0.1:8787
 ```
 
+The API server is a separate process. `npm run dev` and `npm run preview` serve the UI
+only; both proxy `/api` to `http://127.0.0.1:8787`, so start the API alongside them:
+`npm run server:build` once, then `node server/dist/main.mjs` in another terminal.
+`npm run local` does both (it rebuilds the server and serves UI + API on port 8787).
+
 First sign-in: `Ahmad` / `Ahmad123##` — change it in Settings → Security on first run.
 
-Desktop shell (dev): `npm run app` · Installer: `npm run app:build`.
+Desktop shell (dev): `npm run app` (builds the UI and server first, then launches Tauri)
+· Installer: `npm run app:build`.
 
 Integration checks:
 

@@ -17,7 +17,13 @@
  *   posts a fresh normal entry because the old one is voided.
  */
 import { z } from 'zod';
-import { createJournalEntry, reverseEntry, systemAccountId, todayStoreDate } from '../accounting/posting';
+import {
+  createJournalEntry,
+  reverseEntry,
+  systemAccountId,
+  todayStoreDate,
+  withTransaction,
+} from '../accounting/posting';
 import {
   accountingErrorResponse,
   actorUsername,
@@ -711,6 +717,8 @@ async function handleStatus(context: AccountingContext): Promise<Response> {
     }
     let journalEntryId: number | null = null;
 
+    // The cheque row transition and its GL posting/reversal commit together.
+    return await withTransaction(db, async () => {
     if (to === 'cleared') {
       await db
         .prepare(
@@ -784,6 +792,7 @@ async function handleStatus(context: AccountingContext): Promise<Response> {
     });
 
     return json(dto);
+    });
   } catch (err) {
     return accountingErrorResponse(err) ?? internalErrorResponse(err, 'cheque.status');
   }

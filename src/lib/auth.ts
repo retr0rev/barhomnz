@@ -112,18 +112,30 @@ export async function login(username: string, password: string): Promise<Session
   return sessionUserOf(body, username);
 }
 
-/** `POST /api/auth/logout` — always resolves; the cookie is cleared. */
+/**
+ * `POST /api/auth/logout` — resolves only when the server has ended the
+ * session (or the session was already rejected as unauthorized). Callers must
+ * keep the local session visible if this rejects; otherwise a reload while
+ * offline would silently sign the same user back in from the still-valid
+ * HttpOnly cookie.
+ */
 export async function logout(): Promise<void> {
+  let response: Response;
   try {
-    await fetch('/api/auth/logout', {
+    response = await fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: '{}',
     });
   } catch {
-    // Offline logout still drops the client-side state in the caller.
+    throw new AuthError('NETWORK_ERROR', 0, 'Network request failed');
   }
+  // 401 means the server no longer considers this session valid, so clearing
+  // local state cannot resurrect it on reload.
+  if (response.ok || response.status === 401) return;
+  const body = await readJson<unknown>(response).catch(() => null);
+  throw authErrorFrom(response.status, body);
 }
 
 /**

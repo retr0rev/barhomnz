@@ -11,6 +11,10 @@ src-tauri/target/
 src-tauri/app-resources/
 receipt-sample.pdf
 release/*.exe
+# Generated updater feed — written by scripts/make-latest.mjs and published
+# from the GitHub release workflow, never committed.
+release/latest.json
+server/.dist-build-*/
 
 # Generated visual-check pages
 tmp-*.html

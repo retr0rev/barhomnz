@@ -54,7 +54,7 @@ import { baseCostCeil, factorForUnit, loadProductFactors } from './_lib/units';
 import { computePurchaseStockDeltas, resolveReceivedAt } from './_lib/purchases';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
 import { periodLockGuard } from './_lib/accountingExtras';
-import { postSource, repostSource, reverseSource } from '../accounting/posting';
+import { postSource, repostSource, reverseSource, withTransaction } from '../accounting/posting';
 
 export interface PurchasesEnv {
   DB: DatabaseHandle;
@@ -801,7 +801,12 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
   );
 
   try {
-    await db.batch(statements);
+    await withTransaction(db, async () => {
+      for (const statement of statements) await statement.run();
+      // Repost inside the same transaction: a failed replacement entry must
+      // roll back the edited purchase instead of leaving the old GL entry.
+      await repostSource(db, 'purchase', id);
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/unique/i.test(message)) {
@@ -824,12 +829,6 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
 
   const updated = await fetchPurchaseById(db, id);
   if (!updated) return fail('INTERNAL_ERROR', 500, 'Failed to update purchase');
-  // Accounting hook: reverse the old entry and post the edited invoice.
-  try {
-    await repostSource(db, 'purchase', id);
-  } catch (err) {
-    console.error('accounting repost failed (purchase)', id, err);
-  }
   return json(updated, 200);
 }
 
@@ -982,7 +981,11 @@ export async function onRequestDelete(context: PurchasesContext): Promise<Respon
   }
 
   try {
-    await db.batch(statements);
+    await withTransaction(db, async () => {
+      for (const statement of statements) await statement.run();
+      // Delete, stock rollback and GL reversal are one atomic operation.
+      await reverseSource(db, 'purchase', id);
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/unique/i.test(message)) {
@@ -998,13 +1001,6 @@ export async function onRequestDelete(context: PurchasesContext): Promise<Respon
     }
     console.error(err);
     return fail('INTERNAL_ERROR', 500, 'Failed to delete purchase');
-  }
-
-  // Accounting hook: reverse the deleted invoice's journal entry.
-  try {
-    await reverseSource(db, 'purchase', id);
-  } catch (err) {
-    console.error('accounting reverse failed (purchase)', id, err);
   }
 
   return json({ id, deleted: true }, 200);

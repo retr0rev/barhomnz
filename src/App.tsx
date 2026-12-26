@@ -8,7 +8,7 @@
  * first allowed route.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Toaster } from 'sonner'
+import { Toaster, toast } from 'sonner'
 import { useAppStore } from './store/useAppStore'
 import { navigate, useRoute, type Route } from './lib/router'
 import { fetchSession, logout, type SessionUser } from './lib/auth'
@@ -126,13 +126,25 @@ export default function App() {
   )
 
   const handleSignOut = useCallback(async () => {
-    await logout()
+    try {
+      await logout()
+    } catch {
+      // Logout is only complete once the server has revoked the session.
+      // Keep the current session visible so a later reload cannot silently
+      // restore a still-valid HttpOnly cookie.
+      toast.error(
+        lang === 'ar'
+          ? 'تعذر تسجيل الخروج. تحقق من الاتصال ثم حاول مرة أخرى.'
+          : 'Could not sign out. Check the connection and try again.',
+      )
+      return
+    }
     setSession(null)
     setSessionUser(null)
     resetLockState()
     setCommandOpen(false)
     navigate('dashboard')
-  }, [resetLockState, setCommandOpen, setSessionUser])
+  }, [lang, resetLockState, setCommandOpen, setSessionUser])
 
   // Route guard: a signed-in user may only open routes their role allows
   // (`display` and `settings` are open to any authenticated user).

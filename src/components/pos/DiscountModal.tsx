@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Invoice discount modal (Barhomnz 2.0 POS).
  *
  * Supports a percentage or a fixed amount in the payment currency with a
@@ -307,7 +307,9 @@ export function DiscountModal({
               {formatMoney(previewTotals.totalDueMinor, currency, lang)}
             </span>
           </div>
-          {currency !== 'USD' && previewTotalDiscount > 0 ? (
+          {currency !== 'USD' &&
+          previewTotals.currency === currency &&
+          previewTotalDiscount > 0 ? (
             <p className="text-end text-xs text-muted">
               {fill(s.discount.usdEquivDiscount, {
                 amount: formatMoney(previewTotals.discountUsdCents, 'USD', lang),
@@ -321,4 +323,3 @@ export function DiscountModal({
 }
 
 export default DiscountModal
-

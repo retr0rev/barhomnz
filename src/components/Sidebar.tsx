@@ -1,11 +1,10 @@
-﻿import { Lock, PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { Lock, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAppStore } from '../store/useAppStore'
 import { navGroupsFor } from '../lib/nav'
 import { navigate, type Route } from '../lib/router'
 import { BrandMark } from './BrandMark'
 import { cn } from '../lib/cn'
-import { APP_VERSION } from '../lib/version'
 import { useI18n } from '../i18n'
 import { tr } from '../i18n/v2/tr'
 import shell from '../i18n/v2/shell'
@@ -47,11 +46,11 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
     >
       <div
         className={cn(
-          'flex h-16 shrink-0 items-center gap-3 px-4',
-          collapsed && 'justify-center px-2',
+          'flex shrink-0 items-center gap-3',
+          collapsed ? 'flex-col justify-center gap-2 px-2 py-3' : 'h-16 px-4',
         )}
       >
-        <BrandMark size={40} />
+        <BrandMark size={collapsed ? 36 : 40} />
         {!collapsed ? (
           <>
             <div className="min-w-0 flex-1">
@@ -81,7 +80,10 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
             onClick={toggleSidebar}
             aria-label={s.nav.expand}
             title={s.nav.expand}
-            className="sr-only"
+            className={cn(
+              'flex size-8 shrink-0 items-center justify-center rounded-control text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-ink/10 hover:text-sidebar-ink',
+              SIDEBAR_FOCUS,
+            )}
           >
             <PanelRightOpen className="size-4" strokeWidth={1.75} />
           </button>
@@ -177,15 +179,9 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
             <Lock className="size-4" strokeWidth={1.75} />
           </button>
         </div>
-        {!collapsed ? (
-          <p className="mt-3 px-1 text-center text-xs text-sidebar-muted/80">
-            Barhomnz v{APP_VERSION} · {s.sidebar.localDataNote}
-          </p>
-        ) : null}
       </div>
     </aside>
   )
 }
 
 export default Sidebar
-

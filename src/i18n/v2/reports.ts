@@ -7,7 +7,7 @@
 const ar = {
   page: {
     title: 'التقارير',
-    description: 'تحليل أرباحك ومبيعاتك ومصروفاتك خلال الفترة المحددة',
+  description: 'المبيعات والأرباح والمصروفات خلال الفترة المحددة.',
     viewLabel: 'نوع العرض',
     viewOverview: 'نظرة عامة',
     viewDetailed: 'تقارير تفصيلية',
@@ -366,7 +366,7 @@ const ar = {
 const en: typeof ar = {
   page: {
     title: 'Reports',
-    description: 'Analyze your profit, sales and expenses for the selected period',
+  description: 'Sales, profit and expenses for the selected period.',
     viewLabel: 'View mode',
     viewOverview: 'Overview',
     viewDetailed: 'Detailed reports',

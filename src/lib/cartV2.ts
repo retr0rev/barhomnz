@@ -7,7 +7,7 @@
  * register), duplicate-ShamCash detail narrowing and API error-code mapping.
  */
 import type { CurrencyCode, ProductUnit } from '../../shared/types'
-import type { ProductSummary } from './api'
+import type { HeldCartInput, ProductSummary } from './api'
 import { convertUsdCentsToCurrencyMinor, roundToStep, type RateInput } from './rates'
 import { maxQtyInUnit } from './cart'
 import {
@@ -54,6 +54,53 @@ export interface HeldPayload {
   discount: DiscountState
   currency: CurrencyCode
   note: string
+}
+
+/** Build the versioned JSON payload stored with a held cart. */
+export function buildHeldPayload(input: Omit<HeldPayload, 'v'>): HeldPayload {
+  return { v: 1, ...input }
+}
+
+/** Build both the persisted snapshot and the server record for a held cart. */
+export function buildHeldCartRequest(input: {
+  label: string
+  lines: HeldPayload['lines']
+  customerId: number | null
+  discount: DiscountState
+  currency: CurrencyCode
+  note: string
+  totalMinor: number
+}): HeldCartInput {
+  const payload = buildHeldPayload({
+    lines: input.lines,
+    customerId: input.customerId,
+    discount: input.discount,
+    currency: input.currency,
+    note: input.note,
+  })
+  return {
+    label: input.label.trim(),
+    customerId: payload.customerId,
+    payload: JSON.stringify(payload),
+    totalMinor: input.totalMinor,
+    currency: input.currency,
+    itemCount: input.lines.length,
+  }
+}
+
+/**
+ * Customer to restore with a held cart. New payloads carry `customerId`;
+ * older payloads omitted it, so prefer the server's held-cart DTO fallback
+ * when only that copy was recorded.
+ */
+export function heldCartCustomerId(
+  payload: HeldPayload | null,
+  savedCustomerId?: number | null,
+): number | null {
+  const candidate = payload?.customerId ?? savedCustomerId ?? null
+  return typeof candidate === 'number' && Number.isSafeInteger(candidate) && candidate > 0
+    ? candidate
+    : null
 }
 
 /** `409 DUPLICATE_SHAMCASH` `details.earlier` payload. */

@@ -1,21 +1,16 @@
 import {
-  Banknote,
   CircleDollarSign,
   FileText,
-  HandCoins,
   Landmark,
-  Package,
-  PiggyBank,
-  ReceiptText,
   RefreshCw,
   Scale,
   ScrollText,
-  TrendingDown,
   TrendingUp,
 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { accountingApi, type AccountingSummaryDto } from '../../lib/api'
+import { cn } from '../../lib/cn'
 import { formatBusinessDate } from '../../lib/format'
 import { useI18n } from '../../i18n'
 import { fill, tr } from '../../i18n/v2/tr'
@@ -28,7 +23,6 @@ import {
   CardHeader,
   EmptyState,
   Skeleton,
-  StatCard,
 } from '../kit'
 import {
   accountingErrorText,
@@ -42,17 +36,12 @@ import {
 function OverviewSkeleton() {
   return (
     <div className="space-y-4">
-      <Skeleton className="h-44 w-full rounded-card" />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-[108px] rounded-card" />
-        ))}
+      <Skeleton className="h-[172px] w-full rounded-card" />
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Skeleton className="h-[182px] rounded-card" />
+        <Skeleton className="h-[182px] rounded-card" />
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <Skeleton key={i} className="h-[108px] rounded-card" />
-        ))}
-      </div>
+      <Skeleton className="h-[140px] rounded-card" />
       <div className="grid gap-4 xl:grid-cols-5">
         <Skeleton className="h-80 rounded-card xl:col-span-3" />
         <Skeleton className="h-80 rounded-card xl:col-span-2" />
@@ -61,32 +50,31 @@ function OverviewSkeleton() {
   )
 }
 
-function MiniStat({
+function OverviewMetric({
   label,
   value,
   tone = 'ink',
-  hint,
+  size = 'md',
 }: {
   label: string
   value: string
-  tone?: 'ink' | 'success' | 'danger' | 'brand'
-  hint?: string
+  tone?: 'ink' | 'success' | 'danger'
+  size?: 'md' | 'lg'
 }) {
   const toneClass =
-    tone === 'success'
-      ? 'text-success'
-      : tone === 'danger'
-        ? 'text-danger'
-        : tone === 'brand'
-          ? 'text-brand'
-          : 'text-ink'
+    tone === 'success' ? 'text-success' : tone === 'danger' ? 'text-danger' : 'text-ink'
   return (
-    <div className="rounded-card border border-line bg-surface-2/40 px-4 py-3">
-      <p className="text-xs font-medium text-muted">{label}</p>
-      <p className={`num mt-1 font-display text-base font-semibold ${toneClass}`}>
+    <div className="min-w-0">
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd
+        className={cn(
+          'num mt-1 break-words font-display font-semibold',
+          size === 'lg' ? 'text-2xl leading-8' : 'text-lg leading-7',
+          toneClass,
+        )}
+      >
         {value}
-      </p>
-      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
+      </dd>
     </div>
   )
 }
@@ -157,33 +145,47 @@ export function OverviewTab({
         />
       ) : null}
 
-      {/* Hero: trial balance status + sync */}
-      <section className="hero-pattern relative overflow-hidden rounded-card p-4 text-sidebar-ink sm:p-6">
+      {/* Trial balance summary */}
+      <Card className="p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-sidebar-muted">
-              {s.overview.heroTitle} · {fill(s.overview.asOf, { date: formatBusinessDate(summary.asOf, lang) })}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Badge
-                tone={trial.balanced ? 'success' : 'danger'}
-                dot
-                className="border border-sidebar-ink/15"
-              >
+            <div className="flex flex-wrap items-center gap-2">
+              <Scale className="size-4 shrink-0 text-muted" aria-hidden="true" />
+              <h2 className="font-display text-base font-semibold text-ink">
+                {s.overview.heroTitle}
+              </h2>
+              <Badge tone={trial.balanced ? 'success' : 'danger'} dot>
                 {trial.balanced ? s.overview.heroBalanced : s.overview.heroUnbalanced}
               </Badge>
-              {!canManage ? (
-                <Badge className="border border-sidebar-ink/15 bg-sidebar-ink/10 text-sidebar-ink">
-                  {s.overview.readOnlyBadge}
-                </Badge>
-              ) : null}
+              {!canManage ? <Badge>{s.overview.readOnlyBadge}</Badge> : null}
             </div>
-            <p className="mt-2 text-xs text-sidebar-muted">
+            <p className="mt-1 text-xs text-muted">
+              {fill(s.overview.asOf, {
+                date: formatBusinessDate(summary.asOf, lang),
+              })}
+              {' · '}
+              {s.overview.entriesCount}:{' '}
+              <span className="num text-ink">{summary.entriesCount}</span>
+              {' · '}
+              {s.overview.accountsCount}:{' '}
+              <span className="text-ink">
+                {fill(s.overview.accountsCountHint, {
+                  active: summary.activeAccountsCount,
+                  total: summary.accountsCount,
+                })}
+              </span>
+            </p>
+            <p
+              className={cn(
+                'mt-2 text-xs',
+                trial.balanced ? 'text-muted' : 'text-danger',
+              )}
+            >
               {trial.balanced ? s.overview.heroBalancedHint : s.overview.heroUnbalancedHint}
             </p>
           </div>
 
-          <div className="flex flex-col items-start gap-2 sm:items-end">
+          <div className="shrink-0">
             {canManage ? (
               <Button
                 variant="secondary"
@@ -194,171 +196,142 @@ export function OverviewTab({
                 {syncing ? s.overview.syncing : s.overview.sync}
               </Button>
             ) : (
-              <p className="max-w-[280px] rounded-control border border-sidebar-ink/15 bg-sidebar-ink/10 px-3 py-2 text-xs text-sidebar-muted">
+              <p className="max-w-[260px] text-xs text-muted">
                 {s.overview.syncHintReadOnly}
               </p>
             )}
           </div>
         </div>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-card border border-sidebar-ink/15 bg-sidebar-ink/10 px-4 py-3">
-            <p className="text-xs text-sidebar-muted">{s.overview.trialDebit}</p>
-            <p className="num mt-1 font-display text-2xl font-semibold text-sidebar-ink">
-              {formatUsd(trial.totalDebitUsdCents, lang)}
-            </p>
-          </div>
-          <div className="rounded-card border border-sidebar-ink/15 bg-sidebar-ink/10 px-4 py-3">
-            <p className="text-xs text-sidebar-muted">{s.overview.trialCredit}</p>
-            <p className="num mt-1 font-display text-2xl font-semibold text-sidebar-ink">
-              {formatUsd(trial.totalCreditUsdCents, lang)}
-            </p>
-          </div>
-          <div className="rounded-card border border-sidebar-ink/15 bg-sidebar-ink/10 px-4 py-3">
-            <p className="text-xs text-sidebar-muted">{s.overview.balanceCheck}</p>
-            <p className="num mt-1 font-display text-2xl font-semibold text-sidebar-ink">
-              {balanceOk
+        <dl className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
+          <OverviewMetric
+            label={s.overview.trialDebit}
+            value={formatUsd(trial.totalDebitUsdCents, lang)}
+            size="lg"
+          />
+          <OverviewMetric
+            label={s.overview.trialCredit}
+            value={formatUsd(trial.totalCreditUsdCents, lang)}
+            size="lg"
+          />
+          <OverviewMetric
+            label={s.overview.balanceCheck}
+            value={
+              balanceOk
                 ? s.overview.balanceCheckOk
                 : fill(s.overview.balanceCheckDiff, {
                     amount: formatUsd(summary.balanceCheckUsdCents, lang),
-                  })}
-            </p>
-          </div>
-        </div>
+                  })
+            }
+            tone={balanceOk ? 'ink' : 'danger'}
+            size="lg"
+          />
+        </dl>
+      </Card>
 
-        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-sidebar-muted">
-          <span>
-            {s.overview.entriesCount}:{' '}
-            <b className="num text-sidebar-ink">{summary.entriesCount}</b>
-          </span>
-          <span>
-            {s.overview.accountsCount}:{' '}
-            <b className="num text-sidebar-ink">
-              {fill(s.overview.accountsCountHint, {
-                active: summary.activeAccountsCount,
-                total: summary.accountsCount,
-              })}
-            </b>
-          </span>
-        </div>
-      </section>
-
-      {/* Financial position */}
-      <section>
-        <div className="mb-3 flex items-center gap-3">
-          <h2 className="font-display text-sm font-semibold text-ink">
-            {s.overview.sectionPosition}
-          </h2>
-          <span className="h-px flex-1 bg-line" aria-hidden="true" />
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            label={s.overview.cashAndBank}
-            value={formatUsd(summary.cashAndBankUsdCents, lang)}
-            icon={<Banknote className="size-4" />}
-            tone="brand"
-          />
-          <StatCard
-            label={s.overview.receivables}
-            value={formatUsd(summary.receivablesUsdCents, lang)}
-            icon={<HandCoins className="size-4" />}
-            tone="info"
-          />
-          <StatCard
-            label={s.overview.payables}
-            value={formatUsd(summary.payablesUsdCents, lang)}
-            icon={<ReceiptText className="size-4" />}
-            tone="warning"
-          />
-          <StatCard
-            label={s.overview.inventory}
-            value={formatUsd(summary.inventoryUsdCents, lang)}
-            icon={<Package className="size-4" />}
-            tone="accent"
-          />
-        </div>
-      </section>
-
-      {/* Assets / liabilities / equity + all-time performance */}
-      <section>
-        <div className="mb-3 flex items-center gap-3">
-          <h2 className="font-display text-sm font-semibold text-ink">
-            {s.overview.sectionPerformance}
-          </h2>
-          <span className="h-px flex-1 bg-line" aria-hidden="true" />
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <StatCard
-            label={s.overview.totalAssets}
-            value={formatUsd(summary.assetsUsdCents, lang)}
+      {/* Position and all-time performance */}
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card className="p-4 sm:p-5">
+          <CardHeader
+            title={s.overview.sectionPosition}
             icon={<Landmark className="size-4" />}
-            tone="brand"
           />
-          <StatCard
-            label={s.overview.totalLiabilities}
-            value={formatUsd(summary.liabilitiesUsdCents, lang)}
-            icon={<Scale className="size-4" />}
-            tone="warning"
-          />
-          <StatCard
-            label={s.overview.totalEquity}
-            value={formatUsd(summary.totalEquityUsdCents, lang)}
-            icon={<PiggyBank className="size-4" />}
-            tone="accent"
-          />
-          <StatCard
-            label={s.overview.revenue}
-            value={formatUsd(summary.revenueUsdCents, lang)}
+          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+            <OverviewMetric
+              label={s.overview.cashAndBank}
+              value={formatUsd(summary.cashAndBankUsdCents, lang)}
+            />
+            <OverviewMetric
+              label={s.overview.receivables}
+              value={formatUsd(summary.receivablesUsdCents, lang)}
+            />
+            <OverviewMetric
+              label={s.overview.payables}
+              value={formatUsd(summary.payablesUsdCents, lang)}
+            />
+            <OverviewMetric
+              label={s.overview.inventory}
+              value={formatUsd(summary.inventoryUsdCents, lang)}
+            />
+          </dl>
+        </Card>
+
+        <Card className="p-4 sm:p-5">
+          <CardHeader
+            title={s.overview.sectionPerformance}
             icon={<TrendingUp className="size-4" />}
-            tone="success"
           />
-          <StatCard
-            label={s.overview.expenses}
-            value={formatUsd(summary.expensesUsdCents, lang)}
-            icon={<TrendingDown className="size-4" />}
-            tone="danger"
-          />
-          <StatCard
-            label={s.overview.netIncome}
-            value={formatUsd(summary.netIncomeUsdCents, lang)}
-            icon={<CircleDollarSign className="size-4" />}
-            tone={summary.netIncomeUsdCents < 0 ? 'danger' : 'success'}
-          />
-        </div>
-      </section>
+          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+            <OverviewMetric
+              label={s.overview.totalAssets}
+              value={formatUsd(summary.assetsUsdCents, lang)}
+            />
+            <OverviewMetric
+              label={s.overview.totalLiabilities}
+              value={formatUsd(summary.liabilitiesUsdCents, lang)}
+            />
+            <OverviewMetric
+              label={s.overview.totalEquity}
+              value={formatUsd(summary.totalEquityUsdCents, lang)}
+            />
+            <OverviewMetric
+              label={s.overview.revenue}
+              value={formatUsd(summary.revenueUsdCents, lang)}
+            />
+            <OverviewMetric
+              label={s.overview.expenses}
+              value={formatUsd(summary.expensesUsdCents, lang)}
+            />
+            <OverviewMetric
+              label={s.overview.netIncome}
+              value={formatUsd(summary.netIncomeUsdCents, lang)}
+              tone={
+                summary.netIncomeUsdCents < 0
+                  ? 'danger'
+                  : summary.netIncomeUsdCents > 0
+                    ? 'success'
+                    : 'ink'
+              }
+            />
+          </dl>
+        </Card>
+      </div>
 
       {/* Current month P&L */}
-      <Card className="p-4 sm:p-4">
+      <Card className="p-4 sm:p-5">
         <CardHeader
           title={s.overview.sectionMonth}
           subtitle={fill(s.overview.monthRange, {
             from: formatBusinessDate(summary.month.from, lang),
             to: formatBusinessDate(summary.month.to, lang),
           })}
-          icon={<Scale className="size-4" />}
+          icon={<CircleDollarSign className="size-4" />}
           action={
-            <Badge tone={monthNet < 0 ? 'danger' : 'success'} dot>
-              {monthNet < 0 ? s.overview.monthLoss : s.overview.monthProfit}
-            </Badge>
+            monthNet !== 0 ? (
+              <Badge tone={monthNet < 0 ? 'danger' : 'success'} dot>
+                {monthNet < 0 ? s.overview.monthLoss : s.overview.monthProfit}
+              </Badge>
+            ) : undefined
           }
         />
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <MiniStat
+        <dl className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
+          <OverviewMetric
             label={s.overview.monthRevenue}
             value={formatUsd(summary.month.revenueUsdCents, lang)}
-            tone="brand"
+            size="lg"
           />
-          <MiniStat
+          <OverviewMetric
             label={s.overview.monthExpenses}
             value={formatUsd(summary.month.expensesUsdCents, lang)}
-            tone="danger"
+            size="lg"
           />
-          <MiniStat
+          <OverviewMetric
             label={s.overview.monthNetIncome}
             value={formatUsd(monthNet, lang)}
-            tone={monthNet < 0 ? 'danger' : 'success'}
+            tone={monthNet < 0 ? 'danger' : monthNet > 0 ? 'success' : 'ink'}
+            size="lg"
           />
-        </div>
+        </dl>
       </Card>
 
       {/* System balances + recent entries */}

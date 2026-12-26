@@ -103,42 +103,18 @@ export function LockScreen() {
   const disabled = verifying || cooldown > 0
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-bg text-ink" dir={dir}>
-      <div className="hero-pattern relative hidden w-[46%] flex-col justify-between overflow-hidden p-8 text-sidebar-ink lg:flex">
-        <div className="flex items-center gap-3">
-          <BrandMark size={46} />
-          <div>
-            <div className="font-display text-2xl font-semibold">{s.app.name}</div>
-            <div className="text-xs text-sidebar-muted">{s.app.tagline}</div>
+    <div className="flex min-h-screen w-full flex-col bg-bg text-ink" dir={dir}>
+      <header className="flex items-center justify-between gap-4 p-4 sm:p-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <BrandMark size={40} />
+          <div className="min-w-0">
+            <p className="truncate font-display text-lg font-semibold leading-6">
+              {s.app.name}
+            </p>
+            <p className="truncate text-xs text-muted">{s.app.tagline}</p>
           </div>
         </div>
-        <div>
-          <p className="text-xs font-medium text-sidebar-muted">
-            {s.lock.heroEyebrow}
-          </p>
-          <h1 className="mt-4 max-w-md font-display text-2xl font-semibold">
-            {s.lock.heroTitleLine1}
-            <br />
-            {s.lock.heroTitleLine2}
-          </h1>
-          <p className="mt-4 max-w-sm text-sm text-sidebar-muted">
-            {s.lock.heroText}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {[s.lock.featureOffline, s.lock.featureCurrencies, s.lock.featureLocal].map((text) => (
-            <span
-              key={text}
-              className="rounded-control border border-sidebar-ink/15 bg-sidebar-ink/10 px-3 py-1 text-xs text-sidebar-muted"
-            >
-              {text}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div className="relative flex flex-1 items-center justify-center overflow-y-auto bg-bg p-6">
-        <div className="absolute end-5 top-5 flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={toggleLang}
@@ -159,109 +135,110 @@ export function LockScreen() {
             {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
         </div>
+      </header>
 
-        <div className="w-full max-w-[360px]">
-          <div className="mb-6 flex flex-col items-center text-center lg:items-start lg:text-start">
-            <BrandMark size={52} className="mb-4" />
-            <h2 className="font-display text-2xl font-semibold text-ink">
-              {s.lock.welcomeBack}
-            </h2>
-            <p className="mt-1 text-sm text-muted">
-              {fill(s.lock.enterPin, { store: storeName }).split(storeName).map((part, index, parts) =>
-                index < parts.length - 1 ? (
-                  <span key={index}>
-                    {part}
-                    <span className="font-medium text-ink">{storeName}</span>
+      <main className="flex flex-1 items-center justify-center overflow-y-auto p-4 sm:p-6">
+        <div className="w-full max-w-[380px]">
+          <div className="rounded-card border border-line bg-surface p-6">
+            <div className="mb-5">
+              <h1 className="font-display text-2xl font-semibold text-ink">
+                {s.lock.welcomeBack}
+              </h1>
+              <p className="mt-1 text-sm text-muted">
+                {fill(s.lock.enterPin, { store: storeName }).split(storeName).map((part, index, parts) =>
+                  index < parts.length - 1 ? (
+                    <span key={index}>
+                      {part}
+                      <span className="font-medium text-ink">{storeName}</span>
+                    </span>
+                  ) : (
+                    <span key={index}>{part}</span>
+                  ),
+                )}
+              </p>
+            </div>
+
+            <form onSubmit={submit} noValidate>
+              <div className="relative">
+                <input
+                  ref={inputRef}
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={8}
+                  value={pin}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    setPin(event.target.value.replace(/\D/g, '').slice(0, 8))
+                    setError(null)
+                  }}
+                  aria-label={s.lock.pinAria}
+                  className={cn(
+                    'h-14 w-full rounded-card border bg-surface px-4 text-center text-2xl font-semibold text-ink transition placeholder:text-muted focus:border-brand/60 focus:ring-2 focus:ring-ring/25 disabled:opacity-60',
+                    error ? 'border-danger/70' : 'border-line',
+                  )}
+                />
+                <Lock className="pointer-events-none absolute inset-y-0 start-4 my-auto size-4 text-muted" />
+              </div>
+              <div className="mt-2 min-h-[22px] text-center text-xs text-danger">
+                {error ? (
+                  <span key={shakeKey} className="animate-shake inline-block">
+                    {error}
                   </span>
-                ) : (
-                  <span key={index}>{part}</span>
-                ),
-              )}
-            </p>
+                ) : cooldown > 0 ? (
+                  fill(s.lock.cooldown, { seconds: cooldown })
+                ) : null}
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {KEYS.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => press(key)}
+                    aria-label={
+                      key === 'C'
+                        ? s.lock.clearAria
+                        : key === 'back'
+                          ? s.lock.backspaceAria
+                          : fill(s.lock.digitAria, { d: key })
+                    }
+                    className={cn(
+                      'flex h-12 items-center justify-center rounded-control border border-line bg-surface text-base font-medium text-ink transition hover:border-line-strong hover:bg-surface-2 disabled:opacity-40',
+                      key === 'C' && 'text-xs text-muted',
+                    )}
+                  >
+                    {key === 'back' ? (
+                      <Delete className="size-4 text-muted" />
+                    ) : key === 'C' ? (
+                      s.lock.clearKey
+                    ) : (
+                      <span className="num">{key}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              <Button
+                type="submit"
+                size="lg"
+                loading={verifying}
+                disabled={disabled || pin.length < 4}
+                className="mt-4 w-full"
+                icon={<ShieldCheck className="size-4" />}
+              >
+                {s.lock.enterStore}
+              </Button>
+            </form>
           </div>
 
-          <form onSubmit={submit} noValidate>
-            <div className="relative">
-              <input
-                ref={inputRef}
-                type="password"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={8}
-                value={pin}
-                disabled={disabled}
-                onChange={(event) => {
-                  setPin(event.target.value.replace(/\D/g, '').slice(0, 8))
-                  setError(null)
-                }}
-                aria-label={s.lock.pinAria}
-                placeholder="••••"
-                className={cn(
-                  'h-14 w-full rounded-card border bg-surface px-4 text-center text-2xl font-semibold  text-ink  outline-none transition placeholder:text-muted/35 focus:border-brand/60 focus:ring-2 focus:ring-ring/25 disabled:opacity-60',
-                  error ? 'border-danger/70' : 'border-line',
-                )}
-              />
-              <Lock className="pointer-events-none absolute inset-y-0 start-4 my-auto size-4 text-muted/70" />
-            </div>
-            <div className="mt-2 min-h-[22px] text-center text-xs text-danger">
-              {error ? (
-                <span key={shakeKey} className="animate-shake inline-block">
-                  {error}
-                </span>
-              ) : cooldown > 0 ? (
-                fill(s.lock.cooldown, { seconds: cooldown })
-              ) : null}
-            </div>
-
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {KEYS.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => press(key)}
-                  aria-label={
-                    key === 'C'
-                      ? s.lock.clearAria
-                      : key === 'back'
-                        ? s.lock.backspaceAria
-                        : fill(s.lock.digitAria, { d: key })
-                  }
-                  className={cn(
-                    'flex h-12 items-center justify-center rounded-control border border-line bg-surface text-base font-medium text-ink  transition hover:border-brand/30 hover:bg-surface-2  disabled:opacity-40',
-                    key === 'C' && 'text-xs text-muted',
-                  )}
-                >
-                  {key === 'back' ? (
-                    <Delete className="size-4 text-muted" />
-                  ) : key === 'C' ? (
-                    s.lock.clearKey
-                  ) : (
-                    <span className="num">{key}</span>
-                  )}
-                </button>
-              ))}
-            </div>
-
-            <Button
-              type="submit"
-              size="lg"
-              loading={verifying}
-              disabled={disabled || pin.length < 4}
-              className="mt-4 w-full"
-              icon={<ShieldCheck className="size-4" />}
-            >
-              {s.lock.enterStore}
-            </Button>
-          </form>
-
           <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-muted">
-            <Lock className="size-3" />
+            <Lock className="size-3.5 shrink-0" />
             {s.lock.pinProtectedNote}
           </p>
-          <p className="mt-2 text-center text-xs text-muted/60">Barhomnz</p>
         </div>
-      </div>
+      </main>
     </div>
   )
 }

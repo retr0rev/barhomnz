@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -40,7 +40,7 @@
   --success-soft: #E7F4EE;
   --warning: #A05908;
   --warning-soft: #FAF0DF;
-  --info: #66717E;
+  --info: #56616E;
   --info-soft: #EEF1F4;
   --sidebar: #001B2E;
   --sidebar-ink: #F4F7FA;
@@ -62,6 +62,14 @@
   --hero-glow: transparent;
   --sidebar-glow: transparent;
   --scroll-thumb: rgb(11 18 32 / 0.22);
+  /* Categorical data colors. Kept separate from chrome/semantic tokens so
+     charts stay distinguishable against both the surface and track colors. */
+  --chart-1: #1D5E8C;
+  --chart-2: #147A52;
+  --chart-3: #A65A12;
+  --chart-4: #9B3B66;
+  --chart-5: #0E7490;
+  --chart-6: #6D5B99;
 }
 
 .dark,
@@ -108,6 +116,12 @@
   --overlay-shadow: 0 12px 32px -16px rgb(0 0 0 / 0.55);
   --switch-thumb: #0B0F14;
   --scroll-thumb: rgb(237 241 245 / 0.22);
+  --chart-1: #6BB7E8;
+  --chart-2: #5DD39E;
+  --chart-3: #F2B45C;
+  --chart-4: #F08FB5;
+  --chart-5: #57C7D4;
+  --chart-6: #B8A2F5;
 }
 
 @theme inline {
@@ -138,6 +152,12 @@
   --color-warning-soft: var(--warning-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
   --color-sidebar: var(--sidebar);
   --color-sidebar-ink: var(--sidebar-ink);
   --color-sidebar-muted: var(--sidebar-muted);
@@ -340,7 +360,8 @@ textarea {
 
 input::placeholder,
 textarea::placeholder {
-  color: color-mix(in srgb, var(--muted) 80%, transparent);
+  color: var(--muted);
+  opacity: 1;
 }
 
 input[type="number"]::-webkit-inner-spin-button,
@@ -548,8 +569,10 @@ table {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
   .stagger-children > * {
@@ -608,4 +631,3 @@ table {
     display: none !important;
   }
 }
-

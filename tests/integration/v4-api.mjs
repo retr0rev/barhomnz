@@ -1,22 +1,28 @@
 /**
- * Barhomnz 4.0 accounting suite end-to-end API integration tests.
+ * Barhomnz 5.1 accounting suite end-to-end API integration tests.
  *
  * Starts the bundled local server (`server/dist/main.mjs`) against a fresh
  * temporary data directory (never touches the real data dir or %APPDATA% DB)
- * and walks the whole v4 accounting surface through real HTTP:
+ * and walks the whole accounting surface through real HTTP:
  *   1. owner/manager/cashier/stockkeeper permissions over /api/accounting*
- *   2. chart of accounts seeds, validation, CRUD + protections
- *   3. automatic postings for sales (cash, tax+discount, cross-currency split),
- *      refunds (restock + non-restock, tax reversal), inventory adjustments,
- *      purchases (landed cost + edit repost), purchase returns, supplier
- *      payments (+ void), expenses (+ void), cash movements (pay_in/pay_out/
- *      drop/no_sale/TL conversion) and the opening balance + opening stock
- *   4. manual journals, validation edge cases, party fields, reversals, filters
- *   5. cheques lifecycle + GL (incoming/outgoing cleared/bounced/re-cleared)
- *   6. fixed assets acquisition, edit repost, depreciation schedule/cap/skips
- *   7. trial balance, ledger, income statement, balance sheet, cash flow,
+ *   2. 5.1 chart of accounts seeds (33 original leaf keys + 11 group headers
+ *      + Input VAT receivable = 45 system accounts), hierarchy, validation,
+ *      CRUD + protections
+ *   3. automatic postings for sales (cash, tax+discount, cross-currency
+ *      split in SYP), refunds (restock + non-restock, tax reversal),
+ *      inventory adjustments, purchases (landed cost + edit repost),
+ *      purchase returns, supplier payments (+ void), expenses (+ void),
+ *      cash movements (pay_in/pay_out/drop/no_sale) and the opening balance
+ *      + opening stock
+ *   4. retired Turkish Lira writes are rejected (rates, settings, sales,
+ *      cash movements, cheques, non-zero shift floats) and never reach the
+ *      books; GET /api/rates keeps the legacy `TL: null` shape
+ *   5. manual journals, validation edge cases, party fields, reversals, filters
+ *   6. cheques lifecycle + GL (incoming/outgoing cleared/bounced/re-cleared)
+ *   7. fixed assets acquisition, edit repost, depreciation schedule/cap/skips
+ *   8. trial balance, ledger, income statement, balance sheet, cash flow,
  *      parties, summary, sync idempotency, date validation/defaults
- *   8. audit rows for accounting mutations & sync, DB integrity invariants and
+ *   9. audit rows for accounting mutations & sync, DB integrity invariants and
  *      a few legacy smoke checks.
  *
  * Usage:
@@ -38,6 +44,19 @@ process.env.BARHOMNZ_OWNER_USER = 'Ahmad';
 process.env.BARHOMNZ_OWNER_PASSWORD = 'Ahmad123##';
 const OWNER_USER = 'Ahmad';
 const OWNER_PASSWORD = 'Ahmad123##';
+
+/**
+ * 5.1.0 seed: 33 original leaf accounts (0018_accounting.sql) + 11 group
+ * header accounts (0020_accounting_completeness.sql) + Input VAT receivable
+ * (0021_advanced_accounting.sql) = 45 system accounts. Only the 34 non-group
+ * leaves carry a systemKey and accept postings; the group headers are
+ * read-only roll-up rows with systemKey = null.
+ */
+const SEED_ACCOUNT_COUNT = 45;
+const SEED_GROUP_ACCOUNT_COUNT = 11;
+const SEED_KEYED_ACCOUNT_COUNT = 34;
+/** 5.1 seed + the one V4-ENTRY custom account that stays in the books. */
+const ACCOUNTS_WITH_V4_ENTRY = SEED_ACCOUNT_COUNT + 1;
 
 const startedAt = Date.now();
 let passed = 0;
@@ -341,8 +360,17 @@ async function main() {
       }
       const accCount = db.prepare('SELECT COUNT(*) AS n FROM accounts').get();
       const sysCount = db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE is_system = 1').get();
-      eq(Number(accCount?.n), 33, 'fresh DB seeded 33 accounts');
-      eq(Number(sysCount?.n), 33, 'fresh DB 33 system accounts');
+      const groupCount = db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE is_group = 1').get();
+      const keyedCount = db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE system_key IS NOT NULL').get();
+      const rootGroupCount = db
+        .prepare('SELECT COUNT(*) AS n FROM accounts WHERE is_group = 1 AND parent_id IS NULL')
+        .get();
+      eq(Number(accCount?.n), SEED_ACCOUNT_COUNT, 'fresh DB seeded 45 accounts (33 leaf + 11 group headers + input VAT)');
+      eq(Number(sysCount?.n), SEED_ACCOUNT_COUNT, 'fresh DB 45 system accounts');
+      eq(Number(groupCount?.n), SEED_GROUP_ACCOUNT_COUNT, 'fresh DB 11 group header accounts');
+      eq(Number(keyedCount?.n), SEED_KEYED_ACCOUNT_COUNT, 'fresh DB 34 postable keyed accounts');
+      eq(Number(accCount?.n) - Number(groupCount?.n), SEED_KEYED_ACCOUNT_COUNT, 'fresh DB non-group account count 34');
+      eq(Number(rootGroupCount?.n), 5, 'fresh DB 5 root group headers (1/2/3/4/5)');
       const jeCount = db.prepare('SELECT COUNT(*) AS n FROM journal_entries').get();
       eq(Number(jeCount?.n), 0, 'fresh DB journal_entries empty before any accounting activity');
       const fk = db.prepare('PRAGMA foreign_key_check').all();
@@ -360,33 +388,49 @@ async function main() {
   const accList0Res = await api('GET', '/api/accounting/accounts');
   eq(accList0Res.status, 200, 'owner GET /api/accounting/accounts → 200');
   const accList0 = Array.isArray(accList0Res.data) ? accList0Res.data : [];
-  eq(accList0.length, 33, 'seeded system accounts count 33');
+  eq(accList0.length, SEED_ACCOUNT_COUNT, 'seeded system accounts count 45 (33 leaf + 11 group + input VAT)');
   setAccountIdMap(accList0);
-  S.acc = Object.fromEntries(accList0.map((a) => [a.systemKey, a.id]));
+  S.acc = Object.fromEntries(
+    accList0.filter((a) => a.systemKey !== null).map((a) => [a.systemKey, a.id]),
+  );
 
+  // 5.1.0 seed ordered by `code COLLATE NOCASE`: the 11 group headers are
+  // interleaved with the postable leaves ('1' < '1000' < ... < '11' < '1100'
+  // ... < '5' < '50' < '5000' < '51' ... < '52' < '5200').
   const expectedSeed = [
+    ['1', 'asset', null, 'Assets'],
     ['1000', 'asset', 'cash', 'Cash on hand'],
     ['1010', 'asset', 'shamcash', 'ShamCash wallet'],
     ['1020', 'asset', 'bank', 'Bank & cards'],
     ['1030', 'asset', 'wallet', 'E-wallets'],
     ['1040', 'asset', 'safe', 'Safe'],
+    ['11', 'asset', null, 'Current assets'],
     ['1100', 'asset', 'ar', 'Accounts receivable'],
+    ['1150', 'asset', 'tax_receivable', 'Input VAT receivable'],
     ['1200', 'asset', 'inventory', 'Inventory'],
+    ['13', 'asset', null, 'Fixed assets'],
     ['1300', 'asset', 'fixed_assets', 'Fixed assets'],
     ['1390', 'asset', 'accum_depreciation', 'Accumulated depreciation'],
+    ['2', 'liability', null, 'Liabilities'],
+    ['21', 'liability', null, 'Current liabilities'],
     ['2100', 'liability', 'ap', 'Accounts payable'],
     ['2200', 'liability', 'tax_payable', 'Sales tax payable'],
     ['2300', 'liability', 'accrued_liabilities', 'Accrued liabilities'],
     ['2400', 'liability', 'store_credit', 'Store credit'],
+    ['3', 'equity', null, 'Equity'],
     ['3100', 'equity', 'capital', 'Capital'],
     ['3200', 'equity', 'retained_earnings', 'Retained earnings'],
     ['3300', 'equity', 'owner_current', 'Owner current account'],
     ['3900', 'equity', 'opening_equity', 'Opening balance equity'],
+    ['4', 'revenue', null, 'Revenue'],
     ['4000', 'revenue', 'sales_revenue', 'Sales revenue'],
     ['4010', 'revenue', 'sales_returns', 'Sales returns'],
     ['4020', 'revenue', 'sales_discounts', 'Sales discounts'],
     ['4900', 'revenue', 'other_income', 'Other income'],
+    ['5', 'expense', null, 'Expenses'],
+    ['50', 'expense', null, 'Cost of sales'],
     ['5000', 'expense', 'cogs', 'Cost of goods sold'],
+    ['51', 'expense', null, 'Operating expenses'],
     ['5100', 'expense', 'exp_rent', 'Rent expense'],
     ['5110', 'expense', 'exp_salaries', 'Salaries & wages'],
     ['5120', 'expense', 'exp_utilities', 'Utilities'],
@@ -397,40 +441,138 @@ async function main() {
     ['5170', 'expense', 'exp_other', 'Other expenses'],
     ['5180', 'expense', 'inventory_adjustments', 'Inventory adjustments'],
     ['5190', 'expense', 'depreciation_expense', 'Depreciation expense'],
+    ['52', 'expense', null, 'Adjustments & depreciation'],
     ['5200', 'expense', 'cash_over_short', 'Cash over & short'],
   ];
+  eq(expectedSeed.length, SEED_ACCOUNT_COUNT, 'expected seed fixture covers all 45 seeded accounts');
+  eq(
+    expectedSeed.filter(([, , systemKey]) => systemKey === null).length,
+    SEED_GROUP_ACCOUNT_COUNT,
+    'expected seed fixture has 11 keyless group headers',
+  );
+  eq(
+    expectedSeed.filter(([, , systemKey]) => systemKey !== null).length,
+    SEED_KEYED_ACCOUNT_COUNT,
+    'expected seed fixture has 34 keyed leaf accounts',
+  );
   deepEq(
     accList0.map((a) => [a.code, a.type, a.systemKey, a.nameEn]),
     expectedSeed,
     'seeded accounts ordered by code with expected type/key/nameEn',
   );
+
+  // Hierarchy introduced by 0020: group headers are keyless system roll-ups,
+  // leaves are keyed and point at their group; 0021 added the input-VAT leaf.
+  const groupRows0 = accList0.filter((a) => a.isGroup === true);
+  const leafRows0 = accList0.filter((a) => a.isGroup === false);
+  eq(groupRows0.length, SEED_GROUP_ACCOUNT_COUNT, 'seeded 11 group header accounts');
+  eq(leafRows0.length, SEED_KEYED_ACCOUNT_COUNT, 'seeded 34 postable leaf accounts');
   check(
     accList0.every(
       (a) =>
         a.isSystem === true &&
         a.active === true &&
-        a.systemKey !== null &&
-        a.parentId === null &&
+        typeof a.isGroup === 'boolean' &&
+        (a.isGroup
+          ? a.systemKey === null
+          : typeof a.systemKey === 'string' && a.systemKey.length > 0) &&
         typeof a.id === 'number' &&
         typeof a.nameAr === 'string' &&
         a.nameAr.trim().length > 0 &&
         typeof a.createdAt === 'string' &&
         typeof a.updatedAt === 'string',
     ),
-    'seeded accounts are system, active, root, with DTO fields present',
+    'seeded accounts are system, active, DTO-shaped (group headers keyless, leaves keyed)',
+  );
+  check(
+    leafRows0.every((a) => Number.isInteger(a.parentId)),
+    'seeded leaf accounts all point at a parent group',
+    leafRows0.filter((a) => !Number.isInteger(a.parentId)).map((a) => [a.code, a.parentId]),
+  );
+  check(
+    groupRows0.every(
+      (a) =>
+        a.systemKey === null &&
+        a.isSystem === true &&
+        Number.isInteger(a.parentId) === !['1', '2', '3', '4', '5'].includes(a.code),
+    ),
+    'seeded group headers: null systemKey, top-level 1/2/3/4/5 root, subgroups parented',
+    groupRows0.map((a) => [a.code, a.systemKey, a.parentId]),
+  );
+  // Expected code -> parent-code map, in the API's code order. The five class
+  // roots (1/2/3/4/5) are the only seed rows without a parent.
+  const expectedParents = {
+    '1': null,
+    '1000': '11',
+    '1010': '11',
+    '1020': '11',
+    '1030': '11',
+    '1040': '11',
+    '11': '1',
+    '1100': '11',
+    '1150': '11',
+    '1200': '11',
+    '13': '1',
+    '1300': '13',
+    '1390': '13',
+    '2': null,
+    '21': '2',
+    '2100': '21',
+    '2200': '21',
+    '2300': '21',
+    '2400': '21',
+    '3': null,
+    '3100': '3',
+    '3200': '3',
+    '3300': '3',
+    '3900': '3',
+    '4': null,
+    '4000': '4',
+    '4010': '4',
+    '4020': '4',
+    '4900': '4',
+    '5': null,
+    '50': '5',
+    '5000': '50',
+    '51': '5',
+    '5100': '51',
+    '5110': '51',
+    '5120': '51',
+    '5130': '51',
+    '5140': '51',
+    '5150': '51',
+    '5160': '51',
+    '5170': '51',
+    '5180': '52',
+    '5190': '52',
+    '52': '5',
+    '5200': '52',
+  };
+  const codeById0 = new Map(accList0.map((a) => [a.id, a.code]));
+  // Integer-like object keys ('1', '2', '11', ...) enumerate first in JS, so
+  // sort both sides by code text order before comparing against the API order.
+  const expectedParentPairs = Object.entries(expectedParents).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  deepEq(
+    accList0.map((a) => [a.code, a.parentId === null ? null : codeById0.get(a.parentId) ?? `missing:${a.parentId}`]),
+    expectedParentPairs,
+    'seeded chart hierarchy: every account points at its expected parent code',
   );
   check(
     accList0.every((a) => a.debitUsdCents === 0 && a.creditUsdCents === 0 && a.balanceUsdCents === 0),
     'seeded accounts start with zero debit/credit/balance',
   );
-  eq(new Set(accList0.map((a) => a.id)).size, 33, 'seeded account ids unique');
+  eq(new Set(accList0.map((a) => a.id)).size, SEED_ACCOUNT_COUNT, 'seeded account ids unique');
+  eq(new Set(accList0.map((a) => a.code)).size, SEED_ACCOUNT_COUNT, 'seeded account codes unique');
+  eq(new Set(accList0.map((a) => a.systemKey).filter((k) => k !== null)).size, SEED_KEYED_ACCOUNT_COUNT, 'seeded system keys unique (34)');
 
   const accAllExplicit = await api('GET', '/api/accounting/accounts?active=all');
   eq(accAllExplicit.status, 200, 'GET accounts?active=all → 200');
-  eq(accAllExplicit.data?.length, 33, 'accounts?active=all returns 33');
+  eq(accAllExplicit.data?.length, SEED_ACCOUNT_COUNT, 'accounts?active=all returns 45');
   const accActive1 = await api('GET', '/api/accounting/accounts?active=1');
   eq(accActive1.status, 200, 'GET accounts?active=1 → 200');
-  eq(accActive1.data?.length, 33, 'accounts?active=1 returns 33');
+  eq(accActive1.data?.length, SEED_ACCOUNT_COUNT, 'accounts?active=1 returns 45');
   const accInactive0 = await api('GET', '/api/accounting/accounts?active=0');
   eq(accInactive0.status, 200, 'GET accounts?active=0 → 200');
   eq(accInactive0.data?.length, 0, 'accounts?active=0 returns 0');
@@ -460,6 +602,7 @@ async function main() {
   await badAccount({ parentId: 999999 }, 'account missing parent', 'INVALID_PARENT');
   await badAccount({ note: 'n'.repeat(301) }, 'account note too long');
   await badAccount({ active: 'yes' }, 'account active non-boolean');
+  await badAccount({ isGroup: true }, 'account create isGroup true (read-only)');
   const badAccountNoCode = await api('POST', '/api/accounting/accounts', {
     nameAr: 'حساب',
     nameEn: 'V4 No Code',
@@ -565,6 +708,9 @@ async function main() {
   const patchABadType = await api('PATCH', `/api/accounting/accounts/${accA.id}`, { type: 'income' });
   eq(patchABadType.status, 422, 'PATCH account invalid type → 422');
   eq(errCode(patchABadType), 'VALIDATION_ERROR', 'PATCH account invalid type code VALIDATION_ERROR');
+  const patchAGroup = await api('PATCH', `/api/accounting/accounts/${accA.id}`, { isGroup: true });
+  eq(patchAGroup.status, 422, 'PATCH custom account isGroup true (read-only) → 422');
+  eq(errCode(patchAGroup), 'VALIDATION_ERROR', 'PATCH account isGroup code VALIDATION_ERROR');
   const patchAType = await api('PATCH', `/api/accounting/accounts/${accA.id}`, { type: 'asset' });
   eq(patchAType.status, 200, 'PATCH custom account type (no entries) → 200');
   eq(patchAType.data?.type, 'asset', 'PATCH account type updated to asset');
@@ -620,7 +766,7 @@ async function main() {
     deepEq(r.data, { deleted: acct.id }, `DELETE account ${label} returns {deleted:id}`);
   }
   const afterAccDeletes = await api('GET', '/api/accounting/accounts');
-  eq(afterAccDeletes.data?.length, 33, 'accounts back to 33 after custom account cleanup');
+  eq(afterAccDeletes.data?.length, SEED_ACCOUNT_COUNT, 'accounts back to 45 after custom account cleanup');
   const patchDeletedAcc = await api('PATCH', `/api/accounting/accounts/${accA.id}`, { nameEn: 'x' });
   eq(patchDeletedAcc.status, 404, 'PATCH deleted account → 404');
   eq(errCode(patchDeletedAcc), 'ACCOUNT_NOT_FOUND', 'PATCH deleted account code ACCOUNT_NOT_FOUND');
@@ -761,18 +907,65 @@ async function main() {
   eq(settingsPut.data?.shop_name_en, 'V4 Test Shop', 'settings shop_name_en saved');
   eq(settingsPut.data?.tax_rate_bp, '0', 'settings tax_rate_bp 0');
 
+  // Retired TL settings may no longer be written (stored legacy values stay
+  // readable). Every rejected write must leave the current settings untouched.
+  for (const [values, label, expectedKeys] of [
+    [{ rounding_step_tl: '100' }, 'rounding_step_tl', ['rounding_step_tl']],
+    [{ cash_denom_tl: '100' }, 'cash_denom_tl', ['cash_denom_tl']],
+  ]) {
+    const r = await api('PUT', '/api/settings', { values });
+    eq(r.status, 422, `retired TL setting ${label} → 422`);
+    eq(errCode(r), 'UNSUPPORTED_CURRENCY', `retired TL setting ${label} code UNSUPPORTED_CURRENCY`);
+    deepEq(r.data?.error?.details?.keys, expectedKeys, `retired TL setting ${label} names the rejected key`);
+  }
+  const tlDefaultCurrency = await api('PUT', '/api/settings', { values: { default_currency: 'TL' } });
+  eq(tlDefaultCurrency.status, 422, 'retired TL default_currency → 422');
+  eq(errCode(tlDefaultCurrency), 'UNSUPPORTED_CURRENCY', 'retired TL default_currency code UNSUPPORTED_CURRENCY');
+  eq(tlDefaultCurrency.data?.error?.details?.value, 'TL', 'retired TL default_currency error echoes TL');
+  const settingsAfterTl = await api('GET', '/api/settings');
+  eq(settingsAfterTl.data?.default_currency, 'USD', 'rejected TL settings did not change stored default_currency');
+  eq(settingsAfterTl.data?.shop_name_en, 'V4 Test Shop', 'rejected TL settings did not change other settings');
+
   const rates0 = await api('GET', '/api/rates');
   eq(rates0.status, 200, 'GET /api/rates → 200');
   const bizDate = rates0.data?.date;
   S.bizDate = bizDate;
   check(/^\d{4}-\d{2}-\d{2}$/.test(bizDate ?? ''), 'business date shape YYYY-MM-DD', bizDate);
+  eq(rates0.data?.rates?.TL, null, 'fresh GET rates: retired TL is null in the legacy shape');
+  eq(rates0.data?.rates?.SYP, null, 'fresh GET rates: SYP null before the first revision');
+  check(
+    Object.prototype.hasOwnProperty.call(rates0.data?.rates ?? {}, 'TL'),
+    'GET rates keeps the legacy TL key (always null)',
+  );
   const tlRate = await api('POST', '/api/rates', { currency: 'TL', effectiveDate: bizDate, unitsPerUsd: '38.50' });
-  eq(tlRate.status, 201, 'save TL rate 38.50 → 201');
+  eq(tlRate.status, 422, 'retired TL rate write 38.50 → 422');
+  eq(errCode(tlRate), 'UNSUPPORTED_CURRENCY', 'retired TL rate write code UNSUPPORTED_CURRENCY');
+  eq(tlRate.data?.error?.details?.currency, 'TL', 'retired TL rate error details.currency TL');
   const sypRate = await api('POST', '/api/rates', { currency: 'SYP', effectiveDate: bizDate, unitsPerUsd: '14500' });
   eq(sypRate.status, 201, 'save SYP rate 14500 → 201');
+  eq(sypRate.data?.currency, 'SYP', 'saved SYP rate currency SYP');
+  eq(sypRate.data?.effectiveDate, bizDate, 'saved SYP rate effectiveDate bizDate');
   const rates1 = await api('GET', '/api/rates');
-  eq(rates1.data?.rates?.TL?.unitsPerUsd, '38.50', 'TL rate read back 38.50');
+  eq(rates1.data?.rates?.TL, null, 'TL rate stays null after the rejected TL write');
   eq(rates1.data?.rates?.SYP?.unitsPerUsd, '14500', 'SYP rate read back 14500');
+  eq(rates1.data?.rates?.SYP?.effectiveDate, bizDate, 'SYP rate effectiveDate read back bizDate');
+  {
+    const db = new DatabaseSync(started.dbPath, { readOnly: true });
+    try {
+      eq(
+        Number(db.prepare("SELECT COUNT(*) AS n FROM exchange_rates WHERE currency = 'TL'").get()?.n),
+        0,
+        'DB holds no TL rate row after the rejected write',
+      );
+      eq(
+        Number(db.prepare("SELECT COUNT(*) AS n FROM exchange_rates WHERE currency = 'SYP'").get()?.n),
+        1,
+        'DB holds exactly one SYP rate row',
+      );
+    } finally {
+      db.close();
+    }
+  }
 
   const catRes = await api('POST', '/api/categories', {
     nameEn: 'V4 Main',
@@ -837,15 +1030,27 @@ async function main() {
   eq(openingMov?.note, 'opening stock', 'opening stock movement note opening stock');
   S.openingMovId = openingMov?.id;
 
+  // TL is accepted only as the legacy zero float; any non-zero TL is retired
+  // and must be rejected before a shift can open.
+  const tlFloatRes = await api('POST', '/api/shifts/open', { floats: { USD: 10000, TL: 1, SYP: 0 } });
+  eq(tlFloatRes.status, 400, 'non-zero TL shift float → 400');
+  eq(errCode(tlFloatRes), 'VALIDATION_ERROR', 'non-zero TL shift float code VALIDATION_ERROR');
+  check(
+    (tlFloatRes.data?.error?.details ?? []).some(
+      (d) => (d.path ?? []).join('.') === 'floats.TL' && d.received === 1,
+    ),
+    'TL shift float error points at floats.TL with received 1',
+    tlFloatRes.data?.error?.details,
+  );
   const openShift = await api('POST', '/api/shifts/open', { floats: { USD: 10000, TL: 0, SYP: 0 } });
-  eq(openShift.status, 201, 'open shift with USD 10000 float → 201', openShift.data);
+  eq(openShift.status, 201, 'open shift with USD 10000 float (legacy TL:0 accepted) → 201', openShift.data);
   eq(openShift.data?.status, 'open', 'open shift status open');
   S.shiftId = openShift.data?.id;
   check(typeof S.shiftId === 'number', 'open shift id present');
 
   const accZero = await api('GET', '/api/accounting/accounts');
   eq(accZero.status, 200, 'GET accounts before first sync → 200');
-  eq(accZero.data?.length, 33, 'accounts still 33 before business flows');
+  eq(accZero.data?.length, SEED_ACCOUNT_COUNT, 'accounts still 45 before business flows');
   check(
     (accZero.data ?? []).every((a) => a.debitUsdCents === 0 && a.creditUsdCents === 0 && a.balanceUsdCents === 0),
     'all accounts still zero before first sync',
@@ -921,10 +1126,24 @@ async function main() {
   eq(summary0.payablesUsdCents, 0, 'summary0 payables 0');
   eq(summary0.inventoryUsdCents, 8000, 'summary0 inventory 8000');
   eq(summary0.entriesCount, 2, 'summary0 entriesCount 2');
-  eq(summary0.accountsCount, 33, 'summary0 accountsCount 33');
-  eq(summary0.activeAccountsCount, 33, 'summary0 activeAccountsCount 33');
+  eq(summary0.accountsCount, SEED_ACCOUNT_COUNT, 'summary0 accountsCount 45 (incl. group headers)');
+  eq(summary0.activeAccountsCount, SEED_ACCOUNT_COUNT, 'summary0 activeAccountsCount 45');
   eq(summary0.recentEntries?.length, 2, 'summary0 recentEntries length 2');
-  eq(summary0.systemBalances?.length, 33, 'summary0 systemBalances length 33');
+  eq(
+    summary0.systemBalances?.length,
+    SEED_KEYED_ACCOUNT_COUNT,
+    'summary0 systemBalances length 34 (keyed accounts only; group headers excluded)',
+  );
+  check(
+    (summary0.systemBalances ?? []).every((b) => typeof b.systemKey === 'string' && b.systemKey.length > 0),
+    'summary0 systemBalances carry a non-null systemKey',
+  );
+  check(
+    (summary0.systemBalances ?? []).every(
+      (b) => !['1', '11', '13', '2', '21', '3', '4', '5', '50', '51', '52'].includes(b.code),
+    ),
+    'summary0 systemBalances exclude the 11 group header codes',
+  );
   eq(summary0.month?.from, `${bizDate.slice(0, 7)}-01`, 'summary0 month.from first day of month');
   eq(summary0.month?.to, bizDate, 'summary0 month.to today');
   eq(summary0.month?.revenueUsdCents, 0, 'summary0 month revenue 0');
@@ -1028,14 +1247,16 @@ async function main() {
     'sale 2 balance deltas',
   );
 
-  // Sale 3: cross-currency split (card TL + cash SYP + cash USD change).
+  // Sale 3: cross-currency split (card SYP + cash SYP + cash USD change).
+  // 145000 SYP = $10 at the 14500 SYP/USD rate (SYP minor units are whole
+  // pounds); card gets $10 -> bank, cash gets $10 (SYP) + $10 (USD).
   const beforeSale3 = await getAccountBalanceMap();
   const sale3Res = await api('POST', '/api/sales', {
     clientRequestId: 'v4-sale-3',
     paymentCurrency: 'USD',
     lines: [{ productId: S.pSale, qty: 3, unit: 'piece', unitPriceMinor: 1000 }],
     payments: [
-      { method: 'card', currency: 'TL', amountMinor: 38500 },
+      { method: 'card', currency: 'SYP', amountMinor: 145000 },
       { method: 'cash', currency: 'SYP', amountMinor: 145000 },
       { method: 'cash', currency: 'USD', amountMinor: 1500 },
     ],
@@ -1047,7 +1268,8 @@ async function main() {
   eq(sale3.netUsdCents, 3000, 'sale 3 net 3000');
   eq(sale3.taxUsdCents, 0, 'sale 3 tax 0');
   eq(sale3.payments?.length, 3, 'sale 3 has 3 payment rows');
-  eq(sale3.payments?.[0]?.usdCents, 1000, 'sale 3 card TL usdCents 1000');
+  eq(sale3.payments?.[0]?.currency, 'SYP', 'sale 3 card payment row currency SYP');
+  eq(sale3.payments?.[0]?.usdCents, 1000, 'sale 3 card SYP usdCents 1000');
   eq(sale3.payments?.[1]?.usdCents, 1000, 'sale 3 cash SYP usdCents 1000');
   eq(sale3.payments?.[2]?.usdCents, 1000, 'sale 3 cash USD usdCents 1000 (change 500 excluded)');
   eq(sale3.payments?.[2]?.changeMinor, 500, 'sale 3 cash USD changeMinor 500');
@@ -1069,6 +1291,49 @@ async function main() {
     { bank: 1000, cash: 2000, sales_revenue: -3000, cogs: 1200, inventory: -1200 },
     'sale 3 balance deltas',
   );
+
+  // Retired TL must never enter a new sale: both an invoice currency and a
+  // split-payment row are rejected during validation, before stock or GL move.
+  const salesBeforeTl = await api('GET', '/api/sales');
+  const journalBeforeTl = (await api('GET', '/api/accounting/journal?limit=1')).data?.total;
+  const beforeTlSale = await getAccountBalanceMap();
+  const tlSaleRow = await api('POST', '/api/sales', {
+    clientRequestId: 'v4-sale-tl-row',
+    paymentCurrency: 'USD',
+    lines: [{ productId: S.pSale, qty: 1, unit: 'piece', unitPriceMinor: 1000 }],
+    payments: [{ method: 'card', currency: 'TL', amountMinor: 38500 }],
+  });
+  eq(tlSaleRow.status, 400, 'retired TL sale payment row → 400');
+  eq(errCode(tlSaleRow), 'VALIDATION_ERROR', 'retired TL sale payment row code VALIDATION_ERROR');
+  const tlRowIssue = (tlSaleRow.data?.error?.details ?? []).find(
+    (d) => (d.path ?? []).join('.') === 'payments.0.currency',
+  );
+  check(Boolean(tlRowIssue), 'TL sale row error points at payments.0.currency', tlSaleRow.data?.error?.details);
+  eq(tlRowIssue?.received, 'TL', 'TL sale row error echoes received TL');
+  deepEq(tlRowIssue?.options, ['USD', 'SYP'], 'TL sale row error options are the active USD/SYP currencies');
+  const tlSaleCurrency = await api('POST', '/api/sales', {
+    clientRequestId: 'v4-sale-tl-currency',
+    paymentCurrency: 'TL',
+    paymentMethod: 'cash',
+    tenderedMinor: 1000,
+    lines: [{ productId: S.pSale, qty: 1, unit: 'piece', unitPriceMinor: 1000 }],
+  });
+  eq(tlSaleCurrency.status, 400, 'retired TL invoice currency → 400');
+  eq(errCode(tlSaleCurrency), 'VALIDATION_ERROR', 'retired TL invoice currency code VALIDATION_ERROR');
+  check(
+    (tlSaleCurrency.data?.error?.details ?? []).some(
+      (d) => (d.path ?? []).join('.') === 'paymentCurrency' && d.received === 'TL',
+    ),
+    'TL invoice currency error points at paymentCurrency with received TL',
+    tlSaleCurrency.data?.error?.details,
+  );
+  const salesAfterTl = await api('GET', '/api/sales');
+  eq(salesAfterTl.data?.length, salesBeforeTl.data?.length, 'rejected TL sales create no sale rows');
+  const productAfterTl = (await api('GET', '/api/products?active=all')).data?.find((p) => p.id === S.pSale);
+  eq(productAfterTl?.onHand, 14, 'rejected TL sales leave P_SALE onHand 14 (20 - 2 - 1 - 3)');
+  const journalAfterTl = (await api('GET', '/api/accounting/journal?limit=1')).data?.total;
+  eq(journalAfterTl, journalBeforeTl, 'rejected TL sales post no journal entries');
+  expectDelta(beforeTlSale, await getAccountBalanceMap(), {}, 'rejected TL sales leave account balances unchanged');
 
   /* ================================================================== */
   section('Auto-posting — refunds (restock + non-restock / tax reversal)');
@@ -1394,7 +1659,7 @@ async function main() {
   expectDelta(beforeExp, afterExpVoid, {}, 'expense void nets account deltas to zero');
 
   /* ================================================================== */
-  section('Auto-posting — cash movements (pay_in/pay_out/drop/no_sale/TL)');
+  section('Auto-posting — cash movements (pay_in/pay_out/drop/no_sale, multi-currency SYP)');
   /* ================================================================== */
   const beforeCmIn = await getAccountBalanceMap();
   const cmInRes = await api('POST', '/api/cash-movements', {
@@ -1466,31 +1731,70 @@ async function main() {
   eq((await sourceEntries('cash_movement', noSaleId)).entries.length, 0, 'no_sale creates no journal entry');
   expectDelta(beforeCmNoSale, afterCmNoSale, {}, 'no_sale leaves balances unchanged');
 
+  // Multi-currency cash movement: 145000 SYP at 14500 SYP/USD = $10 = 1000
+  // USD cents (SYP minor units are whole pounds). The USD effect is identical
+  // to the old TL float, so every downstream USD balance stays comparable.
+  const beforeCmSyp = await getAccountBalanceMap();
+  const cmSypRes = await api('POST', '/api/cash-movements', {
+    clientRequestId: 'v4-cm-syp-in',
+    kind: 'pay_in',
+    currency: 'SYP',
+    amountMinor: 145000,
+    reason: 'SYP float',
+  });
+  eq(cmSypRes.status, 201, 'cash movement pay_in SYP 145000 minor → 201', cmSypRes.data);
+  eq(cmSypRes.data?.currency, 'SYP', 'pay_in SYP movement currency SYP');
+  eq(cmSypRes.data?.amountMinor, 145000, 'pay_in SYP movement amountMinor 145000');
+  const cmSypId = cmSypRes.data?.id;
+  const afterCmSyp = await getAccountBalanceMap();
+  const cmSypSrc = await sourceEntries('cash_movement', cmSypId);
+  eq(cmSypSrc.active.length, 1, 'pay_in SYP has 1 active entry');
+  const cmSypEntry = cmSypSrc.active[0];
+  assertBalanced(cmSypEntry, 'pay_in SYP entry');
+  eq(cmSypEntry?.entryDate, bizDate, 'pay_in SYP entry date bizDate');
+  eq(cmSypEntry?.description, 'حركة نقدية — pay_in (SYP float)', 'pay_in SYP entry description');
+  expectLines(cmSypEntry, { cash: [1000, 0], owner_current: [0, 1000] }, 'pay_in SYP');
+  check(
+    (cmSypEntry?.lines ?? []).every(
+      (l) => l.currency === 'SYP' && l.amountMinor === 145000 && l.memo === 'SYP float',
+    ),
+    'pay_in SYP lines carry currency SYP / amountMinor 145000 / memo',
+    cmSypEntry?.lines,
+  );
+  expectDelta(beforeCmSyp, afterCmSyp, { cash: 1000, owner_current: -1000 }, 'pay_in SYP balance deltas');
+
+  // Retired TL: a cash movement in TL is a validation error and must not
+  // create a movement row, journal entry or balance change.
+  const cmListBefore = await api('GET', `/api/cash-movements?shiftId=${S.shiftId}&limit=1000`);
+  eq(cmListBefore.status, 200, 'GET cash-movements for shift → 200');
+  const cmListBeforeIds = (cmListBefore.data ?? []).map((m) => m.id);
+  const journalBeforeCmTl = (await api('GET', '/api/accounting/journal?limit=1')).data?.total;
   const beforeCmTl = await getAccountBalanceMap();
-  const cmTlRes = await api('POST', '/api/cash-movements', {
+  const cmTlReject = await api('POST', '/api/cash-movements', {
     clientRequestId: 'v4-cm-tl-in',
     kind: 'pay_in',
     currency: 'TL',
     amountMinor: 38500,
     reason: 'TL float',
   });
-  eq(cmTlRes.status, 201, 'cash movement pay_in TL 38500 minor → 201', cmTlRes.data);
-  const cmTlId = cmTlRes.data?.id;
-  const afterCmTl = await getAccountBalanceMap();
-  const cmTlSrc = await sourceEntries('cash_movement', cmTlId);
-  eq(cmTlSrc.active.length, 1, 'pay_in TL has 1 active entry');
-  const cmTlEntry = cmTlSrc.active[0];
-  assertBalanced(cmTlEntry, 'pay_in TL entry');
-  eq(cmTlEntry?.entryDate, bizDate, 'pay_in TL entry date bizDate');
-  eq(cmTlEntry?.description, 'حركة نقدية — pay_in (TL float)', 'pay_in TL entry description');
-  // 38500 TL minor units at 38.50 TL/USD = $10 = 1000 USD cents.
-  expectLines(cmTlEntry, { cash: [1000, 0], owner_current: [0, 1000] }, 'pay_in TL');
-  check(
-    (cmTlEntry?.lines ?? []).every((l) => l.currency === 'TL' && l.amountMinor === 38500 && l.memo === 'TL float'),
-    'pay_in TL lines carry currency TL / amountMinor 38500 / memo',
-    cmTlEntry?.lines,
+  eq(cmTlReject.status, 400, 'retired TL cash movement pay_in → 400');
+  eq(errCode(cmTlReject), 'VALIDATION_ERROR', 'retired TL cash movement code VALIDATION_ERROR');
+  const cmTlIssue = (cmTlReject.data?.error?.details ?? []).find((d) => (d.path ?? []).join('.') === 'currency');
+  check(Boolean(cmTlIssue), 'TL cash movement error points at currency', cmTlReject.data?.error?.details);
+  eq(cmTlIssue?.received, 'TL', 'TL cash movement error echoes received TL');
+  deepEq(cmTlIssue?.options, ['USD', 'SYP'], 'TL cash movement error options are the active USD/SYP currencies');
+  const cmListAfter = await api('GET', `/api/cash-movements?shiftId=${S.shiftId}&limit=1000`);
+  deepEq(
+    (cmListAfter.data ?? []).map((m) => m.id),
+    cmListBeforeIds,
+    'rejected TL cash movement adds no movement row',
   );
-  expectDelta(beforeCmTl, afterCmTl, { cash: 1000, owner_current: -1000 }, 'pay_in TL balance deltas');
+  eq(
+    (await api('GET', '/api/accounting/journal?limit=1')).data?.total,
+    journalBeforeCmTl,
+    'rejected TL cash movement posts no journal entry',
+  );
+  expectDelta(beforeCmTl, await getAccountBalanceMap(), {}, 'rejected TL cash movement leaves balances unchanged');
 
   /* ================================================================== */
   section('Manual journal — validation, parties, detail, reversals');
@@ -1617,6 +1921,26 @@ async function main() {
   await badManual({ entryDate: undefined, description: 'no date' }, 'manual missing entryDate', 422, 'INVALID_DATE');
   await badManual({ lines: [{ accountId: 999999, debitUsdCents: 1000 }, { accountId: S.acc.capital, creditUsdCents: 1000 }] }, 'manual missing account id', 422, 'ACCOUNT_NOT_FOUND');
   await badManual({ lines: [{ accountId: inactiveAcc.id, debitUsdCents: 1000 }, { accountId: S.acc.cash, creditUsdCents: 1000 }] }, 'manual inactive account', 422, 'ACCOUNT_INACTIVE');
+  // 5.1 group headers are read-only roll-ups: they cannot receive postings.
+  const groupHeader = accList0.find((a) => a.isGroup === true && a.code === '11');
+  const journalBeforeGroup = (await api('GET', '/api/accounting/journal?limit=1')).data?.total;
+  const groupPost = await api(
+    'POST',
+    '/api/accounting/journal',
+    manualBase({
+      lines: [
+        { accountId: groupHeader.id, debitUsdCents: 1000 },
+        { accountId: S.acc.capital, creditUsdCents: 1000 },
+      ],
+    }),
+  );
+  eq(groupPost.status, 422, 'manual posting to group header → 422');
+  eq(errCode(groupPost), 'ACCOUNT_IS_GROUP', 'manual group header posting code ACCOUNT_IS_GROUP');
+  eq(
+    (await api('GET', '/api/accounting/journal?limit=1')).data?.total,
+    journalBeforeGroup,
+    'rejected group-header posting creates no journal entry',
+  );
   await badManual({ lines: [{ accountId: S.acc.cash, debitUsdCents: 1000, partyType: 'customer' }, { accountId: S.acc.capital, creditUsdCents: 1000 }] }, 'manual partyType without partyName');
   await badManual({ lines: [{ accountId: S.acc.cash, debitUsdCents: 1000, currency: 'USD' }, { accountId: S.acc.capital, creditUsdCents: 1000 }] }, 'manual currency without amountMinor');
   await badManual({ lines: [{ accountId: S.acc.cash, debitUsdCents: 1000, amountMinor: 1000 }, { accountId: S.acc.capital, creditUsdCents: 1000 }] }, 'manual amountMinor without currency');
@@ -2024,6 +2348,27 @@ async function main() {
   S.c4 = c4.id;
   eq(c4.isOverdue, false, 'C4 isOverdue false');
 
+  // Foreign-currency cheques still work: 145000 SYP = $10 = 1000 USD cents.
+  const cSypRes = await api('POST', '/api/accounting/cheques', {
+    chequeNo: 'V4-CHQ-SYP-1',
+    direction: 'incoming',
+    partyType: 'customer',
+    partyName: 'V4 SYP Customer',
+    currency: 'SYP',
+    amountMinor: 145000,
+    amountUsdCents: 1000,
+    dueDate: duePlus10,
+  });
+  eq(cSypRes.status, 201, 'create SYP cheque (foreign amounts allowed) → 201', cSypRes.data);
+  eq(cSypRes.data?.currency, 'SYP', 'SYP cheque currency SYP');
+  eq(cSypRes.data?.amountMinor, 145000, 'SYP cheque amountMinor 145000');
+  eq(cSypRes.data?.amountUsdCents, 1000, 'SYP cheque amountUsdCents 1000');
+  eq(cSypRes.data?.status, 'pending', 'SYP cheque starts pending');
+  const cSypDel = await api('DELETE', `/api/accounting/cheques/${cSypRes.data?.id ?? -1}`);
+  eq(cSypDel.status, 200, 'DELETE pending SYP cheque → 200');
+
+  // Retired TL: creating a TL cheque is rejected explicitly (422) and stores
+  // nothing; editing an existing USD cheque to TL is rejected the same way.
   const cTlRes = await api('POST', '/api/accounting/cheques', {
     chequeNo: 'V4-CHQ-TL-1',
     direction: 'incoming',
@@ -2034,12 +2379,18 @@ async function main() {
     amountUsdCents: 1000,
     dueDate: duePlus10,
   });
-  eq(cTlRes.status, 201, 'create TL cheque (foreign amounts allowed) → 201', cTlRes.data);
-  eq(cTlRes.data?.currency, 'TL', 'TL cheque currency TL');
-  eq(cTlRes.data?.amountMinor, 38500, 'TL cheque amountMinor 38500');
-  eq(cTlRes.data?.amountUsdCents, 1000, 'TL cheque amountUsdCents 1000');
-  const cTlDel = await api('DELETE', `/api/accounting/cheques/${cTlRes.data?.id ?? -1}`);
-  eq(cTlDel.status, 200, 'DELETE pending TL cheque → 200');
+  eq(cTlRes.status, 422, 'retired TL cheque create → 422');
+  eq(errCode(cTlRes), 'UNSUPPORTED_CURRENCY', 'retired TL cheque create code UNSUPPORTED_CURRENCY');
+  eq(cTlRes.data?.error?.details?.currency, 'TL', 'retired TL cheque create error details.currency TL');
+  const chequesAfterTl = await api('GET', '/api/accounting/cheques');
+  check(!(chequesAfterTl.data ?? []).some((c) => c.chequeNo === 'V4-CHQ-TL-1'), 'rejected TL cheque is not stored');
+  check(!(chequesAfterTl.data ?? []).some((c) => c.currency === 'TL'), 'cheque list contains no TL rows');
+  const c4TlPatch = await api('PATCH', `/api/accounting/cheques/${S.c4}`, { currency: 'TL' });
+  eq(c4TlPatch.status, 422, 'PATCH cheque currency to TL → 422');
+  eq(errCode(c4TlPatch), 'UNSUPPORTED_CURRENCY', 'PATCH cheque currency to TL code UNSUPPORTED_CURRENCY');
+  eq(c4TlPatch.data?.error?.details?.currency, 'TL', 'PATCH cheque to TL error details.currency TL');
+  const c4AfterTlPatch = await api('GET', '/api/accounting/cheques?q=V4-CHQ-IN-4');
+  eq(c4AfterTlPatch.data?.[0]?.currency, 'USD', 'rejected TL cheque PATCH leaves C4 currency USD');
 
   const chequesSortedOk = (list) =>
     (list ?? []).every(
@@ -2752,7 +3103,7 @@ async function main() {
   const accRes = await api('GET', '/api/accounting/accounts');
   eq(accRes.status, 200, 'GET accounts for reports → 200');
   const accList = accRes.data ?? [];
-  eq(accList.length, 34, 'accounts count 34 (33 system + V4-ENTRY custom)');
+  eq(accList.length, ACCOUNTS_WITH_V4_ENTRY, 'accounts count 46 (45 seed + V4-ENTRY custom)');
   setAccountIdMap(accList);
   const accById = new Map(accList.map((a) => [a.id, a]));
   const sysByKey = new Map(accList.filter((a) => a.systemKey !== null).map((a) => [a.systemKey, a]));
@@ -2970,7 +3321,11 @@ async function main() {
   eq(summary.activeAccountsCount, accList.filter((a) => a.active).length, 'summary activeAccountsCount matches active accounts');
   eq(summary.recentEntries?.length, Math.min(5, activeEntries.length), 'summary recentEntries length min(5, active entries)');
   eq(summary.recentEntries?.length, 5, 'summary recentEntries capped at 5 with full books');
-  eq(summary.systemBalances?.length, 33, 'summary systemBalances has 33 system accounts');
+  eq(
+    summary.systemBalances?.length,
+    SEED_KEYED_ACCOUNT_COUNT,
+    'summary systemBalances has 34 keyed system accounts (group headers excluded)',
+  );
   check(
     (summary.systemBalances ?? []).every(
       (b, i, arr) => i === 0 || arr[i - 1].code.toLowerCase() <= b.code.toLowerCase(),
@@ -3053,12 +3408,18 @@ async function main() {
       totals.closingDebitUsdCents += cd;
       totals.closingCreditUsdCents += cc;
     }
+    const openingBalanced = totals.openingDebitUsdCents === totals.openingCreditUsdCents;
+    const periodBalanced = totals.periodDebitUsdCents === totals.periodCreditUsdCents;
+    const closingBalanced = totals.closingDebitUsdCents === totals.closingCreditUsdCents;
     return {
       from,
       to,
       rows,
       totals,
-      balanced: totals.closingDebitUsdCents === totals.closingCreditUsdCents,
+      openingBalanced,
+      periodBalanced,
+      closingBalanced,
+      balanced: openingBalanced && periodBalanced && closingBalanced,
     };
   }
 
@@ -3068,6 +3429,9 @@ async function main() {
   eq(tbFull.from, '2000-01-01', 'trial balance from echo');
   eq(tbFull.to, bizDate, 'trial balance to echo');
   eq(tbFull.balanced, true, 'trial balance balanced true');
+  eq(tbFull.openingBalanced, true, 'trial balance openingBalanced true');
+  eq(tbFull.periodBalanced, true, 'trial balance periodBalanced true');
+  eq(tbFull.closingBalanced, true, 'trial balance closingBalanced true');
   eq(tbFull.totals?.closingDebitUsdCents, tbFull.totals?.closingCreditUsdCents, 'trial balance closing debit == closing credit');
   eq(tbFull.totals?.periodDebitUsdCents, tbFull.totals?.periodCreditUsdCents, 'trial balance period debit == period credit');
   check((tbFull.rows ?? []).every((r, i, arr) => i === 0 || compareCode(arr[i - 1], r) <= 0), 'trial balance rows sorted by code');
@@ -3905,12 +4269,19 @@ async function main() {
       check(migNames.includes('0019_cheques_fixed_assets.sql'), 'migration 0019_cheques_fixed_assets.sql recorded once');
       const accCountRow = db.prepare('SELECT COUNT(*) AS n FROM accounts').get();
       const sysCountRow = db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE is_system = 1').get();
-      eq(Number(accCountRow?.n), 34, 'DB accounts count 34 (33 system + V4-ENTRY)');
-      eq(Number(sysCountRow?.n), 33, 'DB system accounts count 33');
+      const groupCountRow = db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE is_group = 1').get();
+      eq(Number(accCountRow?.n), ACCOUNTS_WITH_V4_ENTRY, 'DB accounts count 46 (45 seed + V4-ENTRY)');
+      eq(Number(sysCountRow?.n), SEED_ACCOUNT_COUNT, 'DB system accounts count 45 (incl. 11 group headers)');
+      eq(Number(groupCountRow?.n), SEED_GROUP_ACCOUNT_COUNT, 'DB group header accounts count 11');
       eq(
         Number(db.prepare('SELECT COUNT(DISTINCT system_key) AS n FROM accounts WHERE system_key IS NOT NULL').get()?.n),
-        33,
-        'DB distinct system keys 33',
+        SEED_KEYED_ACCOUNT_COUNT,
+        'DB distinct system keys 34',
+      );
+      eq(
+        Number(db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE system_key IS NOT NULL').get()?.n),
+        SEED_KEYED_ACCOUNT_COUNT,
+        'DB keyed accounts count 34',
       );
       const dbEntries = db
         .prepare(
@@ -4006,7 +4377,11 @@ async function main() {
   const setFinal = await api('GET', '/api/settings');
   eq(setFinal.data?.shop_name_en, 'V4 Test Shop', 'legacy settings shop name intact');
   const ratesFinal = await api('GET', '/api/rates');
-  eq(ratesFinal.data?.rates?.TL?.unitsPerUsd, '38.50', 'legacy TL rate intact');
+  eq(ratesFinal.data?.rates?.TL, null, 'retired TL rate stays null in the legacy rates shape');
+  check(
+    Object.prototype.hasOwnProperty.call(ratesFinal.data?.rates ?? {}, 'TL'),
+    'final GET rates still carries the legacy TL key',
+  );
   eq(ratesFinal.data?.rates?.SYP?.unitsPerUsd, '14500', 'legacy SYP rate intact');
   eq((await api('GET', '/api/products', undefined, { cookie: cookies.cashier })).status, 200, 'legacy cashier GET products still 200');
   eq((await api('GET', '/api/sales', undefined, { cookie: cookies.cashier })).status, 200, 'legacy cashier GET sales still 200');

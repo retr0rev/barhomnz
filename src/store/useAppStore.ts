@@ -152,7 +152,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         fetchSettings(),
         categoriesApi.list(),
         fetchRates(),
-        pinStatus().catch(() => false),
+        pinStatus(),
       ])
       set({
         settingsRaw,
@@ -168,7 +168,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         bootError: null,
       })
     } catch (err) {
-      set({ bootLoading: false, bootError: errorText(err) })
+      // An unavailable PIN-status endpoint is not proof that the lock is
+      // disabled. Keep the app behind the boot-error screen and fail closed
+      // until every boot dependency (including the PIN check) succeeds.
+      set({ bootLoading: false, bootError: errorText(err), unlocked: false })
     }
   },
 

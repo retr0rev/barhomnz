@@ -22,6 +22,7 @@ import { cn } from '../lib/cn'
 import { useI18n } from '../i18n'
 import { tr } from '../i18n/v2/tr'
 import shell from '../i18n/v2/shell'
+import { trapTabKey } from './kit/Modal'
 
 interface Command {
   id: string
@@ -48,6 +49,7 @@ export function CommandPalette({
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const toggleTheme = useAppStore((state) => state.toggleTheme)
   const theme = useAppStore((state) => state.theme)
   const pinEnabled = useAppStore((state) => state.pinEnabled)
@@ -169,10 +171,14 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return
+    const opener = document.activeElement as HTMLElement | null
     setQuery('')
     setIndex(0)
     const raf = requestAnimationFrame(() => inputRef.current?.focus())
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      cancelAnimationFrame(raf)
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
+    }
   }, [open])
 
   useEffect(() => {
@@ -194,6 +200,8 @@ export function CommandPalette({
       } else if (event.key === 'ArrowUp') {
         event.preventDefault()
         setIndex((current) => Math.max(current - 1, 0))
+      } else if (event.key === 'Tab') {
+        trapTabKey(event, dialogRef.current)
       } else if (event.key === 'Enter') {
         event.preventDefault()
         const command = filtered[index]
@@ -233,6 +241,7 @@ export function CommandPalette({
         aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={s.command.title}

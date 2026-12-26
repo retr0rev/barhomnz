@@ -283,7 +283,32 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
     );
     expect((await jsonOf(oneRes)).payments).toHaveLength(4);
 
-    // Partial refund via store credit: tax + points reversal + credit balance.
+    // Store-credit refunds are unsupported: reject before writing anything.
+    // The legacy path wrongly added a refund to customer debt.
+    const rejectedCreditRes = await refundsPost(
+      requestContext(
+        'POST',
+        `/api/sales/${sale.id}/refunds`,
+        db,
+        {
+          clientRequestId: 'refund-credit-rejected',
+          lines: [{ saleItemId: sale.lines[0].id, qty: 1, restock: true }],
+          refundMethod: 'credit',
+          reasonText: 'should not be accepted',
+        },
+        { id: String(sale.id) },
+      ),
+    );
+    expect(rejectedCreditRes.status).toBe(422);
+    expect((await jsonOf(rejectedCreditRes)).error.code).toBe('STORE_CREDIT_UNSUPPORTED');
+    expect(
+      await db
+        .prepare('SELECT COUNT(*) AS n FROM refunds WHERE client_request_id = ?')
+        .bind('refund-credit-rejected')
+        .first(),
+    ).toEqual({ n: 0 });
+
+    // Partial refund in cash: tax + points reversal, no customer debt change.
     const refund1Res = await refundsPost(
       requestContext(
         'POST',
@@ -292,7 +317,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
         {
           clientRequestId: 'refund-1',
           lines: [{ saleItemId: sale.lines[0].id, qty: 1, restock: true }],
-          refundMethod: 'credit',
+          refundMethod: 'cash',
           reasonText: '  keep it  ',
         },
         { id: String(sale.id) },
@@ -301,7 +326,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
     expect(refund1Res.status).toBe(201);
     const refund1 = await jsonOf(refund1Res);
     expect(refund1).toMatchObject({
-      refundMethod: 'credit',
+      refundMethod: 'cash',
       paymentMethod: 'cash',
       reasonText: 'keep it',
       netUsdCents: 4950,
@@ -309,7 +334,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
       taxPaymentMinor: 450,
       totalDueMinor: 4950,
       pointsReversed: 97,
-      creditUsdCents: 4950,
+      creditUsdCents: 0,
     });
     expect(refund1.items[0]).toMatchObject({
       qty: 1,
@@ -320,7 +345,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
     });
     expect(refund1.receiptSnapshot).toMatchObject({
       paymentMethod: 'cash',
-      refundMethod: 'credit',
+      refundMethod: 'cash',
       taxUsdCents: 450,
     });
     let customerRow = await db
@@ -329,7 +354,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
       )
       .bind(customer.id)
       .first();
-    expect(customerRow).toEqual({ loyalty_points: 146, credit_balance_usd_cents: 5450 });
+    expect(customerRow).toEqual({ loyalty_points: 146, credit_balance_usd_cents: 500 });
 
     const partialList = await jsonOf(
       await salesGet(
@@ -368,7 +393,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
       .prepare('SELECT loyalty_points, credit_balance_usd_cents FROM customers WHERE id = ?')
       .bind(customer.id)
       .first();
-    expect(customerRow).toEqual({ loyalty_points: 50, credit_balance_usd_cents: 5450 });
+    expect(customerRow).toEqual({ loyalty_points: 50, credit_balance_usd_cents: 500 });
 
     const fullList = await jsonOf(
       await salesGet(
@@ -385,7 +410,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
     expect(returns.every((r: any) => typeof r.refundMethod === 'string')).toBe(true);
 
     // Shift summary uses effective sale_payments (cash applied 8150, not
-    // tendered 10000) and the effective refund methods (credit ignored, cash 4950).
+    // tendered 10000) and two cash refunds of 4950.
     const currentRes = await shiftsRequest(
       requestContext('GET', '/api/shifts/current', db),
     );
@@ -399,7 +424,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
       expensesTotalUsdCents: 0,
     });
     expect(current.summary.expectedByCurrency).toEqual({
-      USD: { cash: 6000 + 8150 - 4950, shamcash: 0 },
+      USD: { cash: 6000 + 8150 - 9900, shamcash: 0 },
       TL: { cash: 0, shamcash: 0 },
       SYP: { cash: 0, shamcash: 0 },
     });
@@ -411,7 +436,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
     expect(historyOpen).toHaveLength(1);
     expect(historyOpen[0].shift.status).toBe('open');
 
-    // Credit refund requires a sale customer.
+    // Store-credit refunds are unsupported even when a customer exists.
     const creditRes = await refundsPost(
       requestContext(
         'POST',
@@ -426,10 +451,10 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
       ),
     );
     expect(creditRes.status).toBe(422);
-    expect((await jsonOf(creditRes)).error.code).toBe('CUSTOMER_REQUIRED');
+    expect((await jsonOf(creditRes)).error.code).toBe('STORE_CREDIT_UNSUPPORTED');
 
     // Close the shift: stored expected/counted buckets appear in history.
-    const countedCash = { USD: 6000 + 8150 - 4950, TL: 0, SYP: 0 };
+    const countedCash = { USD: 6000 + 8150 - 9900, TL: 0, SYP: 0 };
     const closedRes = await shiftsRequest(
       requestContext(
         'POST',
@@ -448,9 +473,9 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
       await shiftsRequest(requestContext('GET', '/api/shifts/history', db)),
     );
     expect(historyClosed[0].shift.status).toBe('closed');
-    expect(historyClosed[0].expectedByCurrency.USD.cash).toBe(6000 + 8150 - 4950);
+    expect(historyClosed[0].expectedByCurrency.USD.cash).toBe(6000 + 8150 - 9900);
     expect(historyClosed[0].countedByCurrency.USD).toEqual({
-      cash: 6000 + 8150 - 4950,
+      cash: 6000 + 8150 - 9900,
       shamcash: 0,
     });
 
@@ -462,7 +487,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
         db,
         {
           clientRequestId: 'debt-1',
-          amountUsdCents: 1000,
+          amountUsdCents: 300,
           method: 'cash',
           note: 'partial payment',
         },
@@ -470,18 +495,18 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
       ),
     );
     expect(debtRes.status).toBe(200);
-    expect((await jsonOf(debtRes)).creditBalanceUsdCents).toBe(4450);
+    expect((await jsonOf(debtRes)).creditBalanceUsdCents).toBe(200);
     const debtReplay = await customers.onRequestCollectDebt(
       requestContext(
         'POST',
         `/api/customers/${customer.id}/collect-debt`,
         db,
-        { clientRequestId: 'debt-1', amountUsdCents: 1000, method: 'cash' },
+        { clientRequestId: 'debt-1', amountUsdCents: 300, method: 'cash' },
         { id: String(customer.id) },
       ),
     );
     expect(debtReplay.status).toBe(200);
-    expect((await jsonOf(debtReplay)).creditBalanceUsdCents).toBe(4450);
+    expect((await jsonOf(debtReplay)).creditBalanceUsdCents).toBe(200);
 
     const tooMuch = await customers.onRequestCollectDebt(
       requestContext(
@@ -506,7 +531,7 @@ describe('v2 backend handlers end-to-end on a migrated temp DB', () => {
         'POST',
         `/api/customers/${customer.id}/collect-debt`,
         db,
-        { amountUsdCents: 4450, method: 'wallet' },
+        { amountUsdCents: 200, method: 'wallet' },
         { id: String(customer.id) },
       ),
     );

@@ -26,6 +26,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
 } from 'node:fs'
@@ -194,13 +195,32 @@ export function restoreBackup({ db, dataDir, dbPath, name, reopen }) {
   // Safety copy of what is live right now, before the swap.
   const safety = createBackup(db, dataDir, 'pre-restore')
   const safetyName = safety.file
+  const safetyPath = join(backupDir(dataDir), safetyName)
+  const stagedPath = `${dbPath}.restore-${process.pid}-${Date.now()}.tmp`
+
+  // Copy the validated backup beside the live DB while the live handle is
+  // still open. A failure here cannot touch the serving database.
+  try {
+    rmSync(stagedPath, { force: true })
+    copyFileSync(source.path, stagedPath)
+  } catch (error) {
+    rmSync(stagedPath, { force: true })
+    throw new BackupError('RESTORE_FAILED', `Restore failed before swapping: ${String(error)}`)
+  }
+
+  const removeSidecars = () => {
+    rmSync(`${dbPath}-wal`, { force: true })
+    rmSync(`${dbPath}-shm`, { force: true })
+  }
+  const reopenCurrent = () => reopen(dbPath)
 
   db.close()
   try {
-    copyFileSync(source.path, dbPath)
-    rmSync(`${dbPath}-wal`, { force: true })
-    rmSync(`${dbPath}-shm`, { force: true })
-    const next = reopen(dbPath)
+    removeSidecars()
+    // rename is the swap point: the staged file is already complete, so the
+    // live path is never overwritten with a partially copied database.
+    renameSync(stagedPath, dbPath)
+    const next = reopenCurrent()
     return {
       db: next,
       restoredFrom: name,
@@ -208,13 +228,37 @@ export function restoreBackup({ db, dataDir, dbPath, name, reopen }) {
       dbPath,
     }
   } catch (error) {
-    // The live file may be half-written here; reopen what is on disk so the
-    // app keeps serving, then surface the failure.
-    const recovered = reopen(dbPath)
-    throw Object.assign(
-      new BackupError('RESTORE_FAILED', `Restore failed: ${String(error)}`),
-      { recoveredDb: recovered },
-    )
+    rmSync(stagedPath, { force: true })
+    // First try reopening whatever is at the live path (normally the original
+    // DB, because the atomic rename never happened). If that fails, restore
+    // the validated pre-restore safety snapshot through another staged swap
+    // and reopen it, so a failed restore does not leave the API unusable.
+    let recovered
+    try {
+      recovered = reopenCurrent()
+    } catch {
+      const recoveryPath = `${dbPath}.recover-${process.pid}-${Date.now()}.tmp`
+      try {
+        rmSync(recoveryPath, { force: true })
+        copyFileSync(safetyPath, recoveryPath)
+        removeSidecars()
+        renameSync(recoveryPath, dbPath)
+        recovered = reopenCurrent()
+      } catch (recoveryError) {
+        rmSync(recoveryPath, { force: true })
+        throw Object.assign(
+          new BackupError(
+            'RESTORE_FAILED',
+            `Restore failed: ${String(error)}; restoring the safety copy also failed: ${String(recoveryError)}`,
+          ),
+          { cause: error, recoveryError },
+        )
+      }
+    }
+    throw Object.assign(new BackupError('RESTORE_FAILED', `Restore failed: ${String(error)}`), {
+      cause: error,
+      recoveredDb: recovered,
+    })
   }
 }
 

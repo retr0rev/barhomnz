@@ -1,18 +1,8 @@
 /**
- * Sign-in screen (Barhomnz 2.0): Raseed-style split layout with the brand
- * hero panel on one side and the login card on the other.
+ * Sign-in screen: a compact account form with local language/theme controls.
  */
 import { useState, type FormEvent } from 'react'
-import {
-  Eye,
-  EyeOff,
-  Globe,
-  LockKeyhole,
-  Moon,
-  ShieldCheck,
-  Sun,
-  User,
-} from 'lucide-react'
+import { Eye, EyeOff, Globe, LockKeyhole, Moon, ShieldCheck, Sun, User } from 'lucide-react'
 import { AuthError, login, type SessionUser } from '../lib/auth'
 import { useAppStore } from '../store/useAppStore'
 import { BrandMark } from '../components/BrandMark'
@@ -59,44 +49,18 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
   }
 
   return (
-    <div className="flex min-h-screen w-screen overflow-hidden bg-bg text-ink" dir={dir}>
-      <div className="hero-pattern relative hidden w-[46%] flex-col justify-between overflow-hidden p-8 text-sidebar-ink lg:flex">
-        <div className="flex items-center gap-3">
-          <BrandMark size={46} />
-          <div>
-            <div className="font-display text-2xl font-semibold">{s.app.name}</div>
-            <div className="text-xs text-sidebar-muted">{s.app.tagline}</div>
+    <div className="flex min-h-screen w-full flex-col bg-bg text-ink" dir={dir}>
+      <header className="flex items-center justify-between gap-4 p-4 sm:p-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <BrandMark size={40} />
+          <div className="min-w-0">
+            <p className="truncate font-display text-lg font-semibold leading-6">
+              {s.app.name}
+            </p>
+            <p className="truncate text-xs text-muted">{s.app.tagline}</p>
           </div>
         </div>
-        <div>
-          <p className="text-xs font-medium text-sidebar-muted">
-            {s.login.heroEyebrow}
-          </p>
-          <h1 className="mt-4 max-w-md font-display text-2xl font-semibold">
-            {s.login.heroTitleLine1}
-            <br />
-            {s.login.heroTitleLine2}
-          </h1>
-          <p className="mt-4 max-w-sm text-sm text-sidebar-muted">
-            {s.login.heroText}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {[s.login.featureOffline, s.login.featureCurrencies, s.login.featureLocal].map(
-            (text) => (
-              <span
-                key={text}
-                className="rounded-control border border-sidebar-ink/15 bg-sidebar-ink/10 px-3 py-1 text-xs text-sidebar-muted"
-              >
-                {text}
-              </span>
-            ),
-          )}
-        </div>
-      </div>
-
-      <div className="relative flex flex-1 items-center justify-center overflow-y-auto bg-bg p-6">
-        <div className="absolute end-5 top-5 flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={toggleLang}
@@ -117,12 +81,13 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
             {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
         </div>
+      </header>
 
-        <div className="w-full max-w-[390px]">
-          <div className="mb-6 flex flex-col items-center text-center lg:items-start lg:text-start">
-            <BrandMark size={52} className="mb-4 lg:hidden" />
+      <main className="flex flex-1 items-center justify-center overflow-y-auto p-4 sm:p-6">
+        <div className="w-full max-w-[400px]">
+          <div className="mb-5">
             <h1 className="font-display text-2xl font-semibold text-ink">
-              {s.login.welcome}
+              {s.login.signIn}
             </h1>
             <p className="mt-1 text-sm text-muted">{s.login.subtitle}</p>
           </div>
@@ -197,12 +162,11 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
           </div>
 
           <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-muted">
-            <LockKeyhole className="size-3" />
+            <LockKeyhole className="size-3.5 shrink-0" />
             {s.login.localOnly}
           </p>
-          <p className="mt-2 text-center text-xs text-muted/60">Barhomnz</p>
         </div>
-      </div>
+      </main>
     </div>
   )
 }
