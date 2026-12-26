@@ -1,5 +1,5 @@
 /**
- * Printable financial statements (FOREST MIST palette).
+ * Printable financial statements (Tide palette).
  *
  * Every builder returns a self-contained HTML fragment that is handed to
  * `printDocumentHtml` from `src/lib/printHtml.ts`. Styling is fully inline so
@@ -33,13 +33,13 @@ import {
   type AccountingStrings,
 } from './shared'
 
-/* FOREST MIST print palette (fixed, independent of the active theme). */
+/* Tide print palette (fixed, independent of the active theme). */
 const C = {
-  navy: '#001b2e',
-  deep: '#1d3f58',
-  mid: '#537692',
-  light: '#b3cde4',
-  tint: '#eef3f9',
+  navy: '#0d1b2a',
+  deep: '#1f5bd8',
+  mid: '#5c7c9e',
+  light: '#b9d5f2',
+  tint: '#eef5f7',
   white: '#ffffff',
   success: '#0f6b4a',
   danger: '#b42318',

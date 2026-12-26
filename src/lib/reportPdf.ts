@@ -228,7 +228,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
       bold = false,
       align = rtl ? 'right' : 'left',
       gapAfter = 2,
-      color = [0, 27, 46],
+      color = [13, 27, 42],
     }: ParagraphOptions = {},
   ): void => {
     const text = prepare(rawText, size, bold);
@@ -249,13 +249,13 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
       y += lineHeight;
     }
     y += gapAfter;
-    doc.setTextColor(0, 27, 46);
+    doc.setTextColor(13, 27, 42);
   };
 
   const drawDivider = (): void => {
     ensureSpace(5);
-    // Barhomnz FOREST MIST navy hairline.
-    doc.setDrawColor(29, 63, 88);
+    // Barhomnz Tide royal-blue hairline.
+    doc.setDrawColor(31, 91, 216);
     doc.setLineWidth(0.25);
     doc.line(MARGIN_MM, y, PAGE_WIDTH_MM - MARGIN_MM, y);
     y += 4;
@@ -297,7 +297,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
       // Barhomnz brand-soft header tint with deep-navy labels.
       doc.setFillColor(238, 243, 249);
       doc.rect(MARGIN_MM, y - 0.4, CONTENT_WIDTH_MM, headerHeight, 'F');
-      doc.setTextColor(0, 27, 46);
+      doc.setTextColor(13, 27, 42);
       cells.forEach((lines, index) => {
         const align = columnAlign(table, index);
         const cell = table.header[index] ?? '';
@@ -312,7 +312,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
           });
         });
       });
-      doc.setTextColor(0, 27, 46);
+      doc.setTextColor(13, 27, 42);
       y += headerHeight;
     };
 
@@ -335,7 +335,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
         drawHeader();
       }
       const rowTop = y;
-      doc.setTextColor(0, 27, 46);
+      doc.setTextColor(13, 27, 42);
       prepared.forEach((cell, index) => {
         const align = columnAlign(table, index);
         const slot = MARGIN_MM + physical(index, columns) * colWidth;
@@ -367,13 +367,13 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
     bold: true,
     align: 'center',
     gapAfter: 2,
-    color: [0, 27, 46],
+    color: [13, 27, 42],
   });
   drawParagraph(options.shopLine ?? (rtl ? 'برهومنز · Barhomnz' : DEFAULT_SHOP_LINE), {
     size: 10,
     align: 'center',
     gapAfter: options.subtitle ? 1 : 3,
-    color: [83, 118, 146],
+    color: [81, 105, 123],
   });
   if (options.subtitle) {
     drawParagraph(options.subtitle, { size: 10, align: 'center', gapAfter: 3 });
@@ -404,7 +404,7 @@ export async function generateReportPdf(options: ReportPdfOptions): Promise<Blob
   }
 
   if (options.note) {
-    drawParagraph(options.note, { size: 9, gapAfter: 0, color: [83, 118, 146] });
+    drawParagraph(options.note, { size: 9, gapAfter: 0, color: [81, 105, 123] });
   }
 
   return new Blob([doc.output('arraybuffer')], { type: 'application/pdf' });

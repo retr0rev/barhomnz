@@ -165,24 +165,21 @@ export default function App() {
         if (unlocked) setCommandOpen(!useAppStore.getState().commandOpen)
         return
       }
-      if (!unlocked || event.ctrlKey || event.metaKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      const typing =
-        !!target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      if (event.key === 'F2') {
-        event.preventDefault()
-        navigate('pos')
-      } else if (event.key === 'F3' && !typing) {
-        event.preventDefault()
-        navigate('products')
-      } else if (event.key === 'F4' && !typing) {
-        event.preventDefault()
-        navigate('sales')
+      if (!unlocked || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
+      const shortcutRoute: Record<string, Route> = {
+        F2: 'pos',
+        F3: 'products',
+        F4: 'sales',
       }
+      const target = shortcutRoute[event.key]
+      if (!target) return
+      const state = useAppStore.getState()
+      // Function keys are global: work even while an input has focus. They
+      // must never jump to a route the signed-in role cannot open.
+      if (state.sessionUser && !canAccessRoute(state.sessionUser, target)) return
+      event.preventDefault()
+      if (state.commandOpen) setCommandOpen(false)
+      navigate(target)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)

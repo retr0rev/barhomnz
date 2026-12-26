@@ -513,19 +513,19 @@ export async function generateReceiptPdf(
   /* Colour theme                                                        */
   /* ------------------------------------------------------------------ */
   type Rgb = [number, number, number];
-  // Barhomnz 3.0 FOREST MIST palette: navy brand + steel accent.
+  // Tide palette: royal-blue primary, teal accent, deep-ink text.
   const C: Record<string, Rgb> = {
-    navy: [29, 63, 88],
-    navySoft: [0, 27, 46],
-    gold: [83, 118, 146],
-    ink: [0, 27, 46],
-    slate: [29, 63, 88],
-    muted: [83, 118, 146],
-    line: [179, 205, 228],
-    tint: [238, 243, 249],
-    tintNavy: [238, 243, 249],
+    navy: [31, 91, 216],
+    navySoft: [23, 73, 176],
+    gold: [46, 196, 182],
+    ink: [13, 27, 42],
+    slate: [52, 84, 110],
+    muted: [81, 105, 123],
+    line: [185, 213, 242],
+    tint: [238, 245, 247],
+    tintNavy: [227, 237, 252],
     white: [255, 255, 255],
-    band1: [179, 205, 228],
+    band1: [226, 247, 244],
   };
 
   /** Run `draw` with a text colour, then restore ink. */

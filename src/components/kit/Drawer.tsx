@@ -79,7 +79,7 @@ export function Drawer({
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         className={cn(
-          'absolute inset-y-0 start-0 flex w-full animate-fade-in flex-col border-e border-line bg-surface text-ink shadow-overlay outline-none',
+          'absolute inset-y-0 start-0 flex w-full animate-drawer-in flex-col border-e border-line bg-surface text-ink shadow-overlay outline-none',
           widthClass,
         )}
       >

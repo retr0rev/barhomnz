@@ -275,7 +275,7 @@ function mapCategory(raw: unknown): CategorySummary {
     nameEn: nullableText(row.nameEn),
     nameAr: nullableText(row.nameAr),
     active: row.active !== false,
-    color: nullableText(row.color) ?? '#1d3f58',
+    color: nullableText(row.color) ?? '#1f5bd8',
     icon: nullableText(row.icon) ?? 'package',
     sortOrder: finiteNumber(row.sortOrder),
     parentId: nullableFiniteNumber(row.parentId),

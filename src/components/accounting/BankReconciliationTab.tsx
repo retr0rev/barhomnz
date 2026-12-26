@@ -5,7 +5,7 @@
  * journal lines with running balances, lets the user tick the cleared lines
  * against an editable statement balance (live cleared balance + difference),
  * saves a snapshot reconciliation, lists history (restore/delete) and prints
- * a FOREST MIST reconciliation report via `printDocumentHtml`.
+ * a Tide reconciliation report via `printDocumentHtml`.
  */
 import { useEffect, useMemo, useState } from 'react'
 import {
@@ -98,15 +98,15 @@ function parseStatementCents(text: string): number | null {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Printable reconciliation (FOREST MIST palette, inline styles)              */
+/*  Printable reconciliation (Tide palette, inline styles)              */
 /* -------------------------------------------------------------------------- */
 
 const PRINT_COLORS = {
-  navy: '#001b2e',
-  deep: '#1d3f58',
-  mid: '#537692',
-  light: '#b3cde4',
-  tint: '#eef3f9',
+  navy: '#0d1b2a',
+  deep: '#1f5bd8',
+  mid: '#5c7c9e',
+  light: '#b9d5f2',
+  tint: '#eef5f7',
   white: '#ffffff',
   success: '#0f6b4a',
   danger: '#b42318',
@@ -180,7 +180,7 @@ function buildReconciliationPrintHtml(opts: {
 
   const rows =
     clearedLines.length === 0
-      ? `<tr>${td(escapeHtml(s.print.noClearedLines), 'center', 'color:#537692', 7)}</tr>`
+      ? `<tr>${td(escapeHtml(s.print.noClearedLines), 'center', 'color:#5c7c9e', 7)}</tr>`
       : clearedLines
           .map((line) => {
             const description = line.memo?.trim()

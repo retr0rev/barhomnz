@@ -308,15 +308,20 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, Bi> = EXPENSE_CATE
 /* Catalog: colors, icons, units                                       */
 /* ------------------------------------------------------------------ */
 
-/** 12 category swatches led by the FOREST MIST navy palette. */
+/** 12 category swatches led by the Tide palette. */
 export const CATEGORY_COLORS: readonly string[] = [
-  '#001b2e',
-  '#0a2a42',
-  '#1d3f58',
-  '#537692',
-  '#5f6a77',
-  '#95a1ae',
-  '#c9d2dc',
+  '#1f5bd8',
+  '#2ec4b6',
+  '#0d1b2a',
+  '#4a7c9b',
+  '#7aa6c2',
+  '#b9d4de',
+  '#dce8ec',
+  '#1749b0',
+  '#22a99d',
+  '#51697b',
+  '#9fb6c6',
+  '#e8f1f4',
 ]
 
 /** The 30 lucide category icon names (see `src/lib/icons.tsx`). */

@@ -74,7 +74,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={cn(
         // Fine pointers keep the compact desktop sizes; touchscreens get at
         // least a 44×44px target without changing the visual size elsewhere.
-        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:border-line disabled:bg-surface-2 disabled:text-muted pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:border-line disabled:bg-surface-2 disabled:text-muted pointer-coarse:min-h-11 pointer-coarse:min-w-11',
         VARIANTS[variant],
         SIZES[size],
         className,

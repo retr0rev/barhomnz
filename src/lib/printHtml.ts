@@ -75,7 +75,7 @@ function buildPrintCss(pageCss: string, extraCss: string): string {
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
-    color: #001b2e !important;
+    color: #0d1b2a !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }

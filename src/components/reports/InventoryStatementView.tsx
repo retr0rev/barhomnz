@@ -3,7 +3,7 @@
  * quantities, cost values, expandable movement ledger and printable HTML.
  *
  * Screen markup follows the 4.0.2 detailed reports kit; print markup follows
- * the FOREST MIST inline-style pattern used by `components/accounting/print.ts`
+ * the Tide inline-style pattern used by `components/accounting/print.ts`
  * and is handed to `printDocumentHtml` from `lib/printHtml.ts`.
  */
 import { Fragment, useState, type ReactNode } from 'react'
@@ -533,15 +533,15 @@ export function InventoryStatementView({ report, lang, s }: InventoryStatementVi
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Printable HTML (FOREST MIST, inline styles only)                          */
+/*  Printable HTML (Tide, inline styles only)                          */
 /* -------------------------------------------------------------------------- */
 
 const C = {
-  navy: '#001b2e',
-  deep: '#1d3f58',
-  mid: '#537692',
-  light: '#b3cde4',
-  tint: '#eef3f9',
+  navy: '#0d1b2a',
+  deep: '#1f5bd8',
+  mid: '#5c7c9e',
+  light: '#b9d5f2',
+  tint: '#eef5f7',
   white: '#ffffff',
   success: '#0f6b4a',
   danger: '#b42318',

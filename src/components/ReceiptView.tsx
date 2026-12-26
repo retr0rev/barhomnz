@@ -3,7 +3,7 @@
  *
  * Renders from the immutable receipt snapshot (`saleToReceiptDto` /
  * `refundToReceiptDto`) or directly from a `SaleDto` / `RefundDto`. Always
- * uses paper colours (white paper, dark ink, FOREST MIST navy accent) so it
+ * uses paper colours (white paper, dark ink, Tide navy accent) so it
  * looks identical in dark mode and when printed.
  *
  * `ReceiptModal` exposes Close / Print / Download PDF and is what the POS
@@ -580,9 +580,9 @@ export function ReceiptView({
     <div
       id={printable ? 'receipt-print' : undefined}
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      style={{ color: '#001b2e', backgroundColor: '#ffffff' }}
+      style={{ color: '#0d1b2a', backgroundColor: '#ffffff' }}
       className={cn(
-        'mx-auto w-full max-w-[372px] rounded-[18px] border border-[#b3cde4] bg-white px-5 py-5 shadow-sm',
+        'mx-auto w-full max-w-[372px] rounded-[18px] border border-[#b9d5f2] bg-white px-5 py-5 shadow-sm',
         className,
       )}
     >
@@ -599,28 +599,28 @@ export function ReceiptView({
           <div className="text-start">
             <div
               className="font-display text-[22px] font-bold leading-7"
-              style={{ color: '#001b2e' }}
+              style={{ color: '#0d1b2a' }}
             >
               {shopName}
             </div>
             {otherShopName && otherShopName !== shopName ? (
-              <div className="text-[10px] leading-4" style={{ color: '#537692' }}>
+              <div className="text-[10px] leading-4" style={{ color: '#5c7c9e' }}>
                 {otherShopName}
               </div>
             ) : null}
           </div>
         </div>
-        <div className="text-[10.5px]" style={{ color: '#537692' }}>
+        <div className="text-[10.5px]" style={{ color: '#5c7c9e' }}>
           {s.brandTagline}
         </div>
         {address ? (
-          <div className="mt-1 text-[10.5px] leading-4" style={{ color: '#1d3f58' }}>
+          <div className="mt-1 text-[10.5px] leading-4" style={{ color: '#1f5bd8' }}>
             {address}
           </div>
         ) : null}
         <div
           className="mt-0.5 flex flex-wrap items-center justify-center gap-x-2 text-[10.5px]"
-          style={{ color: '#1d3f58' }}
+          style={{ color: '#1f5bd8' }}
         >
           {phone ? <span className="bidi-ltr">{phone}</span> : null}
           {taxNumber ? (
@@ -631,7 +631,7 @@ export function ReceiptView({
         </div>
       </div>
 
-      <div className="my-3 border-t border-dashed border-[#b3cde4]" />
+      <div className="my-3 border-t border-dashed border-[#b9d5f2]" />
 
       {isRefund ? (
         <div
@@ -649,11 +649,11 @@ export function ReceiptView({
 
       <div
         className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10.5px] leading-5"
-        style={{ color: '#1d3f58' }}
+        style={{ color: '#1f5bd8' }}
       >
         <div>
           {s.invoiceNo}:{' '}
-          <span className="bidi-ltr font-semibold" style={{ color: '#001b2e' }}>
+          <span className="bidi-ltr font-semibold" style={{ color: '#0d1b2a' }}>
             {receipt.receiptNo}
           </span>
         </div>
@@ -669,7 +669,7 @@ export function ReceiptView({
         {statusLabel ? (
           <div
             className="col-span-2 font-medium"
-            style={{ color: isRefund || refundState ? '#BE123C' : '#001b2e' }}
+            style={{ color: isRefund || refundState ? '#BE123C' : '#0d1b2a' }}
           >
             {s.status}: {statusLabel}
           </div>
@@ -679,8 +679,8 @@ export function ReceiptView({
       <table className="mt-3 w-full border-collapse text-[10.5px]">
         <thead>
           <tr
-            className="border-y border-[#b3cde4] text-[10px]"
-            style={{ color: '#1d3f58' }}
+            className="border-y border-[#b9d5f2] text-[10px]"
+            style={{ color: '#1f5bd8' }}
           >
             <th className="py-1.5 text-start font-medium">{s.item}</th>
             <th className="py-1.5 text-center font-medium">{s.qty}</th>
@@ -727,17 +727,17 @@ export function ReceiptView({
             }
             return (
               <tr key={`${item.sku}-${index}`} className="align-top">
-                <td className="border-b border-dotted border-[#b3cde4] py-2">
-                  <div className="font-medium leading-5" style={{ color: '#001b2e' }}>
+                <td className="border-b border-dotted border-[#b9d5f2] py-2">
+                  <div className="font-medium leading-5" style={{ color: '#0d1b2a' }}>
                     {primary}
                   </div>
                   {secondary ? (
-                    <div className="text-[9.5px] leading-4" style={{ color: '#537692' }}>
+                    <div className="text-[9.5px] leading-4" style={{ color: '#5c7c9e' }}>
                       {secondary}
                     </div>
                   ) : null}
                   {metaParts.length > 0 ? (
-                    <div className="text-[9.5px] leading-4" style={{ color: '#537692' }}>
+                    <div className="text-[9.5px] leading-4" style={{ color: '#5c7c9e' }}>
                       {metaParts.join(' · ')}
                     </div>
                   ) : null}
@@ -747,11 +747,11 @@ export function ReceiptView({
                     </div>
                   ) : null}
                 </td>
-                <td className="num border-b border-dotted border-[#b3cde4] py-2 text-center">
+                <td className="num border-b border-dotted border-[#b9d5f2] py-2 text-center">
                   {qty}
-                  {unit ? <div className="text-[9px] text-[#537692]">{unit}</div> : null}
+                  {unit ? <div className="text-[9px] text-[#5c7c9e]">{unit}</div> : null}
                 </td>
-                <td className="num border-b border-dotted border-[#b3cde4] py-2 text-end font-medium">
+                <td className="num border-b border-dotted border-[#b9d5f2] py-2 text-end font-medium">
                   {formatMoney(item.lineTotalMinor, code, lang)}
                 </td>
               </tr>
@@ -770,10 +770,10 @@ export function ReceiptView({
             <Row
               label={s.promoDiscount}
               value={formatMoney(-promoMinor, code, lang)}
-              className="ps-2 text-[9.5px] font-normal text-[#537692]"
+              className="ps-2 text-[9.5px] font-normal text-[#5c7c9e]"
             />
             {promoNames.length > 0 ? (
-              <div className="ps-2 text-[9px] leading-4" style={{ color: '#537692' }}>
+              <div className="ps-2 text-[9px] leading-4" style={{ color: '#5c7c9e' }}>
                 {promoNames.join(lang === 'ar' ? '، ' : ', ')}
               </div>
             ) : null}
@@ -789,25 +789,25 @@ export function ReceiptView({
           <Row
             label={s.subtotalExTax}
             value={formatMoney(subtotalUsdMinor, code, lang)}
-            className="text-[9.5px] text-[#537692]"
+            className="text-[9.5px] text-[#5c7c9e]"
           />
         ) : null}
         <div
           className="mt-1.5 flex items-center justify-between border-t pt-2 font-display text-[17px] font-bold"
-          style={{ borderColor: '#1d3f58', color: '#1d3f58' }}
+          style={{ borderColor: '#1f5bd8', color: '#1f5bd8' }}
         >
           <span>{s.total}</span>
           <span className="num">{formatMoney(receipt.totalDueMinor, code, lang)}</span>
         </div>
         {code !== 'USD' && usdEquivalent !== null ? (
-          <div className="flex items-center justify-between text-[9.5px]" style={{ color: '#537692' }}>
+          <div className="flex items-center justify-between text-[9.5px]" style={{ color: '#5c7c9e' }}>
             <span>{s.usdEquivalent}</span>
             <span className="num">{formatMoney(usdEquivalent, 'USD', lang)}</span>
           </div>
         ) : null}
       </div>
 
-      <div className="mt-2.5 space-y-1 border-t border-dashed border-[#b3cde4] pt-2 text-[10.5px]">
+      <div className="mt-2.5 space-y-1 border-t border-dashed border-[#b9d5f2] pt-2 text-[10.5px]">
         {displayPayments.map((payment, index) => {
           const payCode: CurrencyCode = payment.currency ?? code
           const isCrossCurrency = payCode !== code
@@ -830,14 +830,14 @@ export function ReceiptView({
               <div className="flex items-start justify-between gap-3">
                 <span>
                   {methodLabel(payment.method)}
-                  <span className="ms-1 text-[9px] font-medium" style={{ color: '#537692' }}>
+                  <span className="ms-1 text-[9px] font-medium" style={{ color: '#5c7c9e' }}>
                     ({payCode})
                   </span>
                 </span>
                 <span className="num text-end">
                   {formatMoney(payment.amountMinor, payCode, lang)}
                   {typeof applied === 'number' ? (
-                    <span className="block text-[9px]" style={{ color: '#537692' }}>
+                    <span className="block text-[9px]" style={{ color: '#5c7c9e' }}>
                       ≈ {formatMoney(applied, code, lang)}
                     </span>
                   ) : null}
@@ -849,7 +849,7 @@ export function ReceiptView({
               hasRowChange ? (
                 <div
                   className="flex items-center justify-between gap-3 text-[9.5px]"
-                  style={{ color: '#537692' }}
+                  style={{ color: '#5c7c9e' }}
                 >
                   <span>{s.tendered}</span>
                   <span className="num">{formatMoney(rowTendered, payCode, lang)}</span>
@@ -858,7 +858,7 @@ export function ReceiptView({
               {rowChange !== null && rowChange > 0 ? (
                 <div
                   className="flex items-center justify-between gap-3 text-[9.5px]"
-                  style={{ color: '#537692' }}
+                  style={{ color: '#5c7c9e' }}
                 >
                   <span>{s.change}</span>
                   <span className="num">{formatMoney(rowChange, payCode, lang)}</span>
@@ -866,7 +866,7 @@ export function ReceiptView({
               ) : rowChangeInvoice !== null && rowChangeInvoice > 0 ? (
                 <div
                   className="flex items-center justify-between gap-3 text-[9.5px]"
-                  style={{ color: '#537692' }}
+                  style={{ color: '#5c7c9e' }}
                 >
                   <span>{s.change}</span>
                   <span className="num">{formatMoney(rowChangeInvoice, code, lang)}</span>
@@ -888,10 +888,10 @@ export function ReceiptView({
 
       {returnRows.length > 0 ? (
         <div
-          className="mt-2.5 space-y-1 border-t border-dashed border-[#b3cde4] pt-2 text-[9.5px]"
-          style={{ color: '#537692' }}
+          className="mt-2.5 space-y-1 border-t border-dashed border-[#b9d5f2] pt-2 text-[9.5px]"
+          style={{ color: '#5c7c9e' }}
         >
-          <div className="font-medium" style={{ color: '#001b2e' }}>
+          <div className="font-medium" style={{ color: '#0d1b2a' }}>
             {s.returnsHistory}
           </div>
           {returnRows.map((row) => (
@@ -913,7 +913,7 @@ export function ReceiptView({
       {receipt.note ? (
         <div
           className="mt-2.5 rounded-lg px-2.5 py-1.5 text-[9.5px] leading-4"
-          style={{ backgroundColor: '#eef3f9', color: '#1d3f58' }}
+          style={{ backgroundColor: '#eef5f7', color: '#1f5bd8' }}
         >
           {s.note}: {receipt.note}
         </div>
@@ -927,7 +927,7 @@ export function ReceiptView({
               style={{
                 width: `${w}px`,
                 height: i % 7 === 0 ? '26px' : '22px',
-                backgroundColor: '#001b2e',
+                backgroundColor: '#0d1b2a',
               }}
               className="inline-block"
             />
@@ -935,11 +935,11 @@ export function ReceiptView({
         </div>
         <div
           className="bidi-ltr text-[10px] tracking-[0.18em]"
-          style={{ color: '#537692' }}
+          style={{ color: '#5c7c9e' }}
         >
           {receipt.receiptNo}
         </div>
-        <p className="mt-1.5 max-w-[280px] text-[10.5px] leading-5" style={{ color: '#1d3f58' }}>
+        <p className="mt-1.5 max-w-[280px] text-[10.5px] leading-5" style={{ color: '#1f5bd8' }}>
           {footerText}
         </p>
         {qrUrl ? (
@@ -950,14 +950,14 @@ export function ReceiptView({
               width={72}
               height={72}
               className="h-[72px] w-[72px] rounded-md border bg-white p-1"
-              style={{ borderColor: '#b3cde4' }}
+              style={{ borderColor: '#b9d5f2' }}
             />
-            <span className="text-[9px]" style={{ color: '#537692' }}>
+            <span className="text-[9px]" style={{ color: '#5c7c9e' }}>
               {s.qrLabel}
             </span>
           </div>
         ) : null}
-        <p className="text-[9px]" style={{ color: '#537692' }}>
+        <p className="text-[9px]" style={{ color: '#5c7c9e' }}>
           {receipt.createdAt ? `${formatDateTime(receipt.createdAt, lang)} · ` : ''}
           {s.poweredBy}
         </p>

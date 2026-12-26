@@ -1,5 +1,5 @@
 /**
- * Printable customer account statement (FOREST MIST palette).
+ * Printable customer account statement (Tide palette).
  *
  * Returns a self-contained HTML fragment handed to `printDocumentHtml` from
  * `src/lib/printHtml.ts`. Styling is fully inline so it survives the print
@@ -26,11 +26,11 @@ import {
 } from './statementShared'
 
 const C = {
-  navy: '#001b2e',
-  deep: '#1d3f58',
-  mid: '#537692',
-  light: '#b3cde4',
-  tint: '#eef3f9',
+  navy: '#0d1b2a',
+  deep: '#1f5bd8',
+  mid: '#5c7c9e',
+  light: '#b9d5f2',
+  tint: '#eef5f7',
   white: '#ffffff',
   success: '#0f6b4a',
   warning: '#8a5a00',

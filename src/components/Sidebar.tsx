@@ -40,7 +40,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
   return (
     <aside
       className={cn(
-        'sidebar-pattern flex h-full shrink-0 flex-col border-s border-sidebar-ink/15 bg-sidebar text-sidebar-ink transition-[width] duration-200',
+        'sidebar-pattern flex h-full shrink-0 flex-col border-s border-sidebar-ink/15 bg-sidebar text-sidebar-ink transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
         collapsed ? 'w-[78px]' : 'w-[252px]',
       )}
     >
@@ -57,7 +57,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
               <div className="truncate font-display text-base font-semibold text-sidebar-ink">
                 {s.app.name}
               </div>
-              <div className="truncate text-xs text-sidebar-muted">
+              <div className="truncate text-xs text-tide/85">
                 {s.sidebar.tagline}
               </div>
             </div>
@@ -111,19 +111,23 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
                     type="button"
                     onClick={() => navigate(item.route)}
                     title={collapsed ? label : undefined}
+                    aria-label={collapsed ? label : undefined}
                     aria-current={active ? 'page' : undefined}
+                    aria-keyshortcuts={item.shortcut}
                     className={cn(
-                      'group relative flex h-10 w-full items-center gap-3 rounded-control px-3 text-sm transition-colors duration-150',
-                      collapsed && 'justify-center px-0',
-                      SIDEBAR_FOCUS,
+                      'group relative h-10 w-full rounded-control text-sm transition-[background-color,color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                      collapsed
+                        ? 'flex items-center justify-center px-0'
+                        : 'grid grid-cols-[1rem_minmax(0,1fr)_2rem] items-center gap-3 px-3',
                       active
                         ? 'bg-sidebar-active font-medium text-sidebar-ink'
-                        : 'text-sidebar-muted hover:bg-sidebar-ink/10 hover:text-sidebar-ink',
+                        : 'text-sidebar-muted hover:bg-sidebar-ink/10 hover:text-sidebar-ink ltr:hover:-translate-x-0.5 rtl:hover:translate-x-0.5',
+                      SIDEBAR_FOCUS,
                     )}
                   >
                     <Icon
                       className={cn(
-                        'size-4 shrink-0',
+                        'col-start-1 row-start-1 size-4 shrink-0',
                         active
                           ? 'text-sidebar-ink'
                           : 'text-sidebar-muted group-hover:text-sidebar-ink',
@@ -132,9 +136,16 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
                     />
                     {!collapsed ? (
                       <>
-                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                        <span className="col-start-2 row-start-1 min-w-0 truncate text-start">{label}</span>
                         {item.shortcut ? (
-                          <kbd className="shrink-0 rounded-control border border-sidebar-ink/15 bg-sidebar-ink/10 px-2 text-xs font-medium text-sidebar-muted">
+                          <kbd
+                            className={cn(
+                              'col-start-3 row-start-1 inline-flex h-5 w-8 items-center justify-center rounded-control border font-sans text-[11px] font-semibold leading-none tabular-nums',
+                              active
+                                ? 'border-white/30 bg-white/15 text-white'
+                                : 'border-tide/30 bg-tide/15 text-tide',
+                            )}
+                          >
                             {item.shortcut}
                           </kbd>
                         ) : null}
@@ -156,7 +167,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
       >
         <div
           className={cn(
-            'flex items-center gap-2 rounded-card bg-sidebar-ink/10 p-2',
+            'flex items-center gap-2 rounded-card border border-sidebar-ink/10 bg-sidebar-ink/10 p-2',
             collapsed && 'flex-col bg-transparent p-0',
           )}
         >

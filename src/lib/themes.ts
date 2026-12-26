@@ -47,14 +47,14 @@ export interface ThemeMeta {
   swatches: [string, string, string, string, string, string]
 }
 
-/** Unified navy swatches — kept per legacy theme id so stored preferences resolve to one palette. */
-const NAVY_SWATCHES: [string, string, string, string, string, string] = [
-  '#001b2e',
+/** Tide swatches — kept per legacy theme id so stored preferences resolve to one palette. */
+const TIDE_SWATCHES: [string, string, string, string, string, string] = [
+  '#0d1b2a',
   '#ffffff',
-  '#f6f7f9',
-  '#001b2e',
-  '#e8f0f6',
-  '#0b1220',
+  '#eef5f7',
+  '#1f5bd8',
+  '#2ec4b6',
+  '#0d1b2a',
 ]
 
 export const THEME_META: Record<ThemeId, ThemeMeta> = {
@@ -62,41 +62,41 @@ export const THEME_META: Record<ThemeId, ThemeMeta> = {
     id: 'forest-mist',
     nameAr: 'ضباب الغابة',
     nameEn: 'Forest Mist',
-    descriptionAr: 'كحلي هادئ — لوحة الألوان الموحّدة',
-    descriptionEn: 'Calm navy — the unified palette',
-    swatches: NAVY_SWATCHES,
+    descriptionAr: 'Tide — لوحة الأزرق والأخضر الهادئة',
+    descriptionEn: 'Tide — the finance & travel palette',
+    swatches: TIDE_SWATCHES,
   },
   dune: {
     id: 'dune',
     nameAr: 'الكثبان الرملية',
     nameEn: 'Dune',
-    descriptionAr: 'معرّف سابق — يعرض لوحة الكحلي الموحّدة',
-    descriptionEn: 'Legacy id — resolves to the unified navy palette',
-    swatches: NAVY_SWATCHES,
+    descriptionAr: 'معرّف سابق — يعرض لوحة Tide الموحّدة',
+    descriptionEn: 'Legacy id — resolves to the unified Tide palette',
+    swatches: TIDE_SWATCHES,
   },
   oasis: {
     id: 'oasis',
     nameAr: 'الواحة',
     nameEn: 'Oasis',
-    descriptionAr: 'معرّف سابق — يعرض لوحة الكحلي الموحّدة',
-    descriptionEn: 'Legacy id — resolves to the unified navy palette',
-    swatches: NAVY_SWATCHES,
+    descriptionAr: 'معرّف سابق — يعرض لوحة Tide الموحّدة',
+    descriptionEn: 'Legacy id — resolves to the unified Tide palette',
+    swatches: TIDE_SWATCHES,
   },
   damask: {
     id: 'damask',
     nameAr: 'الدمقس',
     nameEn: 'Damask',
-    descriptionAr: 'معرّف سابق — يعرض لوحة الكحلي الموحّدة',
-    descriptionEn: 'Legacy id — resolves to the unified navy palette',
-    swatches: NAVY_SWATCHES,
+    descriptionAr: 'معرّف سابق — يعرض لوحة Tide الموحّدة',
+    descriptionEn: 'Legacy id — resolves to the unified Tide palette',
+    swatches: TIDE_SWATCHES,
   },
   slate: {
     id: 'slate',
     nameAr: 'الأردواز',
     nameEn: 'Slate',
-    descriptionAr: 'معرّف سابق — يعرض لوحة الكحلي الموحّدة',
-    descriptionEn: 'Legacy id — resolves to the unified navy palette',
-    swatches: NAVY_SWATCHES,
+    descriptionAr: 'معرّف سابق — يعرض لوحة Tide الموحّدة',
+    descriptionEn: 'Legacy id — resolves to the unified Tide palette',
+    swatches: TIDE_SWATCHES,
   },
 }
 

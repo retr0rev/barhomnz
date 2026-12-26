@@ -3,7 +3,7 @@
  * at `#/display` (Tauri "customer-display" window or a browser tab).
  *
  * Subscribes to snapshots published by the POS (`src/lib/display.ts`) and
- * renders one of three FOREST MIST states:
+ * renders one of three Tide states:
  *   - idle → welcome screen (logo, store name, tagline)
  *   - cart → live item list + totals + USD/SYP equivalents
  *   - paid → success check, receipt no, total paid, change, equivalents

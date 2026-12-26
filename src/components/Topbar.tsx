@@ -105,8 +105,6 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
     : s.topbar.shiftTitle
   const lowStockAria = fill(s.topbar.lowStockAria, { count: lowStockCount })
   const displayName = sessionUser?.username || username || s.sidebar.defaultUser
-  const roleLabel = sessionUser ? s.roles[sessionUser.role] : s.sidebar.role
-  const initial = displayName.trim().slice(0, 1).toUpperCase() || '؟'
 
   const handleLock = () => {
     if (pinEnabled) {
@@ -257,21 +255,6 @@ export function Topbar({ route, username, onSignOut }: TopbarProps) {
             <Moon className="size-4" strokeWidth={1.75} />
           )}
         </button>
-
-        <div
-          className="hidden h-10 items-center gap-2 rounded-control border border-line bg-surface px-2 2xl:flex"
-          title={`${displayName} — ${roleLabel}`}
-        >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-xs font-semibold text-accent">
-            {initial}
-          </span>
-          <span className="flex min-w-0 flex-col">
-            <span className="max-w-[110px] truncate text-xs font-medium text-ink">
-              {displayName}
-            </span>
-            <span className="max-w-[110px] truncate text-xs text-muted">{roleLabel}</span>
-          </span>
-        </div>
 
         <button
           type="button"

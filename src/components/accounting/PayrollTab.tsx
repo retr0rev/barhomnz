@@ -1855,15 +1855,15 @@ function ReversePayrollModal({
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Printable payroll sheet (FOREST MIST inline styles)                        */
+/*  Printable payroll sheet (Tide inline styles)                        */
 /* -------------------------------------------------------------------------- */
 
 const PRINT_COLORS = {
-  navy: '#001b2e',
-  deep: '#1d3f58',
-  mid: '#537692',
-  light: '#b3cde4',
-  tint: '#eef3f9',
+  navy: '#0d1b2a',
+  deep: '#1f5bd8',
+  mid: '#5c7c9e',
+  light: '#b9d5f2',
+  tint: '#eef5f7',
   white: '#ffffff',
   success: '#0f6b4a',
   danger: '#b42318',

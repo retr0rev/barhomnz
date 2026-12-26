@@ -1,7 +1,7 @@
 /**
  * Inventory valuation view (v5.0 advanced suite) — weighted average and FIFO
  * valuation of active stock, with expandable FIFO cost layers, totals and a
- * printable FOREST MIST document.
+ * printable Tide document.
  *
  * Rendered inside the Inventory page's "valuation" mode. All strings come
  * from `i18n/v2/inventoryAdvanced.ts`.
@@ -134,15 +134,15 @@ export function valuationCategoryOptions(categories: CategorySummary[]): Categor
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Printable HTML (FOREST MIST, inline styles only)                          */
+/*  Printable HTML (Tide, inline styles only)                          */
 /* -------------------------------------------------------------------------- */
 
 const C = {
-  navy: '#001b2e',
-  deep: '#1d3f58',
-  mid: '#537692',
-  light: '#b3cde4',
-  tint: '#eef3f9',
+  navy: '#0d1b2a',
+  deep: '#1f5bd8',
+  mid: '#5c7c9e',
+  light: '#b9d5f2',
+  tint: '#eef5f7',
   white: '#ffffff',
 } as const
 

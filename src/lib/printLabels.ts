@@ -3,8 +3,8 @@
  *
  * Labels print through the browser's own print dialog to any label printer
  * driver (`@page { size: <w>mm <h>mm; margin: 0 }`, one label per page).
- * All label markup/styles are inline with the FOREST MIST palette
- * (#001b2e ink, #1d3f58 brand, #537692 secondary, #b3cde4 line, #eef3f9 tint)
+ * All label markup/styles are inline with the Tide palette
+ * (#0d1b2a ink, #1f5bd8 brand, #5c7c9e secondary, #b9d5f2 line, #eef5f7 tint)
  * on white label stock.
  *
  * The app shell (`src/index.css`) hides every `body *` in print and reveals
@@ -80,7 +80,7 @@ export function renderBarcodeSvg(value: string, opts: BarcodeSvgOptions = {}): s
     margin: opts.margin ?? 2,
     textMargin: opts.textMargin ?? 1,
     background: opts.background ?? '#ffffff',
-    lineColor: opts.lineColor ?? '#001b2e',
+    lineColor: opts.lineColor ?? '#0d1b2a',
   }
   const tryRender = (format: 'EAN13' | 'CODE128', displayValue: boolean): string => {
     const svg = document.createElementNS(SVG_NS, 'svg')
@@ -182,18 +182,18 @@ function buildProductLabel(
         fontSize: 10,
         margin: 1,
         textMargin: 0,
-        lineColor: '#001b2e',
+        lineColor: '#0d1b2a',
         background: '#ffffff',
       })
     : ''
   const barcodeCaption =
     barcodeSvg && barcodeValue && !barcodeSvg.includes('<text')
-      ? `<div style="font-size:9px;line-height:1.1;color:#001b2e;text-align:center;font-family:Arial,sans-serif">${escapeHtml(barcodeValue)}</div>`
+      ? `<div style="font-size:9px;line-height:1.1;color:#0d1b2a;text-align:center;font-family:Arial,sans-serif">${escapeHtml(barcodeValue)}</div>`
       : ''
   const barcodeHtml = barcodeSvg
     ? `<div class="bh-label-barcode" style="display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:hidden;flex-shrink:0">${barcodeSvg}${barcodeCaption}</div>`
     : barcodeValue
-      ? `<div class="bh-label-barcode-text" style="font-size:9px;letter-spacing:0.08em;color:#537692;text-align:center">${escapeHtml(barcodeValue)}</div>`
+      ? `<div class="bh-label-barcode-text" style="font-size:9px;letter-spacing:0.08em;color:#5c7c9e;text-align:center">${escapeHtml(barcodeValue)}</div>`
       : ''
 
   const nameSize = clampNumber(heightMm * 0.16, 9, 14).toFixed(1)
@@ -201,14 +201,14 @@ function buildProductLabel(
   const altSize = clampNumber(heightMm * 0.14, 8, 11).toFixed(1)
   const pad = clampNumber(Math.min(widthMm, heightMm) * 0.07, 1.1, 3).toFixed(2)
 
-  return `<div class="bh-label bh-label-product" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="width:${widthMm}mm;height:${heightMm}mm;box-sizing:border-box;overflow:hidden;padding:${pad}mm;display:flex;flex-direction:column;justify-content:space-between;page-break-after:always;break-after:page;background:#ffffff;color:#001b2e;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif">
-  <div class="bh-label-name" style="font-size:${nameSize}px;line-height:1.25;font-weight:700;color:#001b2e;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word">${name}</div>
+  return `<div class="bh-label bh-label-product" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="width:${widthMm}mm;height:${heightMm}mm;box-sizing:border-box;overflow:hidden;padding:${pad}mm;display:flex;flex-direction:column;justify-content:space-between;page-break-after:always;break-after:page;background:#ffffff;color:#0d1b2a;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif">
+  <div class="bh-label-name" style="font-size:${nameSize}px;line-height:1.25;font-weight:700;color:#0d1b2a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word">${name}</div>
   <div class="bh-label-prices" style="display:flex;flex-direction:column;gap:1px;min-height:0">
-    <div class="bh-label-price-usd" style="font-size:${usdSize}px;line-height:1.05;font-weight:800;color:#1d3f58;white-space:nowrap">${escapeHtml(usd)}</div>
-    <div class="bh-label-price-alt" style="display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:${altSize}px;line-height:1.2;font-weight:600;color:#537692">
+    <div class="bh-label-price-usd" style="font-size:${usdSize}px;line-height:1.05;font-weight:800;color:#1f5bd8;white-space:nowrap">${escapeHtml(usd)}</div>
+    <div class="bh-label-price-alt" style="display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:${altSize}px;line-height:1.2;font-weight:600;color:#5c7c9e">
       <span>${escapeHtml(syp)}</span>
     </div>
-    ${cost !== null ? `<div class="bh-label-cost" style="font-size:8.5px;line-height:1.2;color:#537692">${escapeHtml(cost)}</div>` : ''}
+    ${cost !== null ? `<div class="bh-label-cost" style="font-size:8.5px;line-height:1.2;color:#5c7c9e">${escapeHtml(cost)}</div>` : ''}
   </div>
   ${barcodeHtml}
 </div>`
@@ -240,7 +240,7 @@ function buildShelfLabel(
         height: clampInt(heightMm * 0.45, 10, 20),
         displayValue: false,
         margin: 0,
-        lineColor: '#001b2e',
+        lineColor: '#0d1b2a',
         background: '#ffffff',
       })
     : ''
@@ -252,14 +252,14 @@ function buildShelfLabel(
   const bigSize = clampNumber(heightMm * 0.28, 15, 28).toFixed(1)
   const pad = clampNumber(Math.min(widthMm, heightMm) * 0.06, 1, 2.5).toFixed(2)
 
-  return `<div class="bh-label bh-label-shelf" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="width:${widthMm}mm;height:${heightMm}mm;box-sizing:border-box;overflow:hidden;padding:${pad}mm;display:flex;flex-direction:column;justify-content:space-between;page-break-after:always;break-after:page;background:#ffffff;color:#001b2e;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif">
-  <div class="bh-label-name" style="font-size:${nameSize}px;line-height:1.2;font-weight:700;color:#001b2e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${name}</div>
+  return `<div class="bh-label bh-label-shelf" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="width:${widthMm}mm;height:${heightMm}mm;box-sizing:border-box;overflow:hidden;padding:${pad}mm;display:flex;flex-direction:column;justify-content:space-between;page-break-after:always;break-after:page;background:#ffffff;color:#0d1b2a;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif">
+  <div class="bh-label-name" style="font-size:${nameSize}px;line-height:1.2;font-weight:700;color:#0d1b2a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${name}</div>
   <div class="bh-label-prices" style="display:flex;flex-direction:column;gap:1px;min-height:0">
     <div class="bh-label-price-row" style="display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap">
-      <span class="bh-label-price-usd" style="font-size:${bigSize}px;line-height:1.05;font-weight:800;color:#1d3f58;white-space:nowrap">${escapeHtml(usd)}</span>
-      <span class="bh-label-price-syp" style="font-size:${bigSize}px;line-height:1.05;font-weight:800;color:#537692;white-space:nowrap">${escapeHtml(syp)}</span>
+      <span class="bh-label-price-usd" style="font-size:${bigSize}px;line-height:1.05;font-weight:800;color:#1f5bd8;white-space:nowrap">${escapeHtml(usd)}</span>
+      <span class="bh-label-price-syp" style="font-size:${bigSize}px;line-height:1.05;font-weight:800;color:#5c7c9e;white-space:nowrap">${escapeHtml(syp)}</span>
     </div>
-    ${cost !== null ? `<div class="bh-label-cost" style="font-size:8px;line-height:1.2;color:#537692">${escapeHtml(cost)}</div>` : ''}
+    ${cost !== null ? `<div class="bh-label-cost" style="font-size:8px;line-height:1.2;color:#5c7c9e">${escapeHtml(cost)}</div>` : ''}
   </div>
   ${barcodeHtml}
 </div>`
@@ -344,7 +344,7 @@ function labelsPrintCss(widthMm: number, heightMm: number): string {
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
-    color: #001b2e !important;
+    color: #0d1b2a !important;
   }
   #${LABEL_PRINT_ROOT_ID} * {
     -webkit-print-color-adjust: exact !important;

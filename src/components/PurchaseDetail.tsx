@@ -3,7 +3,7 @@
  * with landed cost, purchase returns (debit notes) and supplier payment
  * voucher management.
  *
- * FOREST MIST palette: semantic Tailwind tokens only.
+ * Tide palette: semantic Tailwind tokens only.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {

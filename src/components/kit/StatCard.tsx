@@ -36,7 +36,7 @@ export function StatCard({
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-card border border-line bg-surface p-4',
+        'relative overflow-hidden rounded-card border border-line bg-surface p-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5',
         className,
       )}
     >

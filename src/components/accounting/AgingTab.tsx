@@ -4,7 +4,7 @@
  * Filters by party type (customers receivables / suppliers payables) and an
  * as-of date, shows bucket StatCards, a per-party table with expandable
  * document drill-down (original, outstanding, due date, days overdue),
- * totals, a ledger-difference note for advances, and a FOREST MIST print
+ * totals, a ledger-difference note for advances, and a Tide print
  * document built with `printDocumentHtml`.
  */
 import { Fragment, useMemo, useState } from 'react'
@@ -90,15 +90,15 @@ function partyRowKey(party: AgingPartyDto, index: number): string {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Printable aging report (FOREST MIST palette, inline styles)               */
+/*  Printable aging report (Tide palette, inline styles)               */
 /* -------------------------------------------------------------------------- */
 
 const PRINT_COLORS = {
-  navy: '#001b2e',
-  deep: '#1d3f58',
-  mid: '#537692',
-  light: '#b3cde4',
-  tint: '#eef3f9',
+  navy: '#0d1b2a',
+  deep: '#1f5bd8',
+  mid: '#5c7c9e',
+  light: '#b9d5f2',
+  tint: '#eef5f7',
   white: '#ffffff',
   danger: '#b42318',
 } as const

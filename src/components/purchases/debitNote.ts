@@ -2,7 +2,7 @@
  * Printable purchase-return debit note (إشعار مدين) — pure HTML builder plus
  * the print entry point backed by `src/lib/printHtml.ts`.
  *
- * Uses only inline styles and the FOREST MIST palette hexes so the browser
+ * Uses only inline styles and the Tide palette hexes so the browser
  * print preview matches the app identity regardless of Tailwind scanning.
  */
 import type { PurchaseDto, PurchaseReturnDto } from '../../lib/api'
@@ -13,11 +13,11 @@ import { escapeHtml, printDocumentHtml } from '../../lib/printHtml'
 import type { Lang } from '../../i18n/en'
 import { displayName, returnReasonLabel, type PurchasesStrings } from './helpers'
 
-const INK = '#001b2e'
-const BRAND = '#1d3f58'
-const MUTED = '#537692'
-const LINE = '#b3cde4'
-const TINT = '#eef3f9'
+const INK = '#0d1b2a'
+const BRAND = '#1f5bd8'
+const MUTED = '#5c7c9e'
+const LINE = '#b9d5f2'
+const TINT = '#eef5f7'
 const PAPER = '#ffffff'
 
 type ShopSettings = Pick<
