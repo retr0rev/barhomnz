@@ -1,6 +1,6 @@
 /**
  * Bilingual strings (ar/en) for the advanced inventory views: valuation
- * (weighted average / FIFO) and warehouses + internal transfers (v5.0).
+ * (current-cost approximation / FIFO) and warehouses + internal transfers (v5.0).
  *
  * Strings with `{name}` placeholders are filled with `fill(template, vars)`
  * from `./tr`.
@@ -34,9 +34,9 @@ const ar = {
   },
   valuation: {
     title: 'تقييم المخزون',
-    subtitle: 'قيمة المخزون الحالية بطريقة المتوسط المرجح أو الوارد أولًا صادر أولًا (FIFO).',
+    subtitle: 'قيمة المخزون الحالية بالتكلفة الحالية (تقريب المتوسط) أو الوارد أولًا صادر أولًا (FIFO).',
     methodAria: 'طريقة التقييم',
-    methodAverage: 'المتوسط المرجح',
+    methodAverage: 'التكلفة الحالية',
     methodFifo: 'FIFO',
     categoryLabel: 'الفئة',
     allCategories: 'كل الفئات',
@@ -84,7 +84,7 @@ const ar = {
         layer: 'طبقة',
       },
     },
-    note: 'القيمة تقديرية: المتوسط المرجح يستخدم تكلفة المنتج الحالية، وFIFO يستخدم تكلفة الشراء للوحدة الأساسية مقرّبة إلى سنت صحيح، مع تسوية الفروقات بتكلفة المنتج الحالية.',
+    note: 'القيمة تقديرية: خيار التكلفة الحالية = الكمية × تكلفة المنتج الحالية، وليس متوسطًا مرجحًا متحركًا. وFIFO يستخدم تكلفة الشراء للوحدة الأساسية مقرّبة إلى سنت صحيح، مع تسوية الفروقات بتكلفة المنتج الحالية.',
     emptyTitle: 'لا توجد منتجات لتقييمها',
     emptyDescription: 'لا توجد منتجات نشطة مطابقة للفلاتر الحالية.',
     clearFilters: 'مسح الفلاتر',
@@ -300,9 +300,9 @@ const en: typeof ar = {
   },
   valuation: {
     title: 'Inventory valuation',
-    subtitle: 'Current stock value using weighted average or first-in first-out (FIFO).',
+    subtitle: 'Current stock value using current cost (average approximation) or first-in first-out (FIFO).',
     methodAria: 'Valuation method',
-    methodAverage: 'Weighted average',
+    methodAverage: 'Current cost',
     methodFifo: 'FIFO',
     categoryLabel: 'Category',
     allCategories: 'All categories',
@@ -350,7 +350,7 @@ const en: typeof ar = {
         layer: 'Layer',
       },
     },
-    note: 'Values are an approximation: weighted average uses each product’s current cost, FIFO uses the purchase base-unit cost rounded up to a whole cent, with differences reconciled at the current cost.',
+    note: 'Values are an approximation: current cost means quantity × each product’s current cost, not a moving weighted average. FIFO uses the purchase base-unit cost rounded up to a whole cent, with differences reconciled at the current cost.',
     emptyTitle: 'No products to value',
     emptyDescription: 'No active products match the current filters.',
     clearFilters: 'Clear filters',

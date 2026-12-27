@@ -363,6 +363,47 @@ fn open_external(url: String) -> Result<bool, String> {
     }
 }
 
+/// Open the Arabic PDF guide bundled with the application in the OS PDF viewer.
+///
+/// The command takes no path from the webview: it always resolves the fixed
+/// guide under the staged `dist/docs` resources, so IPC cannot be used to open
+/// an arbitrary local file or executable.
+#[tauri::command]
+fn open_user_guide(app: tauri::AppHandle) -> Result<bool, String> {
+    let (_, _, root) = resolve_layout(&app)
+        .ok_or_else(|| "Application resources could not be located".to_string())?;
+    let guide = plain_path(root.join("dist").join("docs").join("USER-GUIDE-ar.pdf"));
+    if !guide.is_file() {
+        return Err("The bundled user guide is missing".to_string());
+    }
+    let target = guide.to_string_lossy().to_string();
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "start", "", &target]);
+        cmd.creation_flags(0x0800_0000);
+        return cmd.spawn().map(|_| true).map_err(|err| err.to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return Command::new("open")
+            .arg(&guide)
+            .spawn()
+            .map(|_| true)
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(&guide)
+            .spawn()
+            .map(|_| true)
+            .map_err(|err| err.to_string())
+    }
+}
+
 /// Open (or bring to front) the second-screen customer display window.
 ///
 /// The window loads the same local server at `#/display`. If it already
@@ -413,6 +454,7 @@ pub fn run() {
             quit_app,
             reveal_path,
             open_external,
+            open_user_guide,
             open_display_window
         ])
         .on_window_event(|window, event| {

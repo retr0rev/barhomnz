@@ -1,5 +1,5 @@
 /**
- * Inventory valuation view (v5.0 advanced suite) — weighted average and FIFO
+ * Inventory valuation view (v5.0 advanced suite) — current cost and FIFO
  * valuation of active stock, with expandable FIFO cost layers, totals and a
  * printable Tide document.
  *

@@ -361,7 +361,7 @@ async function seedScenario(db: DatabaseHandle): Promise<Seed> {
 }
 
 describe('inventory valuation report', () => {
-  it('values stock at weighted average using current product cost', async () => {
+  it('values stock using current product cost', async () => {
     const dbHandle = await createMigratedDb();
     open.push(dbHandle);
     const { db } = dbHandle;

@@ -68,6 +68,19 @@
   --hero-glow: transparent;
   --sidebar-glow: transparent;
   --scroll-thumb: rgb(13 27 42 / 0.22);
+  /* Motion — one deceleration curve for state changes: things enter on an
+     exponential ease-out and resolve faster on the way out. Durations stay
+     short so the POS never waits on motion. */
+  --motion-ease-decel: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --motion-duration-instant: 80ms;
+  --motion-duration-fast: 110ms;
+  --motion-duration-enter: 240ms;
+  --motion-duration-base: 280ms;
+  --motion-duration-slow: 300ms;
+  --motion-stagger-step: 24ms;
+  --motion-stagger-max: 120ms;
   /* Categorical data colors. Tide-led hues, kept separate from chrome and
      semantic tokens so charts stay distinguishable on both surfaces. */
   --chart-1: #1F5BD8;
@@ -213,37 +226,42 @@
   --shadow-inset: none;
   --shadow-overlay: var(--overlay-shadow);
 
-  --animate-fade-in: fade-in 160ms ease-out both;
-  --animate-slide-up: glide-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-scale-in: dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-roll-in: roll-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-glide-up: glide-up 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-drawer-in: drawer-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-slide-in-left: fade-in 160ms ease-out both;
-  --animate-shimmer: shimmer 1.5s linear infinite;
-  --animate-shake: shake 0.38s ease-in-out both;
-  --animate-pop: pop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* Default micro-interaction timing for every transition-* utility that does
+     not spell out its own duration/easing. */
+  --default-transition-duration: 110ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-fade-in: fade-in var(--motion-duration-fast) var(--motion-ease-decel) both;
+  --animate-slide-up: glide-up 260ms var(--motion-ease-decel) both;
+  --animate-scale-in: dialog-in 220ms var(--motion-ease-decel) both;
+  --animate-roll-in: roll-in var(--motion-duration-enter) var(--motion-ease-decel) both;
+  --animate-glide-up: glide-up var(--motion-duration-slow) var(--motion-ease-decel) both;
+  --animate-drawer-in: drawer-in var(--motion-duration-base) var(--motion-ease-decel) both;
+  --animate-slide-in-left: fade-in var(--motion-duration-fast) var(--motion-ease-decel) both;
+  --animate-shimmer: shimmer 1.8s linear infinite;
+  --animate-shake: shake 0.34s ease-in-out both;
+  --animate-pop: pop 0.18s var(--motion-ease-decel) both;
   --animate-float: none;
   --animate-pulse-dot: none;
 
   /* Legacy animations. */
-  --animate-fade-rise: fade-rise 160ms ease-out both;
-  --animate-dialog-in: dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-rise: fade-rise 160ms var(--motion-ease-decel) both;
+  --animate-dialog-in: dialog-in 220ms var(--motion-ease-decel) both;
 }
 @keyframes fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 @keyframes slide-up {
-  from { opacity: 0; transform: translateY(14px); }
+  from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes scale-in {
-  from { opacity: 0; transform: scale(0.96) translateY(6px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes slide-in-left {
-  from { opacity: 0; transform: translateX(-32px); }
+  from { opacity: 0; transform: translateX(-16px); }
   to { opacity: 1; transform: translateX(0); }
 }
 @keyframes shimmer {
@@ -252,29 +270,29 @@
 }
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-6px); }
-  40% { transform: translateX(6px); }
-  60% { transform: translateX(-4px); }
-  80% { transform: translateX(4px); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
 }
 @keyframes pop {
-  0% { transform: scale(0.8); opacity: 0; }
+  0% { transform: scale(0.9); opacity: 0; }
   100% { transform: scale(1); opacity: 1; }
 }
 @keyframes roll-in {
-  from { opacity: 0; transform: translateY(14px) rotate(-1deg) scale(0.985); }
+  from { opacity: 0; transform: translateY(10px) rotate(-0.5deg) scale(0.985); }
   to { opacity: 1; transform: translateY(0) rotate(0deg) scale(1); }
 }
 @keyframes glide-up {
-  from { opacity: 0; transform: translateY(18px); }
+  from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes drawer-in {
-  from { opacity: 0; transform: translateX(-28px); }
+  from { opacity: 0; transform: translateX(-24px); }
   to { opacity: 1; transform: translateX(0); }
 }
 @keyframes drawer-in-rtl {
-  from { opacity: 0; transform: translateX(28px); }
+  from { opacity: 0; transform: translateX(24px); }
   to { opacity: 1; transform: translateX(0); }
 }
 @keyframes float {
@@ -290,8 +308,8 @@
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes dialog-in {
-  from { opacity: 0; transform: translateY(10px) scale(0.975) rotate(-0.6deg); }
-  to { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes chart-draw {
   from { stroke-dashoffset: var(--chart-length, 1); }
@@ -527,17 +545,47 @@ table {
     var(--surface-2) 75%
   );
   background-size: 200% 100%;
-  animation: shimmer 1.5s linear infinite;
+  animation: shimmer 1.8s linear infinite;
   border-radius: var(--radius-card);
 }
 
+/* Bounded frosted scrim: only dialog/drawer/palette backdrops, only 2px so
+ * low-power POS machines do not pay for full-screen blur. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .bg-overlay {
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+}
+
+/* Interactive state changes settle on enter and resolve faster on leave.
+ * Unlayered on purpose so it harmonizes Tailwind transition utilities without
+ * touching component markup; transition-property is left to each element. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, a, [role="button"], summary) {
+    transition-duration: var(--motion-duration-fast);
+    transition-timing-function: var(--motion-ease-standard);
+  }
+  :where(button, a, [role="button"], summary):hover {
+    transition-duration: 160ms;
+    transition-timing-function: var(--motion-ease-decel);
+  }
+  :where(button, a, [role="button"], summary):active {
+    transition-duration: var(--motion-duration-instant);
+    transition-timing-function: var(--motion-ease-exit);
+  }
+}
+
 .view-enter {
-  animation: roll-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: roll-in var(--motion-duration-enter) var(--motion-ease-decel) both;
 }
 
 .stagger-children > * {
-  animation: glide-up 0.46s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: calc(var(--stagger-i, 0) * 35ms);
+  animation: glide-up var(--motion-duration-slow) var(--motion-ease-decel) backwards;
+  animation-delay: min(
+    calc(var(--stagger-i, 0) * var(--motion-stagger-step)),
+    var(--motion-stagger-max)
+  );
 }
 
 [dir='rtl'] .animate-drawer-in {
@@ -560,18 +608,18 @@ table {
 .chart-line-draw {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: chart-draw 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: chart-draw 0.8s var(--motion-ease-decel) forwards;
 }
 .chart-area-fade {
-  animation: fade-in 0.7s ease-out 0.25s both;
+  animation: fade-in 0.6s var(--motion-ease-decel) 0.2s both;
 }
 .chart-donut-sweep {
-  animation: donut-sweep 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: donut-sweep 0.6s var(--motion-ease-decel) both;
   transform-origin: center;
 }
 .chart-bar-grow {
   transform-origin: bottom;
-  animation: bars-grow 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: bars-grow 0.5s var(--motion-ease-decel) both;
 }
 
 /* Sonner toasts */
@@ -612,8 +660,49 @@ table {
     transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
+  /* Entrances keep only a short opacity fade — no travel, scale or rotation. */
+  .view-enter,
+  .stagger-children > *,
+  .animate-fade-in,
+  .animate-slide-up,
+  .animate-scale-in,
+  .animate-roll-in,
+  .animate-glide-up,
+  .animate-drawer-in,
+  .animate-slide-in-left,
+  .animate-pop,
+  .animate-fade-rise,
+  .animate-dialog-in,
+  .chart-area-fade {
+    animation: fade-in 120ms linear both !important;
+  }
+  [dir='rtl'] .animate-drawer-in {
+    animation-name: fade-in !important;
+  }
   .stagger-children > * {
+    animation-delay: 0s !important;
+  }
+  /* Error jolt and decorative chart motion are dropped, not shortened. */
+  .animate-shake,
+  .chart-line-draw,
+  .chart-donut-sweep,
+  .chart-bar-grow {
     animation: none !important;
+  }
+  .chart-line-draw {
+    stroke-dashoffset: 0 !important;
+  }
+  .skeleton {
+    animation: none !important;
+    background: var(--surface-2) !important;
+  }
+  /* A loading spinner is essential status: slow it instead of freezing it. */
+  .animate-spin {
+    animation: spin 1.4s linear infinite !important;
+  }
+  .bg-overlay {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 

@@ -1,0 +1,42 @@
+{
+  "file": "public/docs/USER-GUIDE-ar.pdf",
+  "pages": 19,
+  "fileBytes": 639281,
+  "sha256": "095c5fd6c5854771af992fbccb7ac9a5857d5e8fd7de45fbb792bf991167e0ee",
+  "pageTextCharacters": [
+    352,
+    1049,
+    1653,
+    1739,
+    1806,
+    337,
+    1580,
+    581,
+    1773,
+    962,
+    1611,
+    1434,
+    1176,
+    719,
+    1609,
+    1694,
+    1368,
+    1765,
+    2099
+  ],
+  "emptyPages": [],
+  "outOfBoundsBlocks": [],
+  "metadata": {
+    "format": "PDF 1.4",
+    "title": "برهومنز — دليل العمل والمحاسبة",
+    "author": "Barhomnz",
+    "subject": "دليل نقطة البيع والمخزون والمحاسبة — الإصدار 5.3.0",
+    "keywords": "Barhomnz, POS, accounting, inventory, Arabic, برهومنز",
+    "creator": "Barhomnz guide renderer",
+    "producer": "Microsoft Edge + PyMuPDF",
+    "creationDate": "D:20261227215454+00'00'",
+    "modDate": "D:20261227215454+00'00'",
+    "trapped": "",
+    "encryption": null
+  }
+}

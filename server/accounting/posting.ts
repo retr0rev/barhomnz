@@ -20,6 +20,7 @@
  */
 import { netUsdCentsFromPaymentMinor } from '../../shared/money';
 import type { FxRate } from '../../shared/types';
+import { businessDateInTz, storeTimezone } from '../api/_lib/shiftMath';
 import { getActivePeriodLock, isDateLocked } from './periodLock';
 
 /* ------------------------------------------------------------------ */
@@ -151,6 +152,19 @@ function trimmedOrNull(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Convert a stored timestamp to the accounting date in the store timezone.
+ * Date-only business fields are returned verbatim; malformed values retain
+ * the old short string so the normal date validator reports the error.
+ */
+async function businessDateFromTimestamp(db: DatabaseHandle, value: unknown): Promise<string> {
+  const text = String(value ?? '').trim();
+  if (DATE_PATTERN.test(text)) return text;
+  const instant = new Date(text);
+  if (Number.isNaN(instant.getTime())) return text.slice(0, 10);
+  return businessDateInTz(instant, await storeTimezone(db));
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -1277,7 +1291,10 @@ async function buildPurchaseEntry(
 
   const finalLines = aggregateLines(lines);
   if (finalLines.length === 0) return null;
-  const date = String(purchase.received_at ?? '').slice(0, 10);
+  // `received_at` is an ISO instant, while the purchase's accounting date is
+  // the store-local receipt date. Slicing the ISO string used the UTC date and
+  // moved late-evening Damascus receipts into the previous accounting day.
+  const date = await businessDateFromTimestamp(db, purchase.received_at);
   return {
     entryDate: date,
     description: `فاتورة شراء ${invoiceRef ?? purchase.id} — ${supplierName}`,

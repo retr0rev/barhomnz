@@ -32,6 +32,7 @@ async function main() {
   const required = [
     join(ROOT, 'dist', 'index.html'),
     join(ROOT, 'server', 'dist', 'main.mjs'),
+    join(ROOT, 'dist', 'docs', 'USER-GUIDE-ar.pdf'),
     join(ROOT, 'migrations'),
   ];
   for (const path of required) {

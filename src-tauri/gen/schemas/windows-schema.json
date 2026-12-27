@@ -195,6 +195,12 @@
           "markdownDescription": "Open an http/https link in the default browser (WhatsApp share, etc.)."
         },
         {
+          "description": "Open the fixed bundled Arabic PDF guide in the OS PDF viewer.",
+          "type": "string",
+          "const": "allow-open-user-guide",
+          "markdownDescription": "Open the fixed bundled Arabic PDF guide in the OS PDF viewer."
+        },
+        {
           "description": "Quit the app after the cashier confirms the exit dialog.",
           "type": "string",
           "const": "allow-quit-app",

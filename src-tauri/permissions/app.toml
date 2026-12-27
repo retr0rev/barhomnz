@@ -28,6 +28,11 @@ description = "Open an http/https link in the default browser (WhatsApp share, e
 commands.allow = ["open_external"]
 
 [[permission]]
+identifier = "allow-open-user-guide"
+description = "Open the fixed bundled Arabic PDF guide in the OS PDF viewer."
+commands.allow = ["open_user_guide"]
+
+[[permission]]
 identifier = "allow-open-display-window"
 description = "Open or focus the second-screen customer display window."
 commands.allow = ["open_display_window"]

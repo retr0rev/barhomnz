@@ -15,6 +15,7 @@
     "allow-app-ping",
     "allow-quit-app",
     "allow-open-external",
+    "allow-open-user-guide",
     "allow-open-display-window"
   ]
 }

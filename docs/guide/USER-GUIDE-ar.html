@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>برهومنز — دليل العمل والمحاسبة</title>
+  <style>
+    @font-face {
+      font-family: 'Noto Arabic';
+      src: url('../../public/fonts/NotoSansArabic-Regular.ttf') format('truetype');
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: block;
+    }
+    @page { size: A4; margin: 15mm 15mm 17mm; }
+    * { box-sizing: border-box; }
+    html { background: #e9eef1; }
+    body {
+      margin: 0 auto;
+      max-width: 210mm;
+      background: #fff;
+      color: #182b35;
+      font-family: 'Noto Arabic', Tahoma, Arial, sans-serif;
+      font-size: 10.5pt;
+      line-height: 1.72;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    main { padding: 14mm 15mm; }
+    h1, h2, h3, h4, p, ul, ol, dl { margin-top: 0; }
+    h1, h2, h3, h4 { color: #102a38; line-height: 1.45; overflow-wrap: anywhere; }
+    h1 { font-size: 25pt; margin-bottom: 5mm; }
+    h2 { font-size: 18pt; margin-bottom: 4mm; padding-bottom: 2.5mm; border-bottom: 1.2pt solid #77a7a0; }
+    h3 { font-size: 12.5pt; margin: 5mm 0 2mm; color: #17685f; }
+    h4 { font-size: 10.8pt; margin: 3mm 0 1mm; }
+    p { margin-bottom: 2.5mm; }
+    ul, ol { padding-right: 6mm; padding-left: 0; margin-bottom: 3mm; }
+    li { margin-bottom: 1.2mm; }
+    strong { color: #102a38; }
+    .cover {
+      min-height: 258mm;
+      padding: 25mm 20mm;
+      color: #f4fbfa;
+      background: linear-gradient(145deg, #102a38 0%, #153f49 58%, #17685f 100%);
+      break-after: page;
+      position: relative;
+      overflow: hidden;
+    }
+    .cover:after {
+      content: '';
+      position: absolute;
+      width: 115mm;
+      height: 115mm;
+      border: 1px solid rgba(255,255,255,.16);
+      border-radius: 50%;
+      left: -45mm;
+      top: -35mm;
+      box-shadow: 0 0 0 15mm rgba(255,255,255,.035), 0 0 0 30mm rgba(255,255,255,.025);
+    }
+    .brand { font-family: Arial, sans-serif; font-size: 17pt; letter-spacing: .06em; direction: ltr; text-align: left; }
+    .cover h1 { color: #fff; font-size: 31pt; max-width: 145mm; margin-top: 38mm; }
+    .cover strong { color: #fff; }
+    .cover .lead { font-size: 14pt; max-width: 140mm; color: #d8eeea; }
+    .cover .meta { position: absolute; bottom: 24mm; right: 20mm; left: 20mm; border-top: 1px solid rgba(255,255,255,.3); padding-top: 5mm; color: #d8eeea; }
+    .chapter { break-before: page; }
+    .kicker { color: #17685f; font-size: 9pt; font-weight: 700; letter-spacing: .04em; margin-bottom: 1mm; }
+    .lead { font-size: 11.5pt; color: #38525d; }
+    .note, .warning, .success, .card {
+      border: 1px solid #cad8dc;
+      border-right: 4px solid #438d83;
+      border-radius: 6px;
+      padding: 3mm 4mm;
+      margin: 3mm 0;
+      background: #f4f8f8;
+      break-inside: avoid;
+    }
+    .warning { border-right-color: #b7791f; background: #fff8e8; }
+    .danger { border-right-color: #a84444; background: #fff2f2; }
+    .success { border-right-color: #2f7d4d; background: #f0f8f2; }
+    .note > :last-child, .warning > :last-child, .success > :last-child, .card > :last-child { margin-bottom: 0; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 3mm 0; }
+    .grid .card { margin: 0; }
+    .formula {
+      direction: ltr;
+      text-align: center;
+      font-family: Arial, sans-serif;
+      font-size: 10.5pt;
+      color: #102a38;
+      background: #edf5f4;
+      border: 1px solid #bfd4d1;
+      border-radius: 5px;
+      padding: 3mm;
+      margin: 3mm 0;
+      overflow-wrap: anywhere;
+      break-inside: avoid;
+    }
+    .formula span { display: inline-block; }
+    table { width: 100%; border-collapse: collapse; margin: 3mm 0 4mm; font-size: 9.2pt; line-height: 1.55; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    th { background: #e7f0ef; color: #143c43; font-weight: 700; text-align: right; }
+    th, td { border: 1px solid #c7d5d8; padding: 2.2mm 2.5mm; vertical-align: top; overflow-wrap: anywhere; }
+    tbody tr:nth-child(even) { background: #f8fafb; }
+    .num { direction: ltr; unicode-bidi: embed; text-align: left; font-family: Arial, sans-serif; white-space: nowrap; }
+    .steps { counter-reset: step; padding: 0; list-style: none; }
+    .steps li { counter-increment: step; position: relative; padding: 2.5mm 12mm 2.5mm 3mm; border-bottom: 1px solid #e1e8ea; break-inside: avoid; }
+    .steps li:before { content: counter(step); position: absolute; right: 0; top: 2.5mm; width: 8mm; height: 8mm; border-radius: 50%; background: #17685f; color: white; text-align: center; line-height: 8mm; font-family: Arial, sans-serif; }
+    .toc { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 6mm; padding: 0; list-style: none; }
+    .toc li { border-bottom: 1px solid #d8e3e5; padding: 2mm 0; margin: 0; }
+    .toc a { color: #143c43; text-decoration: none; }
+    kbd { direction: ltr; unicode-bidi: embed; display: inline-block; border: 1px solid #9fb3b9; border-bottom-width: 2px; border-radius: 4px; padding: 0 1.8mm; background: #f5f7f8; font-family: Arial, sans-serif; font-size: 9pt; }
+    .small { font-size: 8.8pt; color: #526a74; }
+    .checklist { list-style: none; padding-right: 0; }
+    .checklist li:before { content: '□'; color: #17685f; margin-left: 2mm; font-size: 13pt; }
+    .footer-note { margin-top: 7mm; border-top: 1px solid #cad8dc; padding-top: 3mm; font-size: 8.5pt; color: #5b7079; }
+    @media print {
+      html, body { background: #fff; max-width: none; }
+      main { padding: 0; }
+      a { color: inherit; }
+    }
+  </style>
+</head>
+<body>
+  <section class="cover">
+    <div class="brand">BARHOMNZ</div>
+    <h1>دليل العمل والمحاسبة</h1>
+    <p class="lead">مرجع عملي لنقطة البيع والمخزون والحسابات، مع المعادلات والمصطلحات المستخدمة داخل البرنامج.</p>
+    <div class="meta">
+      <p><strong>برهومنز — الإصدار 5.3.0</strong></p>
+      <p>العربية · يعمل دون إنترنت · 27/12/2026</p>
+      <p>افتح هذا الدليل من: الإعدادات ← البيانات والنسخ الاحتياطي ← عن البرنامج ← فتح دليل الاستخدام PDF.</p>
+    </div>
+  </section>
+
+  <main>
+    <section id="contents">
+      <p class="kicker">ابدأ من هنا</p>
+      <h2>محتويات الدليل</h2>
+      <p class="lead">استخدم الفصل الأول للتشغيل اليومي، وفصول الحسابات لفهم مصدر الأرقام ومراجعة التقارير.</p>
+      <ol class="toc">
+        <li><a href="#daily">1. البدء والروتين اليومي</a></li>
+        <li><a href="#products">2. المنتجات والوحدات والأسعار</a></li>
+        <li><a href="#pos">3. نقطة البيع وإدخال الإجمالي</a></li>
+        <li><a href="#sale-math">4. رياضيات الفاتورة والضريبة</a></li>
+        <li><a href="#purchases">5. المشتريات والمخزون والتكلفة</a></li>
+        <li><a href="#refunds">6. المرتجعات والعملاء والموردون</a></li>
+        <li><a href="#shifts">7. الوردية والصندوق والمطابقة</a></li>
+        <li><a href="#accounting">8. القيد المزدوج ودورة الحسابات</a></li>
+        <li><a href="#reports">9. التقارير والنسب المالية</a></li>
+        <li><a href="#advanced">10. الأصول والشيكات والرواتب</a></li>
+        <li><a href="#data">11. النسخ الاحتياطي والتصدير والتحديث</a></li>
+        <li><a href="#review">12. المراجعة واستكشاف الأخطاء</a></li>
+        <li><a href="#terms">13. مسرد المصطلحات والاختصارات</a></li>
+      </ol>
+      <div class="note">
+        <strong>قاعدة القراءة:</strong> «سعر الوحدة» ليس «إجمالي البند»، و«صافي الإيراد» ليس «النقد المقبوض»، و«الربح» ليس «رصيد الصندوق». يوضح الدليل الفرز بين هذه القيم في كل عملية.
+      </div>
+      <h3>اختصارات لوحة المفاتيح</h3>
+      <table>
+        <thead><tr><th>المفتاح</th><th>الوظيفة</th><th>المفتاح</th><th>الوظيفة</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>F2</kbd></td><td>نقطة البيع</td><td><kbd>F9</kbd></td><td>إتمام الدفع</td></tr>
+          <tr><td><kbd>F3</kbd></td><td>المنتجات</td><td><kbd>Ctrl + K</kbd></td><td>لوحة الأوامر</td></tr>
+          <tr><td><kbd>F4</kbd></td><td>المبيعات</td><td><kbd>/</kbd></td><td>بحث نقطة البيع</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>إغلاق النافذة العلوية</td><td><kbd>?</kbd></td><td>ورقة الاختصارات</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="daily" class="chapter">
+      <p class="kicker">الفصل 1</p>
+      <h2>البدء والروتين اليومي</h2>
+      <h3>الإعداد الأول</h3>
+      <ol class="steps">
+        <li>سجّل الدخول بحساب المالك، ثم غيّر كلمة المرور الافتراضية من <strong>الإعدادات ← الأمان</strong>.</li>
+        <li>من <strong>المتجر</strong> أدخل الاسم والعنوان والمنطقة الزمنية. المنطقة الافتراضية Asia/Damascus، وتاريخ العمل يُحسب بها لا بتوقيت UTC.</li>
+        <li>من <strong>العملات وأسعار الصرف</strong> راجع سعر وحدات العملة لكل 1 USD. الفاتورة تحتفظ بلقطة سعرها، لذلك لا يعيد تعديل السعر لاحقًا حساب فاتورة قديمة.</li>
+        <li>من <strong>الضريبة والفوترة</strong> حدد النسبة الافتراضية وهل سعر البيع شامل الضريبة، ثم اضبط حد المخزون المنخفض.</li>
+        <li>أنشئ الفئات والموردين والمنتجات والوحدات، وراجع التكلفة والمخزون الافتتاحي قبل البيع.</li>
+        <li>افتح وردية وأدخل العهدة النقدية لكل عملة مستخدمة. لا يمكن فتح ورديتين في الوقت نفسه.</li>
+      </ol>
+      <h3>قبل أول فاتورة كل يوم</h3>
+      <ul class="checklist">
+        <li>الوردية مفتوحة والعهدة صحيحة.</li>
+        <li>سعر الصرف حديث؛ التنبيه يظهر عند غياب سعر اليوم أو مرور أكثر من 24 ساعة على تحديثه.</li>
+        <li>المنتجات لها تكلفة وسعر بيع ومعاملات وحدات صحيحة.</li>
+        <li>الطابعة ودرج النقد مختبران إن كانا مستخدمين.</li>
+        <li>النسخ الاحتياطي التلقائي مفعّل، وتوجد نسخة خارج الجهاز.</li>
+      </ul>
+      <h3>في نهاية اليوم</h3>
+      <p>راجع تقرير X قبل الإغلاق إن أردت قراءة غير نهائية، ثم أغلق الوردية وأدخل النقد الفعلي. احفظ تقرير Z ونسخة احتياطية خارج الجهاز. تقرير X قراءة حالية، أما Z فهو محصلة الإغلاق المجمدة.</p>
+      <div class="warning"><strong>لا تخلط بين تاريخ العمل والتاريخ المدني على الساعة:</strong> عمليات البيع والمرتجع والمصروف ترتبط بتاريخ المتجر المحلي. المرتجع يؤثر في الوردية التي صدر فيها، حتى لو كانت الفاتورة الأصلية من وردية سابقة.</div>
+    </section>
+
+    <section id="products" class="chapter">
+      <p class="kicker">الفصل 2</p>
+      <h2>المنتجات والوحدات والأسعار</h2>
+      <h3>الوحدة الأساسية ومعامل التحويل</h3>
+      <p>المخزون محفوظ بالوحدة الأساسية، وغالبًا تكون «القطعة». كل وحدة بيع أخرى لها <strong>معامل تحويل</strong> صحيح موجب يمثل عدد الوحدات الأساسية فيها.</p>
+      <div class="formula"><span>Base quantity = Sold quantity × Unit conversion factor</span></div>
+      <p>مثال: إذا كانت العلبة = 12 قطعة، فبيع 3 علب يعني خصم <span class="num">3 × 12 = 36</span> قطعة من المخزون، وتحتسب التكلفة على 36 وحدة أساسية.</p>
+      <h3>أنواع الأسعار</h3>
+      <table>
+        <thead><tr><th>الحقل</th><th>المعنى</th><th>ملاحظة</th></tr></thead>
+        <tbody>
+          <tr><td>تكلفة الوحدة الأساسية</td><td>تكلفة المنتج بالدولار الأمريكي للوحدة الأساسية</td><td>تدخل في تكلفة البضاعة المباعة، وليست سعر البيع</td></tr>
+          <tr><td>سعر المفرق USD</td><td>السعر الافتراضي للوحدة الأساسية بالدولار</td><td>يُستخدم في وضع المفرق</td></tr>
+          <tr><td>سعر الجملة USD</td><td>سعر بديل للوحدة الأساسية</td><td>إذا لم يُحدد يرجع البرنامج إلى سعر المفرق</td></tr>
+          <tr><td>السعر الثابت SYP</td><td>سعر مفرق مباشر بالليرة</td><td>يتقدم على التحويل من USD في وضع المفرق</td></tr>
+          <tr><td>خطوة التقريب SYP</td><td>تقريب السعر المحوّل إلى مضاعف محدد</td><td>صفر = بلا تقريب؛ لا تُطبق على السعر الثابت</td></tr>
+        </tbody>
+      </table>
+      <p>عند استخدام علبة من 12 قطعة، يُضرب سعر الوحدة الأساسية في 12 قبل التحويل أو التقريب وفق قاعدة التسعير. يمكن للكاشير إدخال سعر يدوي عند الحاجة، مع بقاء الخادم هو المرجع النهائي عند الدفع.</p>
+      <h3>العملة الأساس وعملة الدفع</h3>
+      <p><strong>العملة الأساس للمحاسبة هي USD:</strong> التقارير والقيم المحاسبية والتكلفة والمديونيات تُشتق بالدولار. <strong>عملة الدفع</strong> هي العملة المعروضة في الفاتورة وقد تكون SYP. لا تجمع البرنامج وحدات العملتين في بند واحد.</p>
+      <div class="note">الأرقام المالية محفوظة كأعداد صحيحة بالوحدة الصغرى: الدولار بالسنت (<span class="num">1 USD = 100 cents</span>)، والليرة السورية بليرة صحيحة في الحسابات الحالية. النسبة الضريبية محفوظة بنقطة أساس: <span class="num">100 bp = 1%</span> و<span class="num">10,000 bp = 100%</span>.</div>
+    </section>
+
+    <section id="pos" class="chapter">
+      <p class="kicker">الفصل 3</p>
+      <h2>نقطة البيع وإدخال إجمالي البند</h2>
+      <h3>إنشاء فاتورة</h3>
+      <ol class="steps">
+        <li>افتح الوردية، واختر عملة الفاتورة ووضع المفرق أو الجملة.</li>
+        <li>امسح الباركود أو ابحث بالاسم أو SKU، ثم أضف المنتج.</li>
+        <li>اختر الوحدة والكمية. لا تسمح الواجهة بتجاوز الكمية المتاحة وفق الوحدة المختارة.</li>
+        <li>راجع سعر الوحدة أو أدخل إجمالي البند، ثم راجع الخصومات والضريبة وطرق الدفع.</li>
+        <li>أتمم البيع. يعيد الخادم حساب الإجماليات ويتحقق من المخزون والسعر والمدفوعات قبل الحفظ.</li>
+      </ol>
+      <h3>العرض الموسع للطلب</h3>
+      <p>اضغط زر <strong>توسيع</strong> بجانب «الطلب الحالي». تفتح نافذة شبه كاملة تعرض صورة المنتج واسمه ورمزه والوحدة والكمية وسعر الوحدة وإجمالي البند. يمكن التعديل والحذف والانتقال إلى الدفع من النافذة نفسها. تكون الخلفية غير فعّالة حتى إغلاقها.</p>
+      <h3>إدخال إجمالي البند بدل سعر القطعة</h3>
+      <p>في العرض الموسع يظهر الحقلان معًا، وفي السلة الجانبية بدّل بين «سعر الوحدة» و«إجمالي البند». يحول البرنامج الإجمالي إلى سعر وحدة صحيح بالوحدة الصغرى فقط إذا قبل القسمة تمامًا على الكمية.</p>
+      <div class="formula"><span>Unit price (minor) = Line total (minor) ÷ Quantity</span></div>
+      <table>
+        <thead><tr><th>الإدخال</th><th>النتيجة</th><th>السبب</th></tr></thead>
+        <tbody>
+          <tr><td class="num">3 pieces for $9.00</td><td class="num">$3.00 / piece</td><td class="num">900 cents ÷ 3 = 300 cents</td></tr>
+          <tr><td class="num">3 pieces for 30,000 SYP</td><td class="num">10,000 SYP / piece</td><td>قسمة تامة</td></tr>
+          <tr><td class="num">3 pieces for $10.00</td><td>مرفوض حتى التصحيح</td><td class="num">1,000 ÷ 3</td></tr>
+        </tbody>
+      </table>
+      <div class="warning"><strong>لماذا نرفض 10$ لثلاث قطع؟</strong> لأن الناتج 333.333… سنت، وهو ليس سعرًا صحيحًا بالسنت. تقريبه إلى 333 سنت يجعل الإجمالي 9.99$، وإلى 334 يجعله 10.02$. البرنامج لا يغيّر الاتفاق مع العميل خفية. أدخل سعر الوحدة المطلوب أو إجماليًا يقبل القسمة تمامًا.</div>
+      <p>عند تغيير الكمية بعد إدخال صالح، يبقى <strong>سعر الوحدة</strong> ثابتًا ويُعاد حساب الإجمالي: 3 قطع بـ9$ ثم جعلها 4 يعطي 12$. لا يمكن تعليق أو دفع طلب يحتوي خطأ سعريًا.</p>
+      <h3>الطلبات المعلقة وطرق الدفع</h3>
+      <p>يمكن تعليق طلب صالح واستئنافه مع الوحدات والأسعار والعميل والخصم والعملة. طرق الدفع تشمل النقد وشام كاش والبطاقة والمحفظة والآجل والنقاط وفق الصلاحيات. البيع الآجل يحتاج عميلًا ويخضع لحد الائتمان. لا تؤثر البطاقة والمحفظة والآجل والنقاط في النقد المتوقع بالصندوق.</p>
+    </section>
+
+    <section id="sale-math" class="chapter">
+      <p class="kicker">الفصل 4</p>
+      <h2>رياضيات الفاتورة والضريبة</h2>
+      <h3>ترتيب الحساب</h3>
+      <ol>
+        <li><strong>إجمالي البند قبل الخصم (Gross):</strong> الكمية × سعر الوحدة.</li>
+        <li>تُقيّم العروض على الإجمالي قبل الخصم، ويطبق <strong>أفضل عرض واحد لكل بند</strong>.</li>
+        <li>يُطبق الخصم اليدوي على الأساس المتبقي بعد خصم العرض، لا على السعر الأصلي مرة أخرى.</li>
+        <li>تُحسب الضريبة لكل بند على صافيه بعد الخصومات.</li>
+        <li>الناتج النهائي مجموع صافي البنود، مضافًا إليه الضريبة إذا كانت غير مشمولة.</li>
+      </ol>
+      <div class="formula"><span>Gross line = Quantity × Unit price</span></div>
+      <div class="formula"><span>Net after discounts = Gross − Promotion discount − Manual discount share</span></div>
+      <h3>الضريبة غير المشمولة (Exclusive tax)</h3>
+      <div class="formula"><span>Tax = round-half-up(Net after discounts × Tax bp ÷ 10,000)</span></div>
+      <div class="formula"><span>Amount due = Net after discounts + Tax</span></div>
+      <p>مثال: صافي البند 100.00$ ونسبة الضريبة 10% = 1,000 نقطة أساس؛ الضريبة 10.00$ والمستحق 110.00$.</p>
+      <h3>الضريبة المشمولة (Inclusive tax)</h3>
+      <div class="formula"><span>Included tax = round-half-up(Net after discounts × Tax bp ÷ (10,000 + Tax bp))</span></div>
+      <div class="formula"><span>Revenue excluding tax = Net after discounts − Included tax</span></div>
+      <p>مثال: السعر النهائي 110.00$ شامل ضريبة 10%؛ الضريبة المستخرجة 10.00$ والإيراد قبل الضريبة 100.00$. لا تُضاف الضريبة مرة ثانية إلى المستحق.</p>
+      <h3>توزيع الخصم والتقريب</h3>
+      <p>الخصم النسبي = إجمالي أساس الخصم × النسبة ÷ 100، مع التقريب نصف الأعلى إلى الوحدة الصغرى. الخصم المقطوع محدود بأساس الخصم ولا يجعل المستحق سالبًا. يوزع الخصم على البنود تناسبيًا؛ يأخذ البند الأخير باقي الوحدات الصغرى في توزيع الخصم اليدوي، وتستخدم بعض التوزيعات الأخرى طريقة <strong>أكبر باقٍ</strong> لضمان تطابق مجموع الحصص مع الأصل.</p>
+      <div class="note"><strong>التقريب نصف الأعلى (Half-up):</strong> عند نصف وحدة تمامًا يتجه إلى الأعلى. استخدام BigInt للقسمة الحساسة يمنع أخطاء الفاصلة العائمة. قد يظهر فرق وحدة صغرى عند التحويل أو التوزيع، لكن مجموع البنود يطابق الإجمالي المعتمد.</div>
+      <h3>التحويل إلى الدولار</h3>
+      <p>إذا كان سعر الصرف <span class="num">R</span> وحدة عملة لكل دولار، وكانت العملة ذات <span class="num">d</span> منازل للوحدة الصغرى:</p>
+      <div class="formula"><span>USD cents = round-half-up(Payment minor × 100 ÷ (10^d × R))</span></div>
+      <p>مثال: <span class="num">150,000 SYP</span> عند <span class="num">15,000 SYP/USD</span> يساوي <span class="num">10.00 USD = 1,000 cents</span>. تحفظ الفاتورة لقطة السعر اللازمة لتفسير قيمها لاحقًا.</p>
+    </section>
+
+    <section id="purchases" class="chapter">
+      <p class="kicker">الفصل 5</p>
+      <h2>المشتريات والمخزون والتكلفة</h2>
+      <h3>فاتورة الشراء</h3>
+      <p>لكل بند كمية ووحدة ومعامل وتكلفة للوحدة المشتراة. إجمالي البضاعة قبل الضريبة والتكاليف الإضافية:</p>
+      <div class="formula"><span>Goods subtotal = Σ(Purchase quantity × Unit cost)</span></div>
+      <p>ضريبة مشتريات المدخلات تحسب على إجمالي البضاعة قبل التكلفة الواصلة:</p>
+      <div class="formula"><span>Input VAT = round-half-up(Goods subtotal × Purchase tax bp ÷ 10,000)</span></div>
+      <div class="formula"><span>Supplier payable = Goods subtotal + Input VAT − Purchase returns</span></div>
+      <div class="warning"><strong>التكلفة الواصلة ليست دينًا إضافيًا على المورد في هذا النموذج:</strong> الشحن والتخليص وما شابه يضاف إلى قيمة المخزون ويقابلها حساب التزامات مستحقة، بينما ذمة المورد = البضاعة + ضريبة المدخلات. مرتجعات المشتريات حاليًا قبل الضريبة.</div>
+      <div class="note"><strong>تاريخ قيد الشراء:</strong> يُحفظ الاستلام كطابع زمني، لكن تاريخ القيد المحاسبي ورقمه يتبعان <strong>تاريخ الاستلام بمنطقة المتجر</strong>. مثال: 27 ديسمبر 22:30 UTC يساوي 28 ديسمبر 01:30 في دمشق، فيكون قيد الشراء بتاريخ 28 ديسمبر، لا 27.</div>
+      <h3>توزيع التكلفة الواصلة</h3>
+      <p>يمكن توزيع الشحن والتكاليف بحسب <strong>القيمة</strong> أو <strong>الكمية الأساسية</strong>. تُستخدم طريقة أكبر باقٍ حتى يساوي مجموع حصص البنود مبلغ التكلفة تمامًا، بلا فقد سنت أو إضافته.</p>
+      <div class="formula"><span>Effective line cost = Goods line total + Allocated landed cost</span></div>
+      <h3>تكلفة المنتج وتكلفة البضاعة المباعة</h3>
+      <p>تكلفة المنتج الحالية تتبع قاعدة <strong>أحدث تكلفة شراء متبقية</strong> في دورة المشتريات، وليست متوسطًا مرجحًا تاريخيًا لكل الحركات. عند البيع:</p>
+      <div class="formula"><span>COGS = Base quantity sold × Product cost per base unit at sale</span></div>
+      <p>يحتفظ بند الفاتورة بلقطة التكلفة؛ لذلك لا يعيد شراء لاحق كتابة تكلفة فاتورة سابقة. مرتجع البيع الذي يُعاد إلى المخزون يعكس التكلفة المسجلة للمرتجع.</p>
+      <h3>تقييم المخزون: معنى الطريقتين</h3>
+      <table>
+        <thead><tr><th>الخيار</th><th>الحساب الفعلي</th><th>التسمية الدقيقة</th></tr></thead>
+        <tbody>
+          <tr><td>Average</td><td class="num">On hand × Current product cost</td><td>التكلفة الحالية — تقريب للمتوسط، وليس متوسطًا مرجحًا متحركًا كاملًا</td></tr>
+          <tr><td>FIFO</td><td>طبقات شراء مرتبة زمنيًا وتُستهلك الأقدم أولًا</td><td>الوارد أولًا صادر أولًا، مع تكلفة وحدة مقربة إلى سنت صحيح</td></tr>
+        </tbody>
+      </table>
+      <p>تسوّى فروقات طبقات FIFO مع الرصيد الفعلي بتكلفة المنتج الحالية أو بقص الطبقات، لذلك تبقى القيمة <strong>تقديرية بالسنت الصحيح</strong> وليست نظام تكلفة دائمًا مستقلًا.</p>
+      <h3>الجرد والتنبيه بالشراء</h3>
+      <p>فرق الجرد = الكمية الفعلية − الرصيد الدفتري. الزيادة والنقص يسجلان حركة مخزون وقيد تسوية محاسبي.</p>
+      <p>في تقرير إعادة الطلب تُستخدم المعادلات التالية:</p>
+      <div class="formula"><span>Average daily usage = Net base quantity sold in 30 days ÷ 30</span></div>
+      <div class="formula"><span>Target stock = ceil(Average daily usage × (Lead days + Cover days))</span></div>
+      <div class="formula"><span>Suggested quantity = max(0, Target stock − On hand − On order)</span></div>
+      <div class="formula"><span>Reorder point = max(Product threshold, ceil(Average daily usage × Lead days))</span></div>
+    </section>
+
+    <section id="refunds" class="chapter">
+      <p class="kicker">الفصل 6</p>
+      <h2>المرتجعات والعملاء والموردون</h2>
+      <h3>مرتجع البيع</h3>
+      <ol class="steps">
+        <li>افتح الفاتورة الأصلية من المبيعات وتحقق من مهلة الاسترجاع.</li>
+        <li>حدد الكمية المرتجعة لكل بند؛ لا يمكن تجاوز الكمية القابلة للإرجاع بعد خصم المرتجعات السابقة.</li>
+        <li>قرر لكل بند هل يعود إلى المخزون. البضاعة التالفة لا تُعاد كمخزون صالح للبيع.</li>
+        <li>اختر طريقة رد المبلغ: نقدًا أو شام كاش أو رصيد عميل وفق الإمكانات المتاحة.</li>
+        <li>راجع صافي المرتجع والضريبة ثم اعتمد العملية.</li>
+      </ol>
+      <p>يُسجل المرتجع كقيد عكسي مستقل: مرتجعات مبيعات مدين، والضريبة المستحقة مدين عند وجودها، ووسيلة الرد دائنة. إذا عادت البضاعة للمخزون: المخزون مدين وتكلفة البضاعة المباعة دائن بتكلفة المرتجع.</p>
+      <div class="note"><strong>المرتجع ليس حذف الفاتورة:</strong> تبقى الفاتورة الأصلية وتاريخها محفوظين، ويظهر المرتجع بتاريخ عمله. هذا يحافظ على مسار التدقيق وعلى تفسير نقد الوردية الحالية.</div>
+      <h3>ذمم العملاء والموردين</h3>
+      <div class="formula"><span>Customer receivable (AR) = Customer debits − Customer credits</span></div>
+      <div class="formula"><span>Supplier payable (AP) = Supplier credits − Supplier debits</span></div>
+      <p>البيع الآجل يزيد ذمة العميل. التحصيل أو رصيد الدفع يقللها. فاتورة المورد تزيد الذمة المستحقة له، والدفع أو مرتجع الشراء يقللها. الرصيد السالب في تقرير أعمار الذمم قد يمثل سلفة أو رصيدًا دائنًا غير مخصص، وليس فاتورة متأخرة.</p>
+      <h3>أعمار الذمم</h3>
+      <p>تصنف المستندات المفتوحة إلى: غير مستحقة، 1–30، 31–60، 61–90، وأكثر من 90 يومًا. العمر محسوب من تاريخ المستند أو الاستحقاق وفق بيانات التقرير، والسلف غير المخصصة تظهر ضمن فرق التسوية لا كمستند وهمي.</p>
+    </section>
+
+    <section id="shifts" class="chapter">
+      <p class="kicker">الفصل 7</p>
+      <h2>الوردية والصندوق والمطابقة</h2>
+      <h3>النقد المتوقع</h3>
+      <p>يحسب البرنامج كل عملة على حدة، ولا يجمع USD وSYP في رصيد واحد. الصيغة الأساسية قبل الحركات الإضافية:</p>
+      <div class="formula"><span>Expected cash = Opening float + Cash sales − Cash refunds − Cash expenses</span></div>
+      <p>ثم تضاف الإيداعات النقدية <strong>pay-in</strong> وسندات القبض النقدية، وتطرح السحوبات <strong>pay-out/drop</strong> وسندات الدفع ومدفوعات الموردين والرواتب النقدية المرتبطة بالوردية. «فتح الدرج دون بيع» لا يغيّر المبلغ.</p>
+      <div class="formula"><span>Expected ShamCash = ShamCash sales − ShamCash refunds − ShamCash expenses ± related vouchers</span></div>
+      <p>البطاقة والمحفظة والآجل والنقاط لا تدخل النقد المتوقع. قد يصبح المتوقع سالبًا إذا رُد مبلغ فاتورة قديمة من وردية اليوم؛ هذه إشارة محاسبية ولا يجوز قصها إلى صفر.</p>
+      <h3>الفرق عند الإغلاق</h3>
+      <div class="formula"><span>Cash variance = Counted cash − Expected cash</span></div>
+      <table>
+        <thead><tr><th>الإشارة</th><th>المعنى</th><th>الإجراء</th></tr></thead>
+        <tbody>
+          <tr><td class="num">0</td><td>مطابقة</td><td>لا فرق نقدي</td></tr>
+          <tr><td>موجب</td><td>زيادة نقدية</td><td>راجع المدفوعات غير المسجلة أو خطأ العد</td></tr>
+          <tr><td>سالب</td><td>عجز نقدي</td><td>راجع المرتجعات والمصروفات والسحب وخطأ العد</td></tr>
+        </tbody>
+      </table>
+      <p>الغلق الأعمى يخفي المتوقع حتى إدخال المعدود، لكنه لا يغيّر المعادلة. بعد الإغلاق تُحفظ القيم المتوقعة والمعدودة والفرق، ولا يوجد مسار لإعادة فتح الوردية نفسها.</p>
+      <div class="warning"><strong>فرق الوردية ليس صافي الربح:</strong> الوردية تقيس حركة النقد وShamCash. الربح يأتي من الإيرادات والتكلفة والمصروفات، وقد توجد مبيعات آجلة أو مشتريات غير مدفوعة لا تظهر كنقد حالي.</div>
+    </section>
+
+    <section id="accounting" class="chapter">
+      <p class="kicker">الفصل 8</p>
+      <h2>القيد المزدوج ودورة الحسابات</h2>
+      <h3>قاعدة التوازن</h3>
+      <div class="formula"><span>Σ Debit (USD cents) = Σ Credit (USD cents) &gt; 0</span></div>
+      <p>كل قيد يتكون من سطرين على الأقل، وكل سطر يحمل مبلغًا مدينًا <strong>أو</strong> دائنًا موجبًا، لا كليهما. الحساب المجمع التنظيمي لا يستقبل ترحيلًا؛ اختر حساب حركة فعليًا. تُفحص صلاحية الحساب وتاريخ الفترة قبل الحفظ.</p>
+      <h3>طبيعة أرصدة الحسابات</h3>
+      <table>
+        <thead><tr><th>النوع</th><th>الزيادة</th><th>النقص</th><th>الرصيد المعتاد</th></tr></thead>
+        <tbody>
+          <tr><td>الأصول والمصروفات</td><td>مدين</td><td>دائن</td><td>مدين</td></tr>
+          <tr><td>الالتزامات وحقوق الملكية والإيرادات</td><td>دائن</td><td>مدين</td><td>دائن</td></tr>
+        </tbody>
+      </table>
+      <h3>مثال بيع نقدي</h3>
+      <p>بيع صافيه قبل الضريبة 100$، وضريبة غير مشمولة 10%، وتكلفة البضاعة 60$:</p>
+      <table>
+        <thead><tr><th>الحساب</th><th>مدين USD</th><th>دائن USD</th></tr></thead>
+        <tbody>
+          <tr><td>النقدية</td><td class="num">110.00</td><td>—</td></tr>
+          <tr><td>إيرادات المبيعات</td><td>—</td><td class="num">100.00</td></tr>
+          <tr><td>ضريبة مستحقة</td><td>—</td><td class="num">10.00</td></tr>
+          <tr><td>تكلفة البضاعة المباعة</td><td class="num">60.00</td><td>—</td></tr>
+          <tr><td>المخزون</td><td>—</td><td class="num">60.00</td></tr>
+          <tr><td><strong>الإجمالي</strong></td><td class="num"><strong>170.00</strong></td><td class="num"><strong>170.00</strong></td></tr>
+        </tbody>
+      </table>
+      <p>البيع الآجل يستخدم حساب العملاء بدل النقدية بالجزء الآجل، مع ربط القيد بالعميل. الخصم يظهر في حساب خصومات المبيعات مدينًا حتى لا يختلط بالمصروفات التشغيلية.</p>
+      <h3>مثال شراء مع ضريبة وتكلفة واصلة</h3>
+      <p>بضاعة 500$، ضريبة مدخلات 50$، وشحن 25$ غير مستحق للمورد:</p>
+      <table>
+        <thead><tr><th>الحساب</th><th>مدين USD</th><th>دائن USD</th></tr></thead>
+        <tbody>
+          <tr><td>المخزون</td><td class="num">525.00</td><td>—</td></tr>
+          <tr><td>ضريبة مدخلات قابلة للاسترداد</td><td class="num">50.00</td><td>—</td></tr>
+          <tr><td>ذمم الموردين</td><td>—</td><td class="num">550.00</td></tr>
+          <tr><td>التزامات مستحقة — تكاليف واصلة</td><td>—</td><td class="num">25.00</td></tr>
+          <tr><td><strong>الإجمالي</strong></td><td class="num"><strong>575.00</strong></td><td class="num"><strong>575.00</strong></td></tr>
+        </tbody>
+      </table>
+      <h3>العكس بدل المحو وقفل الفترة</h3>
+      <p>القيد العكسي يبدل مدين ودائن ويرتبط بالقيد الأصلي. لا تُمحى آثار العملية من مسار التدقيق. بعد إقفال الفترة يُرفض إنشاء أو عكس قيد بتاريخ داخل المدة المقفلة وفق قواعد الصلاحية. القيد الافتتاحي ينقل الأرصدة الافتتاحية، وقيد الإقفال يعالج حسابات الإيراد والمصروف إلى حساب الإقفال المناسب.</p>
+      <div class="note"><strong>مراجعة سريعة:</strong> ميزان المراجعة متوازن لا يعني غياب كل خطأ؛ قد يكون الحساب المختار غير صحيح مع بقاء القيد متوازنًا. راجع الحساب والطرف والمستند والتاريخ، لا المجموع فقط.</div>
+    </section>
+
+    <section id="reports" class="chapter">
+      <p class="kicker">الفصل 9</p>
+      <h2>التقارير والنسب المالية</h2>
+      <h3>قائمة الدخل</h3>
+      <div class="formula"><span>Gross profit = Net revenue − Cost of goods sold (COGS)</span></div>
+      <div class="formula"><span>Net income = Total revenue − Total expenses</span></div>
+      <p>تشمل المصروفات في قائمة الدخل تكلفة البضاعة المباعة، لذلك يمكن قراءة المعادلة أيضًا: صافي الدخل = مجمل الربح − المصروفات الأخرى. <strong>لا تطرح COGS مرتين.</strong></p>
+      <div class="formula"><span>Gross margin % = Gross profit ÷ Net revenue × 100</span></div>
+      <p>إذا كان صافي الإيراد صفرًا فالنسبة غير معرفة، ولا تُعرض كـ0% لمجرد إخفاء المقام الصفري.</p>
+      <h3>الميزانية العمومية</h3>
+      <div class="formula"><span>Assets = Liabilities + Equity + Current earnings</span></div>
+      <p>الأرباح الجارية = الإيرادات − المصروفات للفترة غير المقفلة. فرق الميزانية = الأصول − (الالتزامات + حقوق الملكية)، والهدف صفر بالسنت.</p>
+      <h3>ميزان المراجعة ودفتر الأستاذ</h3>
+      <p>ميزان المراجعة يجمع الأرصدة المدينة والدائنة لكل حساب خلال الفترة. دفتر الأستاذ يعرض قيود حساب واحد ورصيده المتحرك. للتحقق من رقم: ابدأ بالتقرير، ثم افتح الحساب، ثم القيد، ثم المستند المصدر.</p>
+      <h3>التدفق النقدي المتوقع والتقارير التشغيلية</h3>
+      <p>توقع النقد ليس قائمة دخل: يعتمد مواعيد تحصيل الذمم وسداد الالتزامات والحركات المتوقعة. تقارير المبيعات والمخزون والمشتريات قد تستخدم نطاقات وفلاتر مختلفة؛ طابق تاريخ العمل والفئة والمستودع وحالة المستند قبل مقارنة تقريرين.</p>
+      <table>
+        <thead><tr><th>الرقم</th><th>يفيد في</th><th>لا يعني</th></tr></thead>
+        <tbody>
+          <tr><td>صافي المبيعات</td><td>النشاط بعد الخصم والمرتجع وفق التقرير</td><td>النقد المقبوض</td></tr>
+          <tr><td>COGS</td><td>تكلفة الوحدات التي بيعت</td><td>قيمة كل المشتريات</td></tr>
+          <tr><td>قيمة المخزون</td><td>تقدير تكلفة الرصيد الحالي</td><td>سعر بيع المخزون</td></tr>
+          <tr><td>فرق الصندوق</td><td>المعدود ناقص المتوقع</td><td>الربح أو الخسارة</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="advanced" class="chapter">
+      <p class="kicker">الفصل 10</p>
+      <h2>الأصول والشيكات والرواتب والأدوات المتقدمة</h2>
+      <h3>الأصول الثابتة والإهلاك</h3>
+      <p>عند شراء أصل: الأصول الثابتة مدين، وحساب التمويل دائن. لا يُسجل كامل الأصل مصروفًا تشغيليًا. الإهلاك الدوري: مصروف الإهلاك مدين ومجمع الإهلاك دائن.</p>
+      <div class="formula"><span>Depreciable base = Cost − Salvage value</span></div>
+      <div class="formula"><span>Straight-line annual depreciation = Depreciable base ÷ Useful life years</span></div>
+      <div class="formula"><span>Net book value = Cost − Accumulated depreciation</span></div>
+      <p>راجع طريقة وفترة الإهلاك المعروضة قبل الاعتماد؛ لا يتجاوز مجمع الإهلاك الأساس القابل للإهلاك.</p>
+      <h3>الشيكات</h3>
+      <p>تسجيل الشيك ليس تحصيلًا نقديًا. عند تحصيل شيك وارد: البنك مدين والعملاء دائن. عند صرف شيك صادر: الموردون مدين والبنك دائن. حالات الشيك والمستند المرتبط مهمان لتجنب اعتباره نقدًا قبل التحصيل.</p>
+      <h3>الرواتب</h3>
+      <p>المسودة لا تحرك الصندوق. عند ترحيل مسير راتب مدفوع نقدًا أو بشام كاش يُسجل المصروف ويُخصم من المتوقع المناسب بالدولار وفق النموذج الحالي. عكس المسير يوقف أثره المحاسبي والنقدي عبر قيد عكسي.</p>
+      <div class="formula"><span>Net payroll = Gross earnings − Employee deductions</span></div>
+      <h3>مراكز التكلفة والموازنات والمطابقة البنكية</h3>
+      <ul>
+        <li><strong>مركز التكلفة:</strong> بُعد تحليلي للقيد، وليس حسابًا ماليًا بديلًا ولا مخزنًا.</li>
+        <li><strong>الموازنة:</strong> مقارنة المبلغ المخطط بالفعلي للحساب أو الفترة؛ الانحراف = الفعلي − الموازنة، وتفسير الإشارة يختلف بين الإيراد والمصروف.</li>
+        <li><strong>المطابقة البنكية:</strong> فرق التسوية = الرصيد البنكي بعد التعديلات − الرصيد الدفتري المطابق؛ طابق المستندات بدل تسجيل فرق مجهول.</li>
+        <li><strong>التقرير الضريبي:</strong> ضريبة المخرجات من المبيعات وضريبة المدخلات من المشتريات، والصافي = المخرجات − المدخلات وفق الفترة والقيود المعتمدة.</li>
+      </ul>
+    </section>
+
+    <section id="data" class="chapter">
+      <p class="kicker">الفصل 11</p>
+      <h2>النسخ الاحتياطي والتصدير والتحديث</h2>
+      <h3>سياسة نسخ آمنة</h3>
+      <ol class="steps">
+        <li>فعّل النسخ التلقائي واحتفظ بعدد مناسب من النسخ، وفعّل النسخ عند إغلاق الوردية.</li>
+        <li>اختر مجلدًا إضافيًا متزامنًا مثل OneDrive أو Google Drive إن توفر.</li>
+        <li>استخدم «حفظ نسخة خارج الجهاز» دوريًا. النسخة على القرص نفسه لا تحمي من عطل القرص.</li>
+        <li>اختبر الاستعادة على نسخة تجريبية؛ النسخة السليمة تُفحص ببنية SQLite وقيود سلامة وفحوص البرنامج قبل عرضها كصالحة.</li>
+      </ol>
+      <div class="warning"><strong>الاستعادة تستبدل البيانات الحالية:</strong> أنشئ نسخة أمان أولًا، وأغلق الوردية، ولا تقاطع العملية. الاستيراد يستقبل صيغة CSV المطلوبة وليس أي ملف باسم CSV.</div>
+      <h3>التصدير</h3>
+      <p>CSV مناسب للمعالجة والتدقيق، Excel لتجميع أوراق متعددة، وPDF للطباعة والمشاركة. راجع الفلاتر والفترة قبل التصدير. ملفات التصدير قد تحتوي أسماء العملاء وأرقامهم وأرقام المستندات؛ احفظها كبيانات متجر حساسة.</p>
+      <h3>التحديث والدليل المدمج</h3>
+      <p>من <strong>الإعدادات ← البيانات والنسخ الاحتياطي ← عن البرنامج</strong> يمكنك التحقق من التحديث أو فتح هذا الدليل. قاعدة البيانات خارج مجلد التثبيت، فلا يستبدل المحدّث بيانات المتجر. أغلق الوردية قبل تثبيت تحديث.</p>
+      <p>الدليل ملف PDF محلي يفتح بقارئ PDF الافتراضي في Windows، ولا يحتاج اتصالًا بالإنترنت. التحقق من التحديثات وحده يتصل بـGitHub.</p>
+    </section>
+
+    <section id="review" class="chapter">
+      <p class="kicker">الفصل 12</p>
+      <h2>المراجعة واستكشاف الأخطاء</h2>
+      <h3>مراجعة فاتورة لا تطابق توقعك</h3>
+      <ol class="steps">
+        <li>تحقق من الوحدة ومعاملها: هل أدخلت علبة أم قطعة؟</li>
+        <li>ميّز سعر الوحدة عن إجمالي البند، وراجع رسالة القسمة غير التامة إن ظهرت.</li>
+        <li>راجع وضع المفرق/الجملة والسعر الثابت SYP وسعر الصرف وخطوة التقريب.</li>
+        <li>راجع العرض أولًا ثم الخصم اليدوي؛ الخصم اليدوي لا يُحسب على الجزء الذي خصمه العرض مرة أخرى.</li>
+        <li>راجع هل الضريبة مشمولة أم مضافة، ونسبة المنتج الخاصة إن وجدت.</li>
+        <li>قارن الإجمالي في الفاتورة بالتقرير مع استخدام التاريخ والعملة ولقطة الصرف نفسها.</li>
+      </ol>
+      <h3>مراجعة فرق الصندوق</h3>
+      <ul class="checklist">
+        <li>أعد عدّ النقد حسب الفئات لكل عملة.</li>
+        <li>راجع المرتجعات الصادرة في هذه الوردية حتى لو كانت لفواتير قديمة.</li>
+        <li>راجع المصروفات والسحب والإيداع وسندات القبض والدفع والموردين والرواتب.</li>
+        <li>افصل النقد عن ShamCash والبطاقة والمحفظة والآجل والنقاط.</li>
+        <li>لا تسجل مصروفًا وهميًا لإخفاء الفرق قبل معرفة سببه.</li>
+      </ul>
+      <h3>مراجعة الحسابات</h3>
+      <ul class="checklist">
+        <li>مجموع المدين = مجموع الدائن لكل قيد ولميزان المراجعة.</li>
+        <li>الأصول = الالتزامات + حقوق الملكية + الأرباح الجارية.</li>
+        <li>ذمم العميل والمورد في التقرير تطابق كشف الطرف والمستندات المفتوحة.</li>
+        <li>COGS لا يتغير في فاتورة قديمة عند شراء جديد؛ لقطة التكلفة محفوظة.</li>
+        <li>قيمة المخزون موضحة الطريقة: تكلفة حالية تقريبية أم FIFO تقديري.</li>
+        <li>الفترة المقفلة لا تُعدّل بأثر رجعي؛ استخدم قيدًا في فترة مفتوحة وفق سياسة المنشأة.</li>
+      </ul>
+      <h3>إذا تعذر فتح الدليل</h3>
+      <p>تأكد من وجود قارئ PDF افتراضي في Windows، ثم أعد تشغيل البرنامج. إذا استمرت المشكلة أعد تثبيت الإصدار نفسه فوق الحالي؛ بيانات المتجر ليست داخل مجلد التثبيت. خذ نسخة احتياطية قبل أي إجراء آخر.</p>
+    </section>
+
+    <section id="terms" class="chapter">
+      <p class="kicker">الفصل 13</p>
+      <h2>مسرد المصطلحات والاختصارات</h2>
+      <table>
+        <thead><tr><th>المصطلح</th><th>التعريف المستخدم في برهومنز</th></tr></thead>
+        <tbody>
+          <tr><td>الوحدة الصغرى (Minor unit)</td><td>أصغر وحدة حسابية صحيحة؛ السنت للدولار والليرة الصحيحة لـSYP في النموذج الحالي.</td></tr>
+          <tr><td>نقطة الأساس (bp)</td><td>جزء من مئة من نقطة مئوية: 100 نقطة = 1%.</td></tr>
+          <tr><td>سعر الوحدة</td><td>سعر وحدة البيع المختارة قبل ضربها بالكمية.</td></tr>
+          <tr><td>إجمالي البند</td><td>الكمية × سعر الوحدة قبل الخصم، أو الإجمالي الذي يحوله البرنامج إلى سعر وحدة عند الإدخال المباشر.</td></tr>
+          <tr><td>صافي البند</td><td>قيمة البند بعد حصته من العرض والخصم اليدوي، مع الضريبة غير المشمولة عند عرض المستحق.</td></tr>
+          <tr><td>الضريبة المشمولة</td><td>جزء مستخرج من السعر النهائي؛ لا يضاف إليه مرة ثانية.</td></tr>
+          <tr><td>الضريبة غير المشمولة</td><td>مبلغ يضاف إلى صافي البيع بعد الخصم.</td></tr>
+          <tr><td>COGS</td><td>تكلفة البضاعة المباعة: كمية الوحدات الأساسية المباعة × لقطة تكلفتها.</td></tr>
+          <tr><td>التكلفة الواصلة (Landed cost)</td><td>تكاليف الشحن والتخليص ونحوها الموزعة على البنود، منفصلة عن ذمة المورد في النموذج الحالي.</td></tr>
+          <tr><td>FIFO</td><td>الوارد أولًا صادر أولًا: استهلاك طبقات التكلفة الأقدم قبل الأحدث.</td></tr>
+          <tr><td>AR</td><td>ذمم العملاء المدينة؛ المبالغ المستحقة للمنشأة على العملاء.</td></tr>
+          <tr><td>AP</td><td>ذمم الموردين الدائنة؛ المبالغ المستحقة للموردين.</td></tr>
+          <tr><td>العهدة الافتتاحية</td><td>النقد الموجود في الدرج عند فتح الوردية قبل مبيعاتها.</td></tr>
+          <tr><td>فرق الصندوق</td><td>النقد المعدود − النقد المتوقع؛ موجب زيادة وسالب عجز.</td></tr>
+          <tr><td>القيد العكسي</td><td>قيد جديد يبدل مدين ودائن لإلغاء أثر قيد سابق مع حفظ مسار التدقيق.</td></tr>
+          <tr><td>مجمل الربح</td><td>صافي الإيراد − تكلفة البضاعة المباعة.</td></tr>
+          <tr><td>صافي الدخل</td><td>إجمالي الإيرادات − إجمالي المصروفات، بما فيها COGS.</td></tr>
+          <tr><td>تاريخ العمل</td><td>اليوم المحسوب بمنطقة المتجر الزمنية والمرتبط بالمستند، مستقل عن عرض UTC.</td></tr>
+        </tbody>
+      </table>
+      <div class="success"><strong>قاعدة أخيرة:</strong> راجع المستند المصدر قبل تعديل أي رقم، وخذ نسخة احتياطية قبل الاستعادة أو الاستيراد أو إعادة التعيين. الحسابات الدقيقة تبدأ من وحدة صحيحة وتكلفة صحيحة وسعر صرف صحيح وقيد متوازن.</div>
+      <p class="footer-note">برهومنز 5.3.0 · دليل العمل والمحاسبة · هذا المستند يشرح منطق البرنامج الحالي، ولا يستبدل المتطلبات الضريبية أو القانونية المعتمدة في بلد المنشأة.</p>
+    </section>
+  </main>
+</body>
+</html>

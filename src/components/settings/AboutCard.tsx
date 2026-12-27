@@ -3,9 +3,11 @@
  * check/install (shared `updates.ts` state), keyboard shortcuts, and the
  * local-only note.
  */
-import { Download, RefreshCw } from 'lucide-react'
+import { useState } from 'react'
+import { BookOpen, Download, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge, Button, Card } from '../kit'
+import { openUserGuide } from '../../lib/guide'
 import { BrandMark } from '../BrandMark'
 import { APP_VERSION } from '../../lib/version'
 import {
@@ -22,6 +24,7 @@ export function AboutCard({ s }: { s: SettingsStrings }) {
   const update = useUpdateState()
   const shiftOpen = useShiftOpen()
   const desktop = isDesktopShell()
+  const [guideOpening, setGuideOpening] = useState(false)
 
   const busy =
     update.phase === 'checking' ||
@@ -55,6 +58,14 @@ export function AboutCard({ s }: { s: SettingsStrings }) {
     void installUpdate()
   }
 
+  async function handleOpenGuide(): Promise<void> {
+    if (guideOpening) return
+    setGuideOpening(true)
+    const opened = await openUserGuide()
+    setGuideOpening(false)
+    if (!opened) toast.error(s.data.guideOpenFailed)
+  }
+
   const shortcuts: Array<{ keys: string; label: string }> = [
     { keys: 'F2', label: s.data.shortcutPos },
     { keys: 'F3', label: s.data.shortcutProducts },
@@ -79,6 +90,22 @@ export function AboutCard({ s }: { s: SettingsStrings }) {
         <Badge tone="accent" className="num">
           {fill(s.data.aboutVersion, { version: APP_VERSION })}
         </Badge>
+      </div>
+
+      {/* Bundled offline guide */}
+      <div className="mt-4 border-t border-line pt-4">
+        <h3 className="font-display text-sm font-semibold text-ink">{s.data.guideTitle}</h3>
+        <p className="mt-1 text-xs text-muted">{s.data.guideSubtitle}</p>
+        <Button
+          className="mt-3"
+          variant="secondary"
+          size="sm"
+          loading={guideOpening}
+          icon={<BookOpen className="size-4" />}
+          onClick={() => void handleOpenGuide()}
+        >
+          {guideOpening ? s.data.guideOpening : s.data.openGuide}
+        </Button>
       </div>
 
       {/* Updates */}

@@ -1,4 +1,4 @@
-# Barhomnz برهومنز — v5.2.0
+# Barhomnz برهومنز — v5.3.0
 
 نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
@@ -6,6 +6,24 @@
 A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 5.3.0
+
+- **Smoother, quieter motion:** one exponential deceleration system for dialogs, drawers, view entrances and staggered
+  lists; shorter hover/press feedback, capped stagger delays, bounded backdrop blur, RTL-aware drawers, and intentional
+  reduced-motion fades with decorative chart motion disabled.
+- **Accounting/math audit:** 34 focused accounting, pricing, inventory, tax, shift and reporting files (331 tests) plus
+  the full 1,001-test unit suite pass. Real API integrations add 3,413 passing checks. A confirmed purchase posting
+  date bug was fixed: store-local receipt dates no longer become the previous UTC accounting day. The audit scope and
+  known valuation limitations are recorded in `docs/ACCOUNTING-AUDIT-5.3.0-ar.md`.
+- **Correct valuation terminology:** the former “weighted average” option is now labelled **Current cost / التكلفة الحالية**,
+  because the report calculates quantity × current product cost rather than a moving weighted average. No ledger or
+  calculation behavior changed.
+- **New offline Arabic PDF guide:** 19 pages covering POS, exact line totals, units, tax math, purchases, COGS, shifts,
+  double entry, reports, troubleshooting and a terminology glossary. Open it from **Settings → Data & Backup → About →
+  Open user guide PDF**. The PDF is bundled in the installer and the legacy `docs/USER-GUIDE-ar.pdf` URL is kept in sync.
+- **Verification:** 112 unit test files / 1,001 tests and 4 Playwright browser flows pass, including guide opening and
+  reduced-motion behavior; Rust `cargo check`, UI build, server build and resource staging pass. No database schema changes.
 
 ## What's new in 5.2.0
 
