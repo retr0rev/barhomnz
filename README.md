@@ -1,4 +1,4 @@
-# Barhomnz برهومنز — v5.1.2
+# Barhomnz برهومنز — v5.2.0
 
 نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
@@ -6,6 +6,19 @@
 A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 5.2.0
+
+- **Expanded POS cart:** a near-fullscreen order view shows every selected product with larger controls for quantity,
+  selling unit, prices and removal, plus checkout from the same view.
+- **Direct line-total entry:** enter either the unit price or the whole line total and keep both fields synchronized —
+  3 pieces for $9 becomes $3/piece automatically. Quantity edits preserve the valid unit price and recalculate the total.
+- **Exact money validation:** non-divisible totals show a clear error instead of silently rounding; invalid carts cannot
+  be held or checked out, while valid total-entered carts survive hold → resume.
+- **Accessibility:** price errors are linked to their inputs, the expanded view isolates the background, and modal
+  descriptions are exposed through `aria-describedby`; Arabic and English strings are included.
+- **Verification:** 997 unit tests and 3 Playwright browser flows pass, including expanded/compact total entry and the
+  existing sale → refund → backup → restore flow. No database schema changes. See `docs/release-5.2.0-ar.md`.
 
 ## What's new in 5.1.2
 

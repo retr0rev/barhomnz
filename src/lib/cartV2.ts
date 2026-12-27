@@ -35,6 +35,19 @@ export interface PosLine {
   unitPriceMinor: number | null
 }
 
+/**
+ * Convert a directly entered line total into the integer unit price stored by
+ * the sales contract. Returns `null` rather than silently rounding when the
+ * total cannot be divided exactly by the quantity.
+ */
+export function unitPriceFromTotalMinor(totalMinor: number, qty: number): number | null {
+  if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return null
+  if (!Number.isSafeInteger(qty) || qty <= 0) return null
+  if (totalMinor % qty !== 0) return null
+  const unitPrice = totalMinor / qty
+  return Number.isSafeInteger(unitPrice) && unitPrice > 0 ? unitPrice : null
+}
+
 /** Invoice-level discount in the payment currency. */
 export type DiscountState =
   | { kind: 'percent'; percent: number }

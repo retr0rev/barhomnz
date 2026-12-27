@@ -75,6 +75,7 @@ export function Modal({
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const descriptionId = useId()
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const dismissibleRef = useRef(dismissible)
@@ -132,6 +133,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
+        aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
           'relative z-10 flex max-h-[92vh] w-full animate-scale-in flex-col overflow-hidden rounded-card border border-line bg-surface text-ink shadow-overlay outline-none',
@@ -154,7 +156,7 @@ export function Modal({
                   </h2>
                 ) : null}
                 {description ? (
-                  <p className="mt-1 text-xs text-muted">{description}</p>
+                  <p id={descriptionId} className="mt-1 text-xs text-muted">{description}</p>
                 ) : null}
               </div>
             </div>

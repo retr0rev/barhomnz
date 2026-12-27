@@ -23,6 +23,7 @@ import {
   ChevronDown,
   CircleCheck,
   History,
+  Maximize2,
   Minus,
   Monitor,
   PauseCircle,
@@ -67,6 +68,7 @@ import {
   resolveBasePrices,
   resolveUnitPriceMinor,
   unitOptionsForLine,
+  unitPriceFromTotalMinor,
   type DiscountState,
   type PosLine,
   type PricingMode,
@@ -210,7 +212,8 @@ function saleChangeMinorOf(sale: SaleDtoV2): number {
     : 0
 }
 
-type IssueCode = 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST'
+type PriceEntryMode = 'unit' | 'total'
+type IssueCode = 'PRICE_REQUIRED' | 'PRICE_NOT_ABOVE_COST' | 'PRICE_TOTAL_NOT_DIVISIBLE'
 
 function QtyStepper({
   value,
@@ -301,9 +304,13 @@ function CartLineRow({
   floorMinor,
   issue,
   priceText,
+  totalPriceText,
+  priceMode,
+  expanded = false,
   promoDiscountMinor,
   promoName,
   onPriceChange,
+  onTotalPriceChange,
   onUnitChange,
   onQtyChange,
   onRemove,
@@ -314,9 +321,13 @@ function CartLineRow({
   floorMinor: number | null
   issue: IssueCode | null
   priceText: string
+  totalPriceText: string
+  priceMode: PriceEntryMode
+  expanded?: boolean
   promoDiscountMinor: number
   promoName: string | null
   onPriceChange: (text: string) => void
+  onTotalPriceChange: (text: string) => void
   onUnitChange: (unit: ProductUnit) => void
   onQtyChange: (qty: number) => void
   onRemove: () => void
@@ -330,6 +341,134 @@ function CartLineRow({
   const lineTotal =
     line.unitPriceMinor !== null ? line.qty * line.unitPriceMinor : null
   const symbol = CURRENCY_META[currency].symbol
+  const issueText =
+    issue === null
+      ? null
+      : issue === 'PRICE_TOTAL_NOT_DIVISIBLE'
+        ? fill(s.cart.issueTotalNotDivisible, { qty: formatQty(line.qty, lang) })
+        : issue === 'PRICE_REQUIRED'
+          ? s.cart.issuePriceRequired
+          : s.cart.issuePriceNotAboveCost
+  const expandedIssueId = `cart-line-${product.id}-expanded-issue`
+  const compactIssueId = `cart-line-${product.id}-compact-issue`
+
+  if (expanded) {
+    return (
+      <div className="border-b border-line last:border-b-0">
+        <div className="grid min-w-[1040px] grid-cols-[minmax(240px,1.4fr)_180px_170px_190px_130px_40px] items-center gap-4 px-6 py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            {product.hasImage ? (
+              <img
+                src={productImageUrl(product.id, product.imageUpdatedAt)}
+                alt=""
+                loading="lazy"
+                className="size-12 shrink-0 rounded-control object-cover"
+              />
+            ) : (
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-control bg-surface-2 text-muted">
+                <CategoryIcon name={product.categoryIcon} className="size-5" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="line-clamp-2 text-sm font-semibold text-ink">{name}</p>
+              <p className="mt-1 truncate text-xs text-muted" dir="ltr">{product.sku}</p>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-start gap-2">
+            <Select
+              value={line.unit}
+              onChange={(e) => onUnitChange(e.target.value as ProductUnit)}
+              aria-label={fill(s.cart.unitAria, { name })}
+              wrapperClassName="w-full"
+              className="h-9 w-full ps-3 pe-8 text-xs font-medium"
+            >
+              {options.map((option) => (
+                <option key={option.unit} value={option.unit}>
+                  {UNIT_LABELS[option.unit][lang]}
+                </option>
+              ))}
+            </Select>
+            <QtyStepper
+              value={line.qty}
+              max={maxQty}
+              ariaLabel={fill(s.cart.qtyAria, { name })}
+              onChange={onQtyChange}
+            />
+          </div>
+
+          <Input
+            type="text"
+            inputMode="decimal"
+            dir="ltr"
+            autoComplete="off"
+            aria-label={fill(s.cart.priceAria, { name })}
+            aria-describedby={issueText !== null ? expandedIssueId : undefined}
+            invalid={issue !== null && issue !== 'PRICE_TOTAL_NOT_DIVISIBLE'}
+            value={priceText}
+            onChange={(e) => onPriceChange(e.target.value)}
+            placeholder={s.cart.pricePlaceholder}
+            trailing={<span className="text-xs font-medium text-muted">{symbol}</span>}
+            wrapperClassName="w-full"
+            className="num h-10 pe-8 text-end text-sm font-semibold"
+          />
+
+          <Input
+            type="text"
+            inputMode="decimal"
+            dir="ltr"
+            autoComplete="off"
+            aria-label={fill(s.cart.totalPriceAria, { name })}
+            aria-describedby={issueText !== null ? expandedIssueId : undefined}
+            invalid={issue !== null}
+            value={totalPriceText}
+            onChange={(e) => onTotalPriceChange(e.target.value)}
+            placeholder={s.cart.totalPricePlaceholder}
+            trailing={<span className="text-xs font-medium text-muted">{symbol}</span>}
+            wrapperClassName="w-full"
+            className="num h-10 pe-8 text-end text-sm font-semibold"
+          />
+
+          <span className="num text-end text-base font-semibold text-ink">
+            {lineTotal !== null ? formatMoney(lineTotal, currency, lang) : '—'}
+          </span>
+
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={fill(s.cart.removeAria, { name })}
+            title={s.cart.removeTitle}
+            className="flex size-9 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-danger-soft hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        {floorMinor !== null || issueText !== null || promoDiscountMinor > 0 ? (
+          <div className="flex min-w-[1040px] flex-wrap items-center gap-x-6 gap-y-1 px-6 pb-4 text-xs">
+            {floorMinor !== null ? (
+              <p className="text-muted">
+                {fill(s.cart.floorHint, {
+                  price: formatMoney(floorMinor, currency, lang),
+                  unit: unitLabel,
+                })}
+              </p>
+            ) : null}
+            {issueText !== null ? (
+              <p id={expandedIssueId} role="alert" className="font-medium text-danger">{issueText}</p>
+            ) : null}
+            {promoDiscountMinor > 0 ? (
+              <p className="truncate font-medium text-accent" title={promoName ?? undefined}>
+                {fill(s.cart.promoLine, {
+                  amount: formatMoney(-promoDiscountMinor, currency, lang),
+                })}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    )
+  }
 
   return (
     <div className="flex gap-3 border-b border-line py-4 last:border-b-0">
@@ -378,11 +517,16 @@ function CartLineRow({
             inputMode="decimal"
             dir="ltr"
             autoComplete="off"
-            aria-label={fill(s.cart.priceAria, { name })}
+            aria-label={fill(priceMode === 'unit' ? s.cart.priceAria : s.cart.totalPriceAria, { name })}
+            aria-describedby={issueText !== null ? compactIssueId : undefined}
             invalid={issue !== null}
-            value={priceText}
-            onChange={(e) => onPriceChange(e.target.value)}
-            placeholder={s.cart.pricePlaceholder}
+            value={priceMode === 'unit' ? priceText : totalPriceText}
+            onChange={(e) =>
+              priceMode === 'unit'
+                ? onPriceChange(e.target.value)
+                : onTotalPriceChange(e.target.value)
+            }
+            placeholder={priceMode === 'unit' ? s.cart.pricePlaceholder : s.cart.totalPricePlaceholder}
             trailing={<span className="text-xs font-medium text-muted">{symbol}</span>}
             wrapperClassName="min-w-0 flex-1"
             className="num h-8 pe-8 text-end text-xs font-medium"
@@ -397,11 +541,9 @@ function CartLineRow({
             })}
           </p>
         ) : null}
-        {issue !== null ? (
-          <p className="mt-1 text-xs font-medium text-danger">
-            {issue === 'PRICE_REQUIRED'
-              ? s.cart.issuePriceRequired
-              : s.cart.issuePriceNotAboveCost}
+        {issueText !== null ? (
+          <p id={compactIssueId} role="alert" className="mt-1 text-xs font-medium text-danger">
+            {issueText}
           </p>
         ) : null}
         {promoDiscountMinor > 0 ? (
@@ -457,6 +599,8 @@ export default function PosPage() {
 
   const [lines, setLines] = useState<PosLine[]>([])
   const [priceTexts, setPriceTexts] = useState<Record<number, string>>({})
+  const [totalPriceTexts, setTotalPriceTexts] = useState<Record<number, string>>({})
+  const [priceMode, setPriceMode] = useState<PriceEntryMode>('unit')
   const [discount, setDiscount] = useState<DiscountState>(null)
   const [note, setNote] = useState('')
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerDto | null>(null)
@@ -475,6 +619,7 @@ export default function PosPage() {
   const [favoritesOnly, setFavoritesOnly] = useState(false)
 
   const [discountOpen, setDiscountOpen] = useState(false)
+  const [cartExpandedOpen, setCartExpandedOpen] = useState(false)
   const [heldOpen, setHeldOpen] = useState(false)
   const [holdOpen, setHoldOpen] = useState(false)
   const [holdLabel, setHoldLabel] = useState('')
@@ -748,6 +893,7 @@ export default function PosPage() {
 
   const anyModal =
     discountOpen ||
+    cartExpandedOpen ||
     heldOpen ||
     holdOpen ||
     paymentOpen ||
@@ -815,6 +961,39 @@ export default function PosPage() {
     setPriceTexts((previous) => ({ ...previous, [productId]: text }))
   }
 
+  const setTotalPriceTextFor = (productId: number, text: string) => {
+    setTotalPriceTexts((previous) => ({ ...previous, [productId]: text }))
+  }
+
+  const setLinePriceTexts = (
+    productId: number,
+    unitPriceMinor: number | null,
+    qty: number,
+    code: CurrencyCode = currency,
+  ) => {
+    setPriceTextFor(productId, unitPriceMinor !== null ? toMajorInput(unitPriceMinor, code) : '')
+    const totalMinor = unitPriceMinor !== null ? unitPriceMinor * qty : null
+    setTotalPriceTextFor(
+      productId,
+      totalMinor !== null && Number.isSafeInteger(totalMinor)
+        ? toMajorInput(totalMinor, code)
+        : '',
+    )
+  }
+
+  const totalPriceIssueFor = (line: PosLine): IssueCode | null => {
+    const text = totalPriceTexts[line.productId] ?? ''
+    if (text.trim() === '') return null
+    const parsed = parseMoneyInput(text, currency)
+    if (!Number.isFinite(parsed) || parsed <= 0) return null
+    return unitPriceFromTotalMinor(parsed, line.qty) === null
+      ? 'PRICE_TOTAL_NOT_DIVISIBLE'
+      : null
+  }
+
+  const issueForLine = (line: PosLine, floorMinor: number | null): IssueCode | null =>
+    totalPriceIssueFor(line) ?? priceIssue(line.unitPriceMinor, floorMinor)
+
   const addProduct = (product: ProductSummary, addQty = 1) => {
     const name = productName(product)
     if (product.onHand <= 0) {
@@ -833,10 +1012,18 @@ export default function PosPage() {
         )
         return
       }
+      const nextQty = Math.min(maxQty, existing.qty + addQty)
+      const nextUnitPrice = existing.unitPriceMinor
+      if (nextUnitPrice !== null) {
+        const nextTotal = nextUnitPrice * nextQty
+        if (Number.isSafeInteger(nextTotal)) {
+          setTotalPriceTextFor(product.id, toMajorInput(nextTotal, currency))
+        }
+      }
       setLines((previous) =>
         previous.map((line) =>
           line.productId === product.id
-            ? { ...line, qty: Math.min(maxQty, line.qty + addQty) }
+            ? { ...line, qty: nextQty, unitPriceMinor: nextUnitPrice }
             : line,
         ),
       )
@@ -859,22 +1046,30 @@ export default function PosPage() {
         ? previous
         : [...previous, { productId: product.id, qty, unit, unitPriceMinor: defaultPrice }],
     )
-    setPriceTexts((previous) => ({
-      ...previous,
-      [product.id]: defaultPrice !== null ? toMajorInput(defaultPrice, currency) : '',
-    }))
+    setLinePriceTexts(product.id, defaultPrice, qty)
   }
 
   const setLineQty = (productId: number, qty: number) => {
     const product = productsById.get(productId)
-    if (!product) return
+    const current = lines.find((line) => line.productId === productId)
+    if (!product || !current) return
+    const maxQty = Math.max(1, maxQtyInUnit(product, current.unit))
+    const nextQty = Math.min(Math.max(Math.trunc(qty), 1), maxQty)
+    if (nextQty === current.qty) return
+
+    const nextUnitPrice = current.unitPriceMinor
+    if (nextUnitPrice !== null) {
+      const nextTotal = nextUnitPrice * nextQty
+      if (Number.isSafeInteger(nextTotal)) {
+        setTotalPriceTextFor(productId, toMajorInput(nextTotal, currency))
+      }
+    }
     setLines((previous) =>
-      previous.map((line) => {
-        if (line.productId !== productId) return line
-        const maxQty = Math.max(1, maxQtyInUnit(product, line.unit))
-        const next = Math.min(Math.max(Math.trunc(qty), 1), maxQty)
-        return next === line.qty ? line : { ...line, qty: next }
-      }),
+      previous.map((line) =>
+        line.productId === productId
+          ? { ...line, qty: nextQty, unitPriceMinor: nextUnitPrice }
+          : line,
+      ),
     )
   }
 
@@ -887,33 +1082,79 @@ export default function PosPage() {
       return
     }
     const nextPrice = resolveUnitPriceMinor(product, newUnit, currency, pricingOptions)
+    const currentQty = lines.find((line) => line.productId === productId)?.qty ?? 1
+    const nextQty = Math.min(currentQty, maxQty)
     setLines((previous) =>
       previous.map((line) =>
         line.productId === productId
           ? {
               ...line,
               unit: newUnit,
-              qty: Math.min(line.qty, maxQty),
+              qty: nextQty,
               unitPriceMinor: nextPrice,
             }
           : line,
       ),
     )
-    setPriceTextFor(productId, nextPrice !== null ? toMajorInput(nextPrice, currency) : '')
+    setLinePriceTexts(productId, nextPrice, nextQty)
   }
 
   const handlePriceChange = (productId: number, text: string) => {
     setPriceTextFor(productId, text)
+    const line = lines.find((entry) => entry.productId === productId)
     let minor: number | null = null
     if (text.trim() !== '') {
       const parsed = parseMoneyInput(text, currency)
       minor = Number.isFinite(parsed) && parsed > 0 ? parsed : null
     }
+    const totalMinor = minor !== null && line ? minor * line.qty : null
+    setTotalPriceTextFor(
+      productId,
+      totalMinor !== null && Number.isSafeInteger(totalMinor)
+        ? toMajorInput(totalMinor, currency)
+        : '',
+    )
     setLines((previous) =>
       previous.map((line) =>
         line.productId === productId ? { ...line, unitPriceMinor: minor } : line,
       ),
     )
+  }
+
+  const handleTotalPriceChange = (productId: number, text: string) => {
+    setTotalPriceTextFor(productId, text)
+    const line = lines.find((entry) => entry.productId === productId)
+    let unitPriceMinor: number | null = null
+    if (line && text.trim() !== '') {
+      const parsedTotal = parseMoneyInput(text, currency)
+      unitPriceMinor =
+        Number.isFinite(parsedTotal) && parsedTotal > 0
+          ? unitPriceFromTotalMinor(parsedTotal, line.qty)
+          : null
+    }
+    setPriceTextFor(
+      productId,
+      unitPriceMinor !== null ? toMajorInput(unitPriceMinor, currency) : '',
+    )
+    setLines((previous) =>
+      previous.map((entry) =>
+        entry.productId === productId ? { ...entry, unitPriceMinor } : entry,
+      ),
+    )
+  }
+
+  const handlePriceEntryModeChange = (nextMode: PriceEntryMode) => {
+    setPriceMode(nextMode)
+    if (nextMode !== 'unit') return
+    // Do not carry a hidden line-total error into the unit-price editor.
+    // The line stays unpriced until the cashier enters a visible valid value.
+    setTotalPriceTexts((previous) => {
+      const next = { ...previous }
+      for (const line of lines) {
+        if (line.unitPriceMinor === null) next[line.productId] = ''
+      }
+      return next
+    })
   }
 
   const removeLine = (productId: number) => {
@@ -924,11 +1165,18 @@ export default function PosPage() {
       delete next[productId]
       return next
     })
+    setTotalPriceTexts((previous) => {
+      if (!(productId in previous)) return previous
+      const next = { ...previous }
+      delete next[productId]
+      return next
+    })
   }
 
   const resetCart = () => {
     setLines([])
     setPriceTexts({})
+    setTotalPriceTexts({})
     setDiscount(null)
     setNote('')
     setQuery('')
@@ -945,11 +1193,18 @@ export default function PosPage() {
     })
     setLines(nextLines)
     const nextTexts: Record<number, string> = {}
+    const nextTotalTexts: Record<number, string> = {}
     for (const line of nextLines) {
       nextTexts[line.productId] =
         line.unitPriceMinor !== null ? toMajorInput(line.unitPriceMinor, nextCurrency) : ''
+      const totalMinor = line.unitPriceMinor !== null ? line.unitPriceMinor * line.qty : null
+      nextTotalTexts[line.productId] =
+        totalMinor !== null && Number.isSafeInteger(totalMinor)
+          ? toMajorInput(totalMinor, nextCurrency)
+          : ''
     }
     setPriceTexts(nextTexts)
+    setTotalPriceTexts(nextTotalTexts)
   }
 
   const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
@@ -977,29 +1232,34 @@ export default function PosPage() {
 
   /* ---------------------------- checkout ---------------------------- */
 
-  const openPayment = () => {
-    if (lines.length === 0) return
+  const openPayment = (): boolean => {
+    if (lines.length === 0) return false
     if (currency !== 'USD' && rate === null) {
       toast.error(s.errors.rateNotSet)
-      return
+      return false
     }
     for (const line of lines) {
       const product = productsById.get(line.productId)
       if (!product) {
         toast.error(s.errors.productNotFound)
-        return
+        return false
       }
       const floorMinor = unitPriceFloorMinor(product, line.unit, currency, effectiveRate)
-      if (priceIssue(line.unitPriceMinor, floorMinor) !== null) {
+      if (issueForLine(line, floorMinor) !== null) {
         toast.error(s.cart.checkoutPriceIssueToast)
-        return
+        return false
       }
     }
     if (totals.totalDueMinor <= 0) {
       toast.error(s.cart.zeroTotalToast)
-      return
+      return false
     }
     setPaymentOpen(true)
+    return true
+  }
+
+  const openExpandedPayment = () => {
+    if (openPayment()) setCartExpandedOpen(false)
   }
 
   const closePayment = () => {
@@ -1070,6 +1330,10 @@ export default function PosPage() {
 
   const openHoldModal = () => {
     if (lines.length === 0) return
+    if (cartHasPriceIssues) {
+      toast.error(s.cart.checkoutPriceIssueToast)
+      return
+    }
     setHoldLabel(`${s.held.defaultLabel} ${held.length + 1}`)
     setHoldOpen(true)
   }
@@ -1189,12 +1453,19 @@ export default function PosPage() {
     }
 
     const nextTexts: Record<number, string> = {}
+    const nextTotalTexts: Record<number, string> = {}
     for (const line of nextLines) {
       nextTexts[line.productId] =
         line.unitPriceMinor !== null ? toMajorInput(line.unitPriceMinor, targetCurrency) : ''
+      const totalMinor = line.unitPriceMinor !== null ? line.unitPriceMinor * line.qty : null
+      nextTotalTexts[line.productId] =
+        totalMinor !== null && Number.isSafeInteger(totalMinor)
+          ? toMajorInput(totalMinor, targetCurrency)
+          : ''
     }
     setLines(nextLines)
     setPriceTexts(nextTexts)
+    setTotalPriceTexts(nextTotalTexts)
     setDiscount(payload.discount)
     setCurrency(targetCurrency)
     setNote(payload.note)
@@ -1280,6 +1551,12 @@ export default function PosPage() {
 
   const productsReady = productsLoad.data !== null
   const checkoutSymbol = CURRENCY_META[currency].symbol
+  const cartHasPriceIssues = lines.some((line) => {
+    const product = productsById.get(line.productId)
+    if (!product) return true
+    const floorMinor = unitPriceFloorMinor(product, line.unit, currency, effectiveRate)
+    return issueForLine(line, floorMinor) !== null
+  })
   const discountButtonLabel =
     discount !== null
       ? discount.kind === 'percent'
@@ -1290,7 +1567,11 @@ export default function PosPage() {
       : s.cart.discountAdd
 
   return (
-    <div className="flex h-full min-h-0 gap-4 p-4 sm:p-6">
+    <div
+      className="flex h-full min-h-0 gap-4 p-4 sm:p-6"
+      aria-hidden={cartExpandedOpen || undefined}
+      inert={cartExpandedOpen}
+    >
       <section className="flex min-w-0 flex-1 flex-col">
         <PageHeader
           title={s.pos.title}
@@ -1670,9 +1951,19 @@ export default function PosPage() {
               <Button
                 variant="secondary"
                 size="icon-sm"
+                aria-label={s.cart.expandAria}
+                title={s.cart.expandTitle}
+                onClick={() => setCartExpandedOpen(true)}
+                className="text-muted"
+              >
+                <Maximize2 className="size-4" />
+              </Button>
+              <Button
+                variant="secondary"
+                size="icon-sm"
                 aria-label={s.cart.holdAria}
                 title={s.cart.holdTitle}
-                disabled={lines.length === 0}
+                disabled={lines.length === 0 || cartHasPriceIssues}
                 onClick={openHoldModal}
                 className="text-muted"
               >
@@ -1757,6 +2048,19 @@ export default function PosPage() {
             />
           </div>
 
+          <div className="flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-3">
+            <span className="text-xs font-medium text-muted">{s.cart.priceModeLabel}</span>
+            <Segmented
+              size="sm"
+              value={priceMode}
+              onChange={(value) => handlePriceEntryModeChange(value as PriceEntryMode)}
+              options={[
+                { value: 'unit', label: s.cart.priceModeUnit, title: s.cart.priceModeUnitTitle },
+                { value: 'total', label: s.cart.priceModeTotal, title: s.cart.priceModeTotalTitle },
+              ]}
+            />
+          </div>
+
           <div className="flex min-h-0 flex-1 flex-col">
             <div
               ref={cartScrollRef}
@@ -1796,7 +2100,7 @@ export default function PosPage() {
                   currency,
                   effectiveRate,
                 )
-                const issue = priceIssue(line.unitPriceMinor, floorMinor)
+                const issue = issueForLine(line, floorMinor)
                 const priced = totals.lines[index]
                 const matchesLine = priced !== undefined && priced.productId === line.productId
                 return (
@@ -1808,9 +2112,12 @@ export default function PosPage() {
                     floorMinor={floorMinor}
                     issue={issue}
                     priceText={priceTexts[line.productId] ?? ''}
+                    totalPriceText={totalPriceTexts[line.productId] ?? ''}
+                    priceMode={priceMode}
                     promoDiscountMinor={matchesLine ? priced.promoDiscountMinor : 0}
                     promoName={matchesLine ? priced.promotionName : null}
                     onPriceChange={(text) => handlePriceChange(line.productId, text)}
+                    onTotalPriceChange={(text) => handleTotalPriceChange(line.productId, text)}
                     onUnitChange={(unit) => handleUnitChange(line.productId, unit)}
                     onQtyChange={(qty) => setLineQty(line.productId, qty)}
                     onRemove={() => removeLine(line.productId)}
@@ -1966,6 +2273,109 @@ export default function PosPage() {
           </div>
         </div>
       </aside>
+
+      <Modal
+        open={cartExpandedOpen}
+        onClose={() => setCartExpandedOpen(false)}
+        title={s.cart.expandedTitle}
+        description={s.cart.expandedDescription}
+        icon={<ShoppingCart className="size-5" />}
+        size="3xl"
+        className="h-[calc(100dvh-2rem)] max-h-[calc(100dvh-2rem)] max-w-none sm:h-[calc(100dvh-3rem)] sm:max-h-[calc(100dvh-3rem)]"
+        bodyClassName="flex min-h-0 flex-col overflow-hidden p-0 sm:p-0"
+        footerClassName="items-center justify-between"
+        footer={
+          <>
+            <div className="flex items-center gap-4">
+              <Badge tone="neutral">{formatItemCount(totals.itemCount, lang)}</Badge>
+              <div>
+                <p className="text-xs text-muted">{s.cart.total}</p>
+                <p className="num font-display text-xl font-semibold text-ink">
+                  {formatMoney(totals.totalDueMinor, currency, lang)}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" onClick={() => setCartExpandedOpen(false)}>
+                {s.common.close}
+              </Button>
+              <Button
+                icon={<CircleCheck className="size-4" />}
+                disabled={lines.length === 0 || cartHasPriceIssues}
+                onClick={openExpandedPayment}
+                aria-label={s.cart.expandedCheckoutAria}
+              >
+                {s.cart.checkout}
+              </Button>
+            </div>
+          </>
+        }
+      >
+        <div className="border-b border-line bg-surface px-6 py-3 text-xs text-muted">
+          {s.cart.expandedPriceHint}
+        </div>
+        <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+          <div className="sticky top-0 z-10 grid min-w-[1040px] grid-cols-[minmax(240px,1.4fr)_180px_170px_190px_130px_40px] items-center gap-4 border-b border-line bg-surface-2 px-6 py-3 text-xs font-medium text-muted">
+            <span>{s.cart.expandedProductColumn}</span>
+            <span>{s.cart.expandedUnitQtyColumn}</span>
+            <span>{s.cart.priceModeUnit}</span>
+            <span>{s.cart.priceModeTotal}</span>
+            <span className="text-end">{s.cart.expandedTotalColumn}</span>
+            <span className="sr-only">{s.cart.removeTitle}</span>
+          </div>
+          {lines.length === 0 ? (
+            <EmptyState
+              icon={<ShoppingCart className="size-5" />}
+              title={s.cart.emptyTitle}
+              description={s.cart.emptyDesc}
+              className="py-16"
+            />
+          ) : (
+            lines.map((line, index) => {
+              const product = productsById.get(line.productId)
+              if (!product) {
+                return (
+                  <div key={line.productId} className="flex min-w-[1040px] items-center justify-between gap-4 border-b border-line px-6 py-4 text-sm text-muted last:border-b-0">
+                    <span>{s.errors.productNotFound}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeLine(line.productId)}
+                      aria-label={s.cart.removeTitle}
+                      className="flex size-9 items-center justify-center rounded-control text-muted hover:bg-danger-soft hover:text-danger"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                )
+              }
+              const floorMinor = unitPriceFloorMinor(product, line.unit, currency, effectiveRate)
+              const priced = totals.lines[index]
+              const matchesLine = priced !== undefined && priced.productId === line.productId
+              return (
+                <CartLineRow
+                  key={line.productId}
+                  expanded
+                  line={line}
+                  product={product}
+                  currency={currency}
+                  floorMinor={floorMinor}
+                  issue={issueForLine(line, floorMinor)}
+                  priceText={priceTexts[line.productId] ?? ''}
+                  totalPriceText={totalPriceTexts[line.productId] ?? ''}
+                  priceMode={priceMode}
+                  promoDiscountMinor={matchesLine ? priced.promoDiscountMinor : 0}
+                  promoName={matchesLine ? priced.promotionName : null}
+                  onPriceChange={(text) => handlePriceChange(line.productId, text)}
+                  onTotalPriceChange={(text) => handleTotalPriceChange(line.productId, text)}
+                  onUnitChange={(unit) => handleUnitChange(line.productId, unit)}
+                  onQtyChange={(qty) => setLineQty(line.productId, qty)}
+                  onRemove={() => removeLine(line.productId)}
+                />
+              )
+            })
+          )}
+        </div>
+      </Modal>
 
       <DiscountModal
         open={discountOpen}
