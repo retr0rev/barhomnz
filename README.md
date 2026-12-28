@@ -1,4 +1,4 @@
-# Barhomnz برهومنز — v5.3.0
+# Barhomnz برهومنز — v5.3.1
 
 نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
@@ -6,6 +6,25 @@
 A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
 No cloud account, no deploy, no network calls.
+
+## What's new in 5.3.1
+
+- **Quick Final-Total Sale (فاتورة سريعة بسعر إجمالي):** added a dedicated quick-entry button and modal in both POS and
+  Sales so staff can enter paper-notebook invoices with variable per-customer pricing by picking items/quantities and
+  typing one final total directly (USD or SYP, Cash / ShamCash / Credit). Shows live capital cost and expected profit,
+  blocks below-cost totals, allocates minor units proportionally on the server with balanced double-entry posting, and
+  includes **Save & Next** for rapid batch entry.
+- **Purchase deduplication & highest base cost (رأس المال):** bulk opening-stock imports now match existing products and
+  in-batch rows by normalized Arabic/English name as well as SKU so products are never duplicated when purchase prices
+  differ; imports, purchases, purchase-order receipts, and purchase edits/deletes preserve and display the highest base
+  purchase cost (`MAX`).
+- **True Moving Weighted-Average valuation:** added a `moving_average` inventory valuation method alongside **Current
+  cost** and **FIFO**, replaying inflows and outflows with exact minor-unit math.
+- **Accounting navigation & performance:** reorganized the 17 accounting tabs into 5 logical groups with lazy-loaded
+  tab views, added route-level code splitting across pages, modularized the frontend API client into domain modules
+  (`src/lib/api/*`), and stopped `ExitGuard` from polling `/api/shifts/current` before sign-in.
+- **Verification:** 113 unit test files / 1,007 tests, TypeScript check (`tsc --noEmit`), UI build and server build all
+  pass. No database schema changes. See `docs/release-5.3.1-ar.md`.
 
 ## What's new in 5.3.0
 
@@ -272,10 +291,10 @@ migrations/ SQLite schema (0001..0021, additive)
 src-tauri/  Tauri shell (Rust)
 tests/      unit (vitest), integration (REST), legacy API scripts
 website/    static bilingual landing/download page for Cloudflare Pages
-docs/       runbooks, client guide, release notes (see docs/release-5.0.0-ar.md)
+docs/       runbooks, client guide, release notes (see docs/release-5.3.1-ar.md)
 ```
 
 ## Releases
 
-Push a tag (`v5.0.0`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
+Push a tag (`v5.3.1`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
 Actions and publishes `latest.json`, which the app polls for updates.
