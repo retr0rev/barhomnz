@@ -110,7 +110,7 @@ export interface TransferCreateInput {
 /*  Valuation                                                                 */
 /* -------------------------------------------------------------------------- */
 
-export type ValuationMethod = 'average' | 'fifo'
+export type ValuationMethod = 'average' | 'moving_average' | 'fifo'
 export type ValuationLayerSource = 'purchase' | 'opening' | 'adjustment' | 'layer'
 
 export interface ValuationLayerDto {

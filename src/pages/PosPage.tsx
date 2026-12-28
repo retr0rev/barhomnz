@@ -26,6 +26,7 @@ import {
   Maximize2,
   Minus,
   Monitor,
+  NotebookPen,
   PauseCircle,
   Plus,
   ScanBarcode,
@@ -111,6 +112,7 @@ import { Segmented } from '../components/kit/Segmented'
 import { Select } from '../components/kit/Select'
 import { Skeleton } from '../components/kit/Skeleton'
 import { CustomerPickerModal } from '../components/pos/CustomerPickerModal'
+import { QuickTotalSaleModal } from '../components/pos/QuickTotalSaleModal'
 import { DiscountModal } from '../components/pos/DiscountModal'
 import { HeldCartsModal } from '../components/pos/HeldCartsModal'
 import { PaymentModal } from '../components/pos/PaymentModal'
@@ -620,6 +622,7 @@ export default function PosPage() {
 
   const [discountOpen, setDiscountOpen] = useState(false)
   const [cartExpandedOpen, setCartExpandedOpen] = useState(false)
+  const [quickSaleOpen, setQuickSaleOpen] = useState(false)
   const [heldOpen, setHeldOpen] = useState(false)
   const [holdOpen, setHoldOpen] = useState(false)
   const [holdLabel, setHoldLabel] = useState('')
@@ -1580,6 +1583,13 @@ export default function PosPage() {
             <>
               <Button
                 variant="secondary"
+                icon={<NotebookPen className="size-4" />}
+                onClick={() => setQuickSaleOpen(true)}
+              >
+                {lang === 'ar' ? 'فاتورة بسعر إجمالي' : 'Quick Total Sale'}
+              </Button>
+              <Button
+                variant="secondary"
                 icon={<Monitor className="size-4" />}
                 aria-label={s.pos.displayButton}
                 title={s.pos.displayButton}
@@ -2498,6 +2508,17 @@ export default function PosPage() {
         open={receiptOpen}
         onClose={closeReceipt}
         sale={receiptSale}
+      />
+
+      <QuickTotalSaleModal
+        open={quickSaleOpen}
+        onClose={() => setQuickSaleOpen(false)}
+        initialProducts={products}
+        initialCurrency={currency === 'SYP' ? 'SYP' : 'USD'}
+        onSaved={() => {
+          void productsLoad.reload()
+          bumpData()
+        }}
       />
     </div>
   )

@@ -553,3 +553,155 @@ export function priceSale(input: {
     warnings: [],
   };
 }
+
+/** Input line for direct final-total allocation (no manual unitPriceMinor needed). */
+export type FinalTotalLineInput = Omit<PriceLineInput, 'unitPriceMinor'>;
+
+/**
+ * Allocate a direct `finalTotalMinor` across lines proportionally by line base
+ * cost (falling back to quantity when all costs are zero) so every line stays
+ * strictly above its unit cost floor and the exact net total reconciles.
+ */
+export function allocateFinalTotalToLines(input: {
+  lines: FinalTotalLineInput[];
+  targetNetMinor: number;
+  paymentCurrency: CurrencyCode;
+  rate: FxRate | null;
+}): { unitPricesMinor: number[]; residualDiscountMinor: number; totalCostMinor: number } {
+  const { lines, targetNetMinor, paymentCurrency: currency, rate } = input;
+  if (!Number.isSafeInteger(targetNetMinor) || targetNetMinor <= 0) {
+    throw new PricingError('INVALID_LINE', 'finalTotalMinor must be a positive safe integer');
+  }
+  if (lines.length === 0) {
+    throw new PricingError('INVALID_LINE', 'at least one line is required');
+  }
+
+  const unitFloors: number[] = [];
+  const lineCosts: number[] = [];
+  let totalCostMinor = 0;
+
+  for (const line of lines) {
+    if (!Number.isSafeInteger(line.qty) || line.qty < 1) {
+      throw new PricingError('INVALID_QTY', 'qty must be an integer >= 1', {
+        productId: line.productId,
+      });
+    }
+    const unitFactor = line.unitFactor ?? 1;
+    const unitCostTotalUsd = line.unitCostUsdCents * unitFactor;
+    const floor = convertUsdCentsToPaymentMinor(unitCostTotalUsd, rate, currency);
+    const lineCost = line.qty * floor;
+    if (!Number.isSafeInteger(lineCost)) {
+      throw new PricingError('INVALID_LINE', 'line cost exceeds safe integer range', {
+        productId: line.productId,
+      });
+    }
+    unitFloors.push(floor);
+    lineCosts.push(lineCost);
+    totalCostMinor += lineCost;
+  }
+
+  if (targetNetMinor <= totalCostMinor) {
+    throw new PricingError(
+      'PRICE_NOT_ABOVE_COST',
+      'final total must be higher than total cost',
+      {
+        finalTotalMinor: targetNetMinor,
+        totalCostMinor,
+      },
+    );
+  }
+
+  const weights = lineCosts.map((cost, idx) => (cost > 0 ? cost : lines[idx].qty));
+  const targetLines = allocateByLargestRemainder(weights, targetNetMinor);
+
+  const unitPricesMinor: number[] = [];
+  let grossTotal = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    const qty = lines[i].qty;
+    const minUnit = unitFloors[i] + 1;
+    const allocatedUnit = Math.ceil(targetLines[i] / qty);
+    const unitPrice = Math.max(minUnit, allocatedUnit);
+    unitPricesMinor.push(unitPrice);
+    grossTotal += qty * unitPrice;
+  }
+
+  const residualDiscountMinor = Math.max(0, grossTotal - targetNetMinor);
+  return { unitPricesMinor, residualDiscountMinor, totalCostMinor };
+}
+
+/**
+ * Price a ticket where the cashier specifies the final customer-facing total
+ * (`finalTotalMinor`) directly, regardless of individual catalog item prices.
+ */
+export function priceSaleWithFinalTotal(input: {
+  lines: FinalTotalLineInput[];
+  finalTotalMinor: number;
+  paymentCurrency: CurrencyCode;
+  rate: FxRate | null;
+  taxRateBp?: number;
+  taxInclusive?: boolean;
+}): PricedSale {
+  const defaultTaxBp = assertTaxRateBp(input.taxRateBp ?? 0);
+  const taxInclusive = input.taxInclusive === true;
+  const lineTaxBps = input.lines.map((line) =>
+    line.taxRateBp === null || line.taxRateBp === undefined
+      ? defaultTaxBp
+      : assertTaxRateBp(line.taxRateBp, line.productId),
+  );
+  const hasExclusiveTax = !taxInclusive && lineTaxBps.some((bp) => bp > 0);
+
+  const runForTargetNet = (targetNetMinor: number): PricedSale => {
+    const { unitPricesMinor, residualDiscountMinor } = allocateFinalTotalToLines({
+      lines: input.lines,
+      targetNetMinor,
+      paymentCurrency: input.paymentCurrency,
+      rate: input.rate,
+    });
+    return priceSale({
+      lines: input.lines.map((line, index) => ({
+        ...line,
+        unitPriceMinor: unitPricesMinor[index],
+      })),
+      paymentCurrency: input.paymentCurrency,
+      rate: input.rate,
+      discountTotalMinor: residualDiscountMinor,
+      promotions: [],
+      taxRateBp: defaultTaxBp,
+      taxInclusive,
+    });
+  };
+
+  if (!hasExclusiveTax) {
+    return runForTargetNet(input.finalTotalMinor);
+  }
+
+  // Exclusive tax: estimate pre-tax net target and probe +/- 2 minor units so
+  // totalDueMinor matches finalTotalMinor exactly (or within integer rounding).
+  const avgBp = Math.round(
+    lineTaxBps.reduce((sum, bp) => sum + bp, 0) / Math.max(1, lineTaxBps.length),
+  );
+  const guess = Math.max(
+    1,
+    Math.round((input.finalTotalMinor * 10000) / (10000 + avgBp)),
+  );
+  let best: PricedSale | null = null;
+  let bestDiff = Number.POSITIVE_INFINITY;
+  for (const offset of [0, -1, 1, -2, 2]) {
+    const candidateTarget = guess + offset;
+    if (candidateTarget <= 0) continue;
+    try {
+      const candidate = runForTargetNet(candidateTarget);
+      const diff = Math.abs(candidate.totalDueMinor - input.finalTotalMinor);
+      if (diff === 0) return candidate;
+      if (diff < bestDiff) {
+        best = candidate;
+        bestDiff = diff;
+      }
+    } catch (err) {
+      if (offset === 0 && best === null) throw err;
+    }
+  }
+  if (best) return best;
+  return runForTargetNet(guess);
+}
+

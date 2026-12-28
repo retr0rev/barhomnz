@@ -79,7 +79,12 @@ import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { loadProductFactors, factorForUnit } from './_lib/units';
 import type { ProductUnit } from '../../shared/types';
-import { PricingError, priceSale, type PricedSale } from './_lib/pricing';
+import {
+  PricingError,
+  priceSale,
+  priceSaleWithFinalTotal,
+  type PricedSale,
+} from './_lib/pricing';
 import { verifyManagerApproval } from './_lib/permissions';
 import { businessDateInTz, businessTimeInTz, storeTimezone } from './_lib/shiftMath';
 import { periodLockGuard } from './_lib/accountingExtras';
@@ -1227,12 +1232,36 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
 
   // 6. Price the ticket authoritatively from the DB snapshots (promotion
   //    engine + discount allocation + per-line tax inclusive/exclusive +
-  //    USD accounting).
+  //    USD accounting). When `finalTotalMinor` is provided (quick/notebook
+  //    sale), distribute the final customer total proportionally across lines.
+  const isDirectFinalTotal = data.finalTotalMinor !== undefined;
   let priced: PricedSale;
   try {
-    const promotionRules = await loadPromotionRules(db);
-    priced = priceSale({
-      lines: resolvedLines.map(({ line, product, unit, factor }) => ({
+    if (isDirectFinalTotal) {
+      priced = priceSaleWithFinalTotal({
+        lines: resolvedLines.map(({ line, product, unit, factor }) => ({
+          productId: product.id,
+          sku: product.sku,
+          nameEn: product.name_en,
+          nameAr: product.name_ar,
+          qty: line.qty,
+          unit,
+          unitFactor: factor as number,
+          unitCostUsdCents: product.cost_usd_cents,
+          onHand: product.on_hand,
+          taxRateBp: product.tax_rate_bp ?? null,
+          categoryId: product.category_id ?? null,
+        })),
+        finalTotalMinor: data.finalTotalMinor as number,
+        paymentCurrency: data.paymentCurrency,
+        rate,
+        taxRateBp: settings.taxRateBp,
+        taxInclusive: settings.taxInclusive,
+      });
+    } else {
+      const promotionRules = await loadPromotionRules(db);
+      priced = priceSale({
+        lines: resolvedLines.map(({ line, product, unit, factor }) => ({
           productId: product.id,
           sku: product.sku,
           nameEn: product.name_en,
@@ -1254,13 +1283,14 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
           taxRateBp: product.tax_rate_bp ?? null,
           categoryId: product.category_id ?? null,
         })),
-      paymentCurrency: data.paymentCurrency,
-      rate,
-      discountTotalMinor: data.discountTotalMinor,
-      promotions: promotionRules,
-      taxRateBp: settings.taxRateBp,
-      taxInclusive: settings.taxInclusive,
-    });
+        paymentCurrency: data.paymentCurrency,
+        rate,
+        discountTotalMinor: data.discountTotalMinor,
+        promotions: promotionRules,
+        taxRateBp: settings.taxRateBp,
+        taxInclusive: settings.taxInclusive,
+      });
+    }
   } catch (err) {
     if (err instanceof PricingError) {
       return fail(err.code, 422, err.message, err.details);
@@ -1269,7 +1299,8 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   }
 
   // 6b. Cashier discount limit. Only the manual discount counts (promotion
-  //     discounts are fixed rules, never an override). Owner/manager roles
+  //     discounts are fixed rules, never an override; direct final-total
+  //     rounding residuals are not manual discounts). Owner/manager roles
   //     are unlimited; legacy actors without a role (unit tests, old
   //     sessions) and actors without a numeric limit skip the check.
   const actor = context.data?.actor;
@@ -1282,6 +1313,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
       : 0;
   let approverUsername: string | null = null;
   if (
+    !isDirectFinalTotal &&
     actor &&
     typeof actor.role === 'string' &&
     actor.role !== 'owner' &&

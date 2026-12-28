@@ -66,4 +66,104 @@ describe('POST /api/import/opening duplicate new SKUs', () => {
       { qty: 3, base_qty: 3, line_total_usd_cents: 300 },
     ]);
   });
+
+  it('deduplicates products by matching Arabic/English name without SKU and stores the highest base cost', async () => {
+    const handle = await createMigratedDb();
+    open.push(handle);
+    const { db } = handle;
+
+    // First batch: same product name twice with different purchase prices ($3 and $5)
+    const first = await openingImport.onRequestPost(
+      context(db, {
+        clientRequestId: 'opening-dup-name-batch-1',
+        rows: [
+          {
+            supplier: 'Supplier A',
+            category: 'Groceries',
+            sku: null,
+            nameAr: 'سكر أبيض',
+            nameEn: null,
+            unit: 'piece',
+            qty: 4,
+            unitCostUsdCents: 300,
+          },
+          {
+            supplier: 'Supplier A',
+            category: 'Groceries',
+            sku: null,
+            nameAr: '  سكر   أبيض ',
+            nameEn: null,
+            unit: 'piece',
+            qty: 6,
+            unitCostUsdCents: 500,
+          },
+          {
+            supplier: 'Supplier A',
+            category: 'Groceries',
+            sku: null,
+            nameAr: 'سكر أبيض',
+            nameEn: null,
+            unit: 'piece',
+            qty: 2,
+            unitCostUsdCents: 250,
+          },
+        ],
+      }),
+    );
+    expect(first.status).toBe(201);
+    const firstBody = (await first.json()) as {
+      productsCreated: number;
+      productsUpdated: number;
+      lines: number;
+    };
+    expect(firstBody.productsCreated).toBe(1);
+    expect(firstBody.productsUpdated).toBe(0);
+    expect(firstBody.lines).toBe(3);
+
+    const allProducts = await db
+      .prepare('SELECT id, name_ar, on_hand, cost_usd_cents FROM products')
+      .all<{ id: number; name_ar: string | null; on_hand: number; cost_usd_cents: number }>();
+    expect(allProducts.results).toHaveLength(1);
+    expect(allProducts.results[0]).toMatchObject({
+      name_ar: 'سكر أبيض',
+      on_hand: 12,
+      cost_usd_cents: 500, // Highest base cost ($5.00), not the last line ($2.50)
+    });
+
+    // Second batch: same product name again at a lower price ($2) -> must NOT duplicate and must keep $5
+    const second = await openingImport.onRequestPost(
+      context(db, {
+        clientRequestId: 'opening-dup-name-batch-2',
+        rows: [
+          {
+            supplier: 'Supplier B',
+            category: 'Groceries',
+            sku: null,
+            nameAr: 'سكر أبيض',
+            nameEn: null,
+            unit: 'piece',
+            qty: 5,
+            unitCostUsdCents: 200,
+          },
+        ],
+      }),
+    );
+    expect(second.status).toBe(201);
+    const secondBody = (await second.json()) as {
+      productsCreated: number;
+      productsUpdated: number;
+    };
+    expect(secondBody.productsCreated).toBe(0);
+    expect(secondBody.productsUpdated).toBe(1);
+
+    const afterSecond = await db
+      .prepare('SELECT id, on_hand, cost_usd_cents FROM products')
+      .all<{ id: number; on_hand: number; cost_usd_cents: number }>();
+    expect(afterSecond.results).toHaveLength(1);
+    expect(afterSecond.results[0]).toMatchObject({
+      on_hand: 17,
+      cost_usd_cents: 500,
+    });
+  });
 });
+

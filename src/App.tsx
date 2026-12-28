@@ -7,7 +7,7 @@
  * and sonner toasts. Routes the signed-in role cannot open redirect to the
  * first allowed route.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Toaster, toast } from 'sonner'
 import { useAppStore } from './store/useAppStore'
 import { navigate, useRoute, type Route } from './lib/router'
@@ -20,22 +20,42 @@ import { CommandPalette } from './components/CommandPalette'
 import { LockScreen } from './components/LockScreen'
 import { ShortcutHelp } from './components/ShortcutHelp'
 import { BootErrorScreen, SplashScreen } from './components/Splash'
+import { Skeleton } from './components/kit'
 import LoginPage from './pages/LoginPage'
-import DashboardPage from './pages/DashboardPage'
-import PosPage from './pages/PosPage'
-import CustomersPage from './pages/CustomersPage'
-import ProductsPage from './pages/ProductsPage'
-import InventoryPage from './pages/InventoryPage'
-import StocktakesPage from './pages/StocktakesPage'
-import SalesPage from './pages/SalesPage'
-import PurchasesPage from './pages/PurchasesPage'
-import ReportsPage from './pages/ReportsPage'
-import AccountingPage from './pages/AccountingPage'
-import ShiftsPage from './pages/ShiftsPage'
-import ExpensesPage from './pages/ExpensesPage'
-import PromotionsPage from './pages/PromotionsPage'
-import SettingsPage from './pages/SettingsPage'
-import CustomerDisplayPage from './pages/CustomerDisplayPage'
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage'))
+const PosPage = lazy(() => import('./pages/PosPage'))
+const CustomersPage = lazy(() => import('./pages/CustomersPage'))
+const ProductsPage = lazy(() => import('./pages/ProductsPage'))
+const InventoryPage = lazy(() => import('./pages/InventoryPage'))
+const StocktakesPage = lazy(() => import('./pages/StocktakesPage'))
+const SalesPage = lazy(() => import('./pages/SalesPage'))
+const PurchasesPage = lazy(() => import('./pages/PurchasesPage'))
+const ReportsPage = lazy(() => import('./pages/ReportsPage'))
+const AccountingPage = lazy(() => import('./pages/AccountingPage'))
+const ShiftsPage = lazy(() => import('./pages/ShiftsPage'))
+const ExpensesPage = lazy(() => import('./pages/ExpensesPage'))
+const PromotionsPage = lazy(() => import('./pages/PromotionsPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const CustomerDisplayPage = lazy(() => import('./pages/CustomerDisplayPage'))
+
+function RouteFallback() {
+  return (
+    <div className="h-full space-y-4 overflow-hidden p-6">
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="h-9 w-36" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Skeleton className="h-24 rounded-card" />
+        <Skeleton className="h-24 rounded-card" />
+        <Skeleton className="h-24 rounded-card" />
+        <Skeleton className="h-24 rounded-card" />
+      </div>
+      <Skeleton className="h-72 rounded-card" />
+    </div>
+  )
+}
 
 function renderPage(route: Route, params: Record<string, string>) {
   switch (route) {
@@ -215,7 +235,9 @@ export default function App() {
     // must render unattended; a valid session is still required.
     content = (
       <div className="h-screen w-screen overflow-hidden bg-bg text-ink">
-        <CustomerDisplayPage />
+        <Suspense fallback={<SplashScreen />}>
+          <CustomerDisplayPage />
+        </Suspense>
       </div>
     )
   } else if (pinEnabled && !unlocked) {
@@ -234,7 +256,9 @@ export default function App() {
           />
           <main id="main-content" className="min-h-0 flex-1 overflow-hidden">
             <div key={route} className="view-enter h-full">
-              {renderPage(route, params)}
+              <Suspense fallback={<RouteFallback />}>
+                {renderPage(route, params)}
+              </Suspense>
             </div>
           </main>
         </div>

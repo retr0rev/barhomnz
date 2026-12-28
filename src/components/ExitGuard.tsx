@@ -22,6 +22,7 @@ import {
   requestCloseShift,
   subscribeShiftOpen,
 } from '../lib/shiftStatus'
+import { useAppStore } from '../store/useAppStore'
 
 function isDesktopShell(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -29,6 +30,7 @@ function isDesktopShell(): boolean {
 
 export function ExitGuard() {
   const { t } = useI18n()
+  const sessionUser = useAppStore((s) => s.sessionUser)
   const [shiftOpen, setShiftOpenState] = useState<boolean | null>(() => getShiftOpen())
   const [asking, setAsking] = useState(false)
   const [exiting, setExiting] = useState(false)
@@ -41,14 +43,15 @@ export function ExitGuard() {
 
   useEffect(() => subscribeShiftOpen(setShiftOpenState), [])
 
-  // Seed the store on mount and re-sync whenever the window regains focus
-  // (the shift may have been opened or closed in another view).
+  // Seed the store once signed in and re-sync whenever the window regains focus
+  // (avoids unnecessary 401 polling on the login screen).
   useEffect(() => {
+    if (!sessionUser) return
     void refreshShiftOpen()
     const onFocus = () => void refreshShiftOpen()
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [])
+  }, [sessionUser])
 
   // Desktop shell: intercept the window close before the OS destroys it.
   useEffect(() => {

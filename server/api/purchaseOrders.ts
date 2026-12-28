@@ -678,7 +678,7 @@ export async function onRequestReceive(context: PurchaseOrdersContext): Promise<
       db
         .prepare(
           `UPDATE products
-              SET on_hand = on_hand + ?, cost_usd_cents = ?,
+              SET on_hand = on_hand + ?, cost_usd_cents = MAX(cost_usd_cents, ?),
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ?`,
         )

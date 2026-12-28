@@ -82,3 +82,11 @@ export function productUnitCostFloor(
 export function defaultProductUnit(product: ProductSummary): ProductUnit {
   return isProductUnitAllowed(product, product.unit) ? product.unit : productBaseUnit(product)
 }
+
+/** Maximum whole units sellable from current on-hand stock. */
+export function maxQtyInUnit(product: ProductSummary, unit: ProductUnit): number {
+  const factor = productUnitFactor(product, unit) ?? 1
+  if (factor <= 0 || product.onHand <= 0) return 0
+  return Math.floor(product.onHand / factor)
+}
+

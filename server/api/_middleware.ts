@@ -95,8 +95,15 @@ export function checkMutationOrigin(request: Request): Response | null {
     return fail('CSRF_ORIGIN', 403, 'Cross-origin mutations are not allowed');
   }
 
+  // Inside a cross-site preview iframe (e.g., AI Studio), browsers mark even
+  // same-origin fetches as `Sec-Fetch-Site: cross-site` due to the parent frame,
+  // while `Origin` still proves the exact same-origin initiator.
   const fetchSite = request.headers.get('sec-fetch-site');
-  if (fetchSite !== null && !SAME_ORIGIN_FETCH_SITES.has(fetchSite.toLowerCase())) {
+  if (
+    origin !== requestOrigin &&
+    fetchSite !== null &&
+    !SAME_ORIGIN_FETCH_SITES.has(fetchSite.toLowerCase())
+  ) {
     return fail('CSRF_ORIGIN', 403, 'Cross-origin mutations are not allowed');
   }
 

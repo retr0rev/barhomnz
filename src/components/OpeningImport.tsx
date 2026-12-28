@@ -60,24 +60,86 @@ export function OpeningImport({
 
   const parsed = useMemo(() => parseOpeningTable(text), [text])
 
+  const normalizeName = (value: string | null | undefined): string | null => {
+    if (!value) return null
+    const cleaned = value.trim().replace(/\s+/g, ' ').toLowerCase()
+    return cleaned === '' ? null : cleaned
+  }
+
   const productsBySku = useMemo(() => {
     const map = new Map<string, ProductSummary>()
     for (const product of products) map.set(product.sku.toLowerCase(), product)
     return map
   }, [products])
 
-  const rows = useMemo(
-    () =>
-      parsed.rows.map((row) => {
-        const existing = row.sku ? productsBySku.get(row.sku.toLowerCase()) : undefined
-        return { row, existing }
-      }),
-    [parsed.rows, productsBySku],
-  )
+  const productsByName = useMemo(() => {
+    const map = new Map<string, ProductSummary>()
+    for (const product of products) {
+      const ar = normalizeName(product.nameAr)
+      const en = normalizeName(product.nameEn)
+      if (ar) map.set(ar, product)
+      if (en) map.set(en, product)
+    }
+    return map
+  }, [products])
+
+  const rows = useMemo(() => {
+    const seenBatchSku = new Map<string, number>()
+    const seenBatchName = new Map<string, number>()
+    const maxCostByKey = new Map<string, number>()
+
+    const firstPass = parsed.rows.map((row) => {
+      const skuKey = row.sku ? row.sku.toLowerCase() : null
+      const arKey = normalizeName(row.nameAr)
+      const enKey = normalizeName(row.nameEn)
+
+      const existing =
+        (skuKey ? productsBySku.get(skuKey) : undefined) ??
+        (arKey ? productsByName.get(arKey) : undefined) ??
+        (enKey ? productsByName.get(enKey) : undefined)
+
+      let mergedInBatch = false
+      let groupKey: string
+      if (existing) {
+        groupKey = `id:${existing.id}`
+      } else {
+        const existingBatchIdx =
+          (skuKey ? seenBatchSku.get(skuKey) : undefined) ??
+          (arKey ? seenBatchName.get(arKey) : undefined) ??
+          (enKey ? seenBatchName.get(enKey) : undefined)
+        if (existingBatchIdx !== undefined) {
+          mergedInBatch = true
+          groupKey = `batch:${existingBatchIdx}`
+        } else {
+          groupKey = `batch:${row.line}`
+          if (skuKey) seenBatchSku.set(skuKey, row.line)
+          if (arKey) seenBatchName.set(arKey, row.line)
+          if (enKey) seenBatchName.set(enKey, row.line)
+        }
+      }
+
+      if (row.errors.length === 0 && row.unitCostUsdCents !== null) {
+        const prior = maxCostByKey.get(groupKey) ?? existing?.costUsdCents ?? 0
+        maxCostByKey.set(groupKey, Math.max(prior, row.unitCostUsdCents))
+      }
+
+      return { row, existing, mergedInBatch, groupKey }
+    })
+
+    return firstPass.map((entry) => ({
+      ...entry,
+      highestCostUsdCents: maxCostByKey.get(entry.groupKey) ?? entry.row.unitCostUsdCents,
+    }))
+  }, [parsed.rows, productsBySku, productsByName])
 
   const invalidCount = rows.filter(({ row }) => row.errors.length > 0).length
-  const newCount = rows.filter(({ row, existing }) => row.errors.length === 0 && !existing).length
-  const updateCount = rows.filter(({ existing }) => Boolean(existing)).length
+  const newCount = rows.filter(
+    ({ row, existing, mergedInBatch }) => row.errors.length === 0 && !existing && !mergedInBatch,
+  ).length
+  const updateCount = rows.filter(
+    ({ row, existing, mergedInBatch }) =>
+      row.errors.length === 0 && (Boolean(existing) || mergedInBatch),
+  ).length
   const lineCount = rows.filter(({ row }) => row.errors.length === 0).length
   const totalCents = rows.reduce(
     (sum, { row }) =>
@@ -270,13 +332,18 @@ export function OpeningImport({
                 </tr>
               </thead>
               <tbody>
-                {rows.map(({ row, existing }) => {
+                {rows.map(({ row, existing, mergedInBatch, highestCostUsdCents }) => {
                   const name =
                     (lang === 'ar' ? row.nameAr : row.nameEn) ||
                     row.nameAr ||
                     row.nameEn ||
                     '—'
                   const failed = row.errors.length > 0
+                  const showHigherBase =
+                    !failed &&
+                    highestCostUsdCents !== null &&
+                    row.unitCostUsdCents !== null &&
+                    highestCostUsdCents > row.unitCostUsdCents
                   return (
                     <tr key={row.line} className={failed ? 'bg-danger-soft' : undefined}>
                       <td className="px-2 py-2 text-xs tabular-nums text-muted">{row.line}</td>
@@ -290,15 +357,23 @@ export function OpeningImport({
                         </p>
                       </td>
                       <td className="px-2 py-2 font-mono text-xs text-muted">
-                        {row.sku ?? t.opening.autoSku}
+                        {existing?.sku ?? row.sku ?? t.opening.autoSku}
                       </td>
                       <td className="px-2 py-2 text-end tabular-nums text-ink">
                         {row.qty ?? '—'}
                       </td>
                       <td className="px-2 py-2 text-end tabular-nums text-ink">
-                        {row.unitCostUsdCents === null
-                          ? '—'
-                          : formatUsdCents(row.unitCostUsdCents, lang)}
+                        <div>
+                          {row.unitCostUsdCents === null
+                            ? '—'
+                            : formatUsdCents(row.unitCostUsdCents, lang)}
+                        </div>
+                        {showHigherBase ? (
+                          <div className="text-[11px] text-warning">
+                            {lang === 'ar' ? 'رأس المال: ' : 'Base: '}
+                            {formatUsdCents(highestCostUsdCents, lang)}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-2 py-2 text-end font-medium tabular-nums text-ink">
                         {row.qty !== null && row.unitCostUsdCents !== null
@@ -310,7 +385,7 @@ export function OpeningImport({
                           <span className="text-xs font-medium text-danger">
                             {row.errors.map((error) => t.opening[ERROR_KEYS[error]]).join(' · ')}
                           </span>
-                        ) : existing ? (
+                        ) : existing || mergedInBatch ? (
                           <Badge tone="warning">{t.opening.statusUpdate}</Badge>
                         ) : (
                           <Badge tone="success">{t.opening.statusNew}</Badge>

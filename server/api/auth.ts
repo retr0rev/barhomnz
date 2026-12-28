@@ -59,6 +59,15 @@ const changePasswordBody = z.object({
   newPassword: z.string().min(MIN_PASSWORD_LENGTH).max(200),
 });
 
+/** True when the incoming request arrived over HTTPS (directly or via reverse proxy). */
+function isSecureRequest(request: Request): boolean {
+  try {
+    return new URL(request.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 /** Attach a header to a JSON response (used for Set-Cookie). */
 function withHeader(response: Response, name: string, value: string): Response {
   const headers = new Headers(response.headers);
@@ -138,7 +147,9 @@ export async function onRequestPostLogin(
   return withHeader(
     response,
     'Set-Cookie',
-    sessionCookieHeader(session.token, session.expiresAt),
+    sessionCookieHeader(session.token, session.expiresAt, {
+      secure: isSecureRequest(context.request),
+    }),
   );
 }
 
@@ -155,7 +166,11 @@ export async function onRequestPostLogout(
     }
   }
   const response = json({ ok: true });
-  return withHeader(response, 'Set-Cookie', clearSessionCookieHeader());
+  return withHeader(
+    response,
+    'Set-Cookie',
+    clearSessionCookieHeader({ secure: isSecureRequest(context.request) }),
+  );
 }
 
 /**
@@ -227,6 +242,8 @@ export async function onRequestPostChangePassword(
   return withHeader(
     response,
     'Set-Cookie',
-    sessionCookieHeader(session.token, session.expiresAt),
+    sessionCookieHeader(session.token, session.expiresAt, {
+      secure: isSecureRequest(context.request),
+    }),
   );
 }

@@ -15,6 +15,7 @@ import {
   PackageSearch,
   Printer,
   RefreshCw,
+  Scale,
   Search,
   TriangleAlert,
   Wallet,
@@ -192,7 +193,12 @@ export function buildInventoryValuationPrintHtml(options: ValuationPrintOptions)
   const p = s.print
   const dir = lang === 'ar' ? 'rtl' : 'ltr'
   const shop = options.shopName.trim() || 'Barhomnz'
-  const methodLabel = report.method === 'fifo' ? s.methodFifo : s.methodAverage
+  const methodLabel =
+    report.method === 'fifo'
+      ? s.methodFifo
+      : report.method === 'moving_average'
+        ? s.methodMovingAverage
+        : s.methodAverage
   const money = (cents: number): string => escapeHtml(formatMoney(cents, 'USD', lang))
   const printedAt = (() => {
     try {
@@ -347,7 +353,12 @@ export function InventoryValuationView() {
     return lang === 'ar' ? found.labelAr : found.labelEn
   }, [categoryOptions, categoryId, lang])
 
-  const methodLabel = method === 'fifo' ? s.methodFifo : s.methodAverage
+  const methodLabel =
+    method === 'fifo'
+      ? s.methodFifo
+      : method === 'moving_average'
+        ? s.methodMovingAverage
+        : s.methodAverage
 
   function applyFilters() {
     setApplied({ q: searchDraft.trim(), includeZero: includeZeroDraft })
@@ -391,7 +402,7 @@ export function InventoryValuationView() {
           <div className="min-w-[190px]">
             <p className="mb-2 text-xs font-medium text-muted">{s.methodAria}</p>
             <div role="group" aria-label={s.methodAria} className="inline-flex rounded-control border border-line bg-surface-2 p-1">
-              {(['average', 'fifo'] as const).map((value) => {
+              {(['average', 'moving_average', 'fifo'] as const).map((value) => {
                 const active = method === value
                 return (
                   <button
@@ -404,8 +415,18 @@ export function InventoryValuationView() {
                       active ? 'bg-surface text-ink' : 'text-muted hover:text-ink',
                     )}
                   >
-                    {value === 'fifo' ? <Layers className="size-4" /> : <Package className="size-4" />}
-                    {value === 'fifo' ? s.methodFifo : s.methodAverage}
+                    {value === 'fifo' ? (
+                      <Layers className="size-4" />
+                    ) : value === 'moving_average' ? (
+                      <Scale className="size-4" />
+                    ) : (
+                      <Package className="size-4" />
+                    )}
+                    {value === 'fifo'
+                      ? s.methodFifo
+                      : value === 'moving_average'
+                        ? s.methodMovingAverage
+                        : s.methodAverage}
                   </button>
                 )
               })}

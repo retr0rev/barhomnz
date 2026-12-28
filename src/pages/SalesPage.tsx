@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Sales page (Barhomnz 2.0) — invoice history, detail drawer and
  * return flow.
  *
@@ -25,6 +25,7 @@ import {
   Eye,
   History,
   MessageSquare,
+  NotebookPen,
   Printer,
   ReceiptText,
   RotateCcw,
@@ -99,6 +100,7 @@ import {
   ManagerApprovalModal,
   type ManagerApprovalValue,
 } from '../components/ManagerApprovalModal'
+import { QuickTotalSaleModal } from '../components/pos/QuickTotalSaleModal'
 
 type PeriodValue = '1' | '7' | '30' | '0'
 type StatusFilter = 'all' | SaleState
@@ -1531,6 +1533,7 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
   const [printingId, setPrintingId] = useState<number | null>(null)
   const [rowReturnId, setRowReturnId] = useState<number | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [quickSaleOpen, setQuickSaleOpen] = useState(false)
 
   useEffect(() => {
     return () => {
@@ -1712,14 +1715,22 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
           title={s.pageTitle}
           description={s.pageDescription}
           actions={
-            <Button
-              variant="secondary"
-              icon={<Download className="size-4" />}
-              onClick={() => void handleExport()}
-              loading={exporting}
-            >
-              {s.exportCsv}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                icon={<NotebookPen className="size-4" />}
+                onClick={() => setQuickSaleOpen(true)}
+              >
+                {lang === 'ar' ? 'فاتورة بسعر إجمالي' : 'Quick Total Sale'}
+              </Button>
+              <Button
+                variant="secondary"
+                icon={<Download className="size-4" />}
+                onClick={() => void handleExport()}
+                loading={exporting}
+              >
+                {s.exportCsv}
+              </Button>
+            </div>
           }
         />
 
@@ -2176,6 +2187,15 @@ export default function SalesPage({ params }: { params?: Record<string, string> 
         onClose={() => setReceiptOpen(false)}
         sale={receiptSale}
         returns={receiptReturns}
+      />
+
+      <QuickTotalSaleModal
+        open={quickSaleOpen}
+        onClose={() => setQuickSaleOpen(false)}
+        onSaved={() => {
+          void reloadSales()
+          bumpData()
+        }}
       />
     </div>
   )

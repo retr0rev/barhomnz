@@ -47,7 +47,7 @@ export interface InventoryValuationContext {
   data?: { actor?: Actor } & Record<string, unknown>;
 }
 
-export type ValuationMethod = 'average' | 'fifo';
+export type ValuationMethod = 'average' | 'moving_average' | 'fifo';
 export type ValuationLayerSource = 'purchase' | 'opening' | 'adjustment' | 'layer';
 
 export interface ValuationLayerDto {
@@ -612,6 +612,96 @@ function buildFifoForProduct(
     }));
 }
 
+/** Half-up integer division for non-negative values. */
+function roundHalfUp(numerator: number, denominator: number): number {
+  if (denominator <= 0) return 0;
+  const num = BigInt(Math.max(0, Math.trunc(numerator)));
+  const den = BigInt(Math.trunc(denominator));
+  return Number((num * 2n + den) / (2n * den));
+}
+
+/**
+ * True perpetual moving weighted-average cost replayed chronologically over
+ * inventory movements, reconciled to `products.on_hand`.
+ */
+function buildMovingAverageForProduct(
+  product: { productId: number; costUsdCents: number; onHand: number },
+  movements: readonly ResolvedMovement[],
+  purchaseCosts: Map<number, PurchaseLineCost> | undefined,
+): { unitCostUsdCents: number; totalValueUsdCents: number } {
+  const fallbackCost = product.costUsdCents;
+  let poolQty = 0;
+  let poolValue = 0;
+  let deficit = 0;
+
+  for (const movement of movements) {
+    const delta = Number(movement.qty_delta ?? 0);
+    if (!Number.isFinite(delta) || delta === 0) continue;
+
+    if (delta > 0) {
+      let qty = delta;
+      if (deficit > 0) {
+        const used = Math.min(deficit, qty);
+        deficit -= used;
+        qty -= used;
+      }
+      if (qty <= 0) continue;
+
+      const isPurchase =
+        movement.refType === 'purchase' ||
+        (movement.refType === '' && movement.type === 'purchase');
+      let addedValue: number;
+      if (isPurchase) {
+        const purchaseId = movement.reference_id;
+        const line = purchaseId !== null ? purchaseCosts?.get(purchaseId) : undefined;
+        addedValue =
+          line && line.baseQty > 0
+            ? roundHalfUp(line.lineTotalUsdCents * qty, line.baseQty)
+            : qty * fallbackCost;
+      } else {
+        addedValue =
+          poolQty > 0 ? roundHalfUp(poolValue * qty, poolQty) : qty * fallbackCost;
+      }
+      poolQty += qty;
+      poolValue += addedValue;
+    } else {
+      let need = -delta;
+      if (poolQty > 0) {
+        const take = Math.min(poolQty, need);
+        const outValue =
+          take === poolQty ? poolValue : roundHalfUp(poolValue * take, poolQty);
+        poolQty -= take;
+        poolValue -= outValue;
+        need -= take;
+      }
+      if (need > 0) deficit += need;
+    }
+  }
+
+  if (product.onHand <= 0) {
+    return {
+      unitCostUsdCents: poolQty > 0 ? roundHalfUp(poolValue, poolQty) : fallbackCost,
+      totalValueUsdCents: 0,
+    };
+  }
+
+  let totalValueUsdCents: number;
+  if (poolQty === product.onHand) {
+    totalValueUsdCents = poolValue;
+  } else if (poolQty <= 0) {
+    totalValueUsdCents = product.onHand * fallbackCost;
+  } else if (product.onHand > poolQty) {
+    totalValueUsdCents = poolValue + (product.onHand - poolQty) * fallbackCost;
+  } else {
+    totalValueUsdCents = roundHalfUp(poolValue * product.onHand, poolQty);
+  }
+
+  return {
+    unitCostUsdCents: roundHalfUp(totalValueUsdCents, product.onHand),
+    totalValueUsdCents,
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* GET /api/reports/inventory-valuation                                */
 /* ------------------------------------------------------------------ */
@@ -638,8 +728,8 @@ export async function onRequestGet(
 
   const methodRaw = (url.searchParams.get('method') ?? '').trim().toLowerCase();
   const method: ValuationMethod = methodRaw === '' ? 'average' : (methodRaw as ValuationMethod);
-  if (method !== 'average' && method !== 'fifo') {
-    return validationError('method', "method must be 'average' or 'fifo'");
+  if (method !== 'average' && method !== 'moving_average' && method !== 'fifo') {
+    return validationError('method', "method must be 'average', 'moving_average' or 'fifo'");
   }
 
   const categoryParsed = parsePositiveIntParam(url.searchParams.get('categoryId'));
@@ -687,7 +777,7 @@ export async function onRequestGet(
   let purchaseInfo: MovementDateMaps['purchases'] = new Map();
   let purchaseCosts = new Map<number, Map<number, PurchaseLineCost>>();
 
-  if (method === 'fifo' && products.length > 0) {
+  if ((method === 'fifo' || method === 'moving_average') && products.length > 0) {
     const loaded = await loadResolvedMovements(db, timeZone);
     purchaseInfo = loaded.purchaseInfo;
     purchaseCosts = await loadPurchaseCosts(db);
@@ -724,6 +814,14 @@ export async function onRequestGet(
     if (method === 'average') {
       unitCostUsdCents = cost;
       totalValueUsdCents = onHand * cost;
+    } else if (method === 'moving_average') {
+      const moving = buildMovingAverageForProduct(
+        { productId, costUsdCents: cost, onHand },
+        movementsByProduct.get(productId) ?? [],
+        purchaseCosts.get(productId),
+      );
+      unitCostUsdCents = moving.unitCostUsdCents;
+      totalValueUsdCents = moving.totalValueUsdCents;
     } else {
       layers = buildFifoForProduct(
         { productId, costUsdCents: cost, onHand },

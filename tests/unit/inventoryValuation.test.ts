@@ -59,7 +59,7 @@ interface ValuationRow {
 }
 
 interface ValuationResponse {
-  method: 'average' | 'fifo';
+  method: 'average' | 'moving_average' | 'fifo';
   categoryId: number | null;
   q: string;
   includeZero: boolean;
@@ -724,5 +724,38 @@ describe('inventory valuation report', () => {
     const avgRow = avg.body.rows.find((r) => r.productId === productId)!;
     expect(avgRow.unitCostUsdCents).toBe(999);
     expect(avgRow.totalValueUsdCents).toBe(4 * 999);
+
+    // True moving weighted average: 5 @ 100 + 5 @ 200 = 10 @ 150 -> sell 6 -> 4 @ 150 = 600.
+    const moving = await getValuation(db, '?method=moving_average');
+    expect(moving.status).toBe(200);
+    expect(moving.body.method).toBe('moving_average');
+    const movingRow = moving.body.rows.find((r) => r.productId === productId)!;
+    expect(movingRow.unitCostUsdCents).toBe(150);
+    expect(movingRow.totalValueUsdCents).toBe(600);
+  });
+
+  it('computes perpetual moving weighted average across purchases and outflows', async () => {
+    const dbHandle = await createMigratedDb();
+    open.push(dbHandle);
+    const { db } = dbHandle;
+    await seedScenario(db);
+
+    const { status, body } = await getValuation(db, '?method=moving_average');
+    expect(status).toBe(200);
+    expect(body.method).toBe('moving_average');
+
+    const bySku = new Map(body.rows.map((row) => [row.sku, row]));
+    // VAL-1: 10 @ 400 + 10 @ 650 = 20 @ 525 -> -13 -> 7 @ 525 = 3675
+    expect(bySku.get('VAL-1')).toMatchObject({
+      onHandQty: 7,
+      unitCostUsdCents: 525,
+      totalValueUsdCents: 3675,
+    });
+    // VAL-7: 5 @ 100 trimmed to on_hand 3 -> 3 @ 100 = 300
+    expect(bySku.get('VAL-7')).toMatchObject({
+      onHandQty: 3,
+      unitCostUsdCents: 100,
+      totalValueUsdCents: 300,
+    });
   });
 });

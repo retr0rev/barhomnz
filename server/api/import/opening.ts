@@ -52,11 +52,14 @@ function normalizeText(value: string | null | undefined): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
-const key = (value: string) => value.trim().toLowerCase()
+const key = (value: string) => value.trim().toLowerCase();
+
+/** Normalized product-name key (collapses whitespace, case-insensitive). */
+const nameKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** True when the label is written in Arabic script (picks name_ar/name_en). */
 function hasArabic(value: string): boolean {
-  return /[\u0600-\u06FF]/.test(value)
+  return /[\u0600-\u06FF]/.test(value);
 }
 
 interface ProductLookup {
@@ -105,48 +108,64 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
   /* product row is written. An invalid unit on row N used to surface   */
   /* only after rows 1..N-1 had already been inserted (or after         */
   /* categories/products were created), leaving partial catalog rows.   */
-  /* Covers existing products AND duplicate new SKUs whose first row     */
-  /* defines the new product's base unit.                               */
+  /* Covers existing products AND duplicate new SKUs/names whose first  */
+  /* row defines the new product's base unit.                           */
   /* ------------------------------------------------------------------ */
   const preflightProducts = await db
-    .prepare('SELECT id, sku, unit, base_unit FROM products')
-    .all<{ id: number; sku: string; unit: string; base_unit: string }>();
+    .prepare('SELECT id, sku, name_en, name_ar, unit, base_unit FROM products')
+    .all<{
+      id: number;
+      sku: string;
+      name_en: string | null;
+      name_ar: string | null;
+      unit: string;
+      base_unit: string;
+    }>();
   const preflightBySku = new Map<string, { id: number; unit: string; base_unit: string }>();
+  const preflightByName = new Map<string, { id: number; unit: string; base_unit: string }>();
   for (const product of preflightProducts.results) {
     preflightBySku.set(key(product.sku), product);
+    if (product.name_ar?.trim()) preflightByName.set(nameKey(product.name_ar), product);
+    if (product.name_en?.trim()) preflightByName.set(nameKey(product.name_en), product);
   }
   const preflightFactors = await loadProductFactors(
     db,
     preflightProducts.results.map((product) => product.id),
   );
   const pendingNewBySku = new Map<string, { baseUnit: 'piece' | 'kg' }>();
+  const pendingNewByName = new Map<string, { baseUnit: 'piece' | 'kg' }>();
   for (const row of rows) {
     const sku = normalizeText(row.sku);
+    const rowNameAr = normalizeText(row.nameAr);
+    const rowNameEn = normalizeText(row.nameEn);
+    const matchedExisting =
+      (sku !== null ? preflightBySku.get(key(sku)) : undefined) ??
+      (rowNameAr !== null ? preflightByName.get(nameKey(rowNameAr)) : undefined) ??
+      (rowNameEn !== null ? preflightByName.get(nameKey(rowNameEn)) : undefined);
+    const matchedPending =
+      (sku !== null ? pendingNewBySku.get(key(sku)) : undefined) ??
+      (rowNameAr !== null ? pendingNewByName.get(nameKey(rowNameAr)) : undefined) ??
+      (rowNameEn !== null ? pendingNewByName.get(nameKey(rowNameEn)) : undefined);
+
     let baseUnit: 'piece' | 'kg';
     let unit: ProductUnit;
     let factors: Record<string, number>;
-    if (sku === null) {
-      unit = (row.unit ?? 'piece') as ProductUnit;
-      baseUnit = baseUnitFor(unit);
+    if (matchedExisting) {
+      baseUnit = matchedExisting.base_unit === 'kg' ? 'kg' : 'piece';
+      unit = (row.unit ?? matchedExisting.unit) as ProductUnit;
+      factors = preflightFactors.byProduct.get(matchedExisting.id) ?? {};
+    } else if (matchedPending) {
+      baseUnit = matchedPending.baseUnit;
+      unit = (row.unit ?? baseUnit) as ProductUnit;
       factors = preflightFactors.global;
     } else {
-      const existing = preflightBySku.get(key(sku));
-      if (existing) {
-        baseUnit = existing.base_unit === 'kg' ? 'kg' : 'piece';
-        unit = (row.unit ?? existing.unit) as ProductUnit;
-        factors = preflightFactors.byProduct.get(existing.id) ?? {};
-      } else {
-        const pending = pendingNewBySku.get(key(sku));
-        if (pending) {
-          baseUnit = pending.baseUnit;
-          unit = (row.unit ?? baseUnit) as ProductUnit;
-        } else {
-          unit = (row.unit ?? 'piece') as ProductUnit;
-          baseUnit = baseUnitFor(unit);
-          pendingNewBySku.set(key(sku), { baseUnit });
-        }
-        factors = preflightFactors.global;
-      }
+      unit = (row.unit ?? 'piece') as ProductUnit;
+      baseUnit = baseUnitFor(unit);
+      const pendingEntry = { baseUnit };
+      if (sku !== null) pendingNewBySku.set(key(sku), pendingEntry);
+      if (rowNameAr !== null) pendingNewByName.set(nameKey(rowNameAr), pendingEntry);
+      if (rowNameEn !== null) pendingNewByName.set(nameKey(rowNameEn), pendingEntry);
+      factors = preflightFactors.global;
     }
     const factor = factorForUnit(baseUnit, unit, factors);
     if (factor === null) {
@@ -221,7 +240,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
   }
 
   /* ------------------------------------------------------------------ */
-  /* Product resolution                                                 */
+  /* Product resolution (match by SKU or normalized name, no duplicates)*/
   /* ------------------------------------------------------------------ */
 
   const productRows = await db
@@ -237,16 +256,20 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
     }>();
 
   const productsBySku = new Map<string, ProductLookup>();
+  const productsByName = new Map<string, ProductLookup>();
   let autoSkuSeed = 0;
   for (const row of productRows.results) {
-    productsBySku.set(key(row.sku), {
+    const lookup: ProductLookup = {
       id: row.id,
       categoryId: row.category_id,
       nameEn: row.name_en,
       nameAr: row.name_ar,
       unit: row.unit,
       baseUnit: row.base_unit === 'kg' ? 'kg' : 'piece',
-    });
+    };
+    productsBySku.set(key(row.sku), lookup);
+    if (row.name_ar?.trim()) productsByName.set(nameKey(row.name_ar), lookup);
+    if (row.name_en?.trim()) productsByName.set(nameKey(row.name_en), lookup);
     const match = /^A-(\d+)$/.exec(row.sku);
     if (match) autoSkuSeed = Math.max(autoSkuSeed, Number(match[1]));
   }
@@ -278,67 +301,72 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
   // Row index → how its product will be resolved (created ids are filled in
   // after the batch, using the statement order).
   const rowProduct: Array<{ newIndex: number | null; productId: number | null }> = [];
+  const updatedProductIds = new Set<number>();
 
   for (const row of rows) {
     const sku = normalizeText(row.sku);
+    const rowNameAr = normalizeText(row.nameAr);
+    const rowNameEn = normalizeText(row.nameEn);
     const categoryId = normalizeText(row.category) ? categoryIds.get(key(row.category!)) ?? null : null;
 
-    if (sku === null) {
-      const autoSku = nextAutoSku();
-      const rowUnit = (row.unit ?? 'piece') as ProductUnit;
-      const baseUnit = baseUnitFor(rowUnit);
-      toCreate.push({
-        sku: autoSku,
-        nameEn: normalizeText(row.nameEn),
-        nameAr: normalizeText(row.nameAr),
-        categoryId,
-        costUsdCents: row.unitCostUsdCents,
-        unit: rowUnit,
-        baseUnit,
-      });
-      productsBySku.set(key(autoSku), {
-        id: -1,
-        pendingIndex: toCreate.length - 1,
-        categoryId,
-        nameEn: normalizeText(row.nameEn),
-        nameAr: normalizeText(row.nameAr),
-        unit: rowUnit,
-        baseUnit,
-      });
-      rowProduct.push({ newIndex: toCreate.length - 1, productId: null });
-      continue;
-    }
+    const existing =
+      (sku !== null ? productsBySku.get(key(sku)) : undefined) ??
+      (rowNameAr !== null ? productsByName.get(nameKey(rowNameAr)) : undefined) ??
+      (rowNameEn !== null ? productsByName.get(nameKey(rowNameEn)) : undefined);
 
-    const existing = productsBySku.get(key(sku));
     if (existing) {
-      rowProduct.push(
-        existing.id > 0
-          ? { newIndex: null, productId: existing.id }
-          : { newIndex: existing.pendingIndex ?? null, productId: null },
-      );
+      if (existing.id > 0) {
+        updatedProductIds.add(existing.id);
+        rowProduct.push({ newIndex: null, productId: existing.id });
+      } else {
+        const pendingIndex = existing.pendingIndex ?? null;
+        if (pendingIndex !== null) {
+          const pending = toCreate[pendingIndex];
+          const rowUnit = (row.unit ?? pending.unit) as ProductUnit;
+          const factor = factorForUnit(pending.baseUnit, rowUnit, globalFactors) ?? 1;
+          const rowBaseCost = baseCostCeil(row.qty * row.unitCostUsdCents, row.qty * factor);
+          // Always retain the highest base purchase cost across repeated rows.
+          pending.costUsdCents = Math.max(pending.costUsdCents, rowBaseCost);
+          if (!pending.nameAr && rowNameAr) {
+            pending.nameAr = rowNameAr;
+            productsByName.set(nameKey(rowNameAr), existing);
+          }
+          if (!pending.nameEn && rowNameEn) {
+            pending.nameEn = rowNameEn;
+            productsByName.set(nameKey(rowNameEn), existing);
+          }
+        }
+        rowProduct.push({ newIndex: pendingIndex, productId: null });
+      }
       continue;
     }
 
+    const assignedSku = sku ?? nextAutoSku();
     const rowUnit = (row.unit ?? 'piece') as ProductUnit;
     const baseUnit = baseUnitFor(rowUnit);
+    const factor = factorForUnit(baseUnit, rowUnit, globalFactors) ?? 1;
+    const baseCost = baseCostCeil(row.qty * row.unitCostUsdCents, row.qty * factor);
     toCreate.push({
-      sku,
-      nameEn: normalizeText(row.nameEn),
-      nameAr: normalizeText(row.nameAr),
+      sku: assignedSku,
+      nameEn: rowNameEn,
+      nameAr: rowNameAr,
       categoryId,
-      costUsdCents: row.unitCostUsdCents,
+      costUsdCents: baseCost,
       unit: rowUnit,
       baseUnit,
     });
-    productsBySku.set(key(sku), {
+    const createdLookup: ProductLookup = {
       id: -1,
       pendingIndex: toCreate.length - 1,
       categoryId,
-      nameEn: normalizeText(row.nameEn),
-      nameAr: normalizeText(row.nameAr),
+      nameEn: rowNameEn,
+      nameAr: rowNameAr,
       unit: rowUnit,
       baseUnit,
-    });
+    };
+    productsBySku.set(key(assignedSku), createdLookup);
+    if (rowNameAr !== null) productsByName.set(nameKey(rowNameAr), createdLookup);
+    if (rowNameEn !== null) productsByName.set(nameKey(rowNameEn), createdLookup);
     rowProduct.push({ newIndex: toCreate.length - 1, productId: null });
   }
 
@@ -526,7 +554,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
         db
           .prepare(
             `UPDATE products
-                SET on_hand = on_hand + ?, cost_usd_cents = ?,
+                SET on_hand = on_hand + ?, cost_usd_cents = MAX(cost_usd_cents, ?),
                     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
               WHERE id = ?`,
           )
@@ -580,7 +608,7 @@ export async function onRequestPost(context: OpeningImportContext): Promise<Resp
       suppliersCreated: newSupplierNames.length,
       categoriesCreated: newCategoryNames.length,
       productsCreated: toCreate.length,
-      productsUpdated: 0,
+      productsUpdated: updatedProductIds.size,
       lines: lineCount,
       totalCostUsdCents,
       purchases: posted,

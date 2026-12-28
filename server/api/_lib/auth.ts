@@ -66,6 +66,17 @@ export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Loopback HTTP origin: no `Secure` flag, Strict same-site. */
 const SESSION_COOKIE_ATTRS = 'HttpOnly; SameSite=Strict; Path=/';
 
+/** HTTPS reverse-proxy / iframe origin: SameSite=None + Secure so cookies work inside preview iframes. */
+const SECURE_SESSION_COOKIE_ATTRS = 'HttpOnly; SameSite=None; Secure; Path=/; Partitioned';
+
+export interface CookieOptions {
+  secure?: boolean;
+}
+
+function cookieAttrs(options?: CookieOptions): string {
+  return options?.secure ? SECURE_SESSION_COOKIE_ATTRS : SESSION_COOKIE_ATTRS;
+}
+
 function unauthorized(message = 'Unauthorized'): ApiError {
   return new ApiError('UNAUTHORIZED', 401, message);
 }
@@ -85,13 +96,17 @@ export function sessionTokenFromRequest(request: Request): string | null {
 }
 
 /** `Set-Cookie` value that installs a session. */
-export function sessionCookieHeader(token: string, expiresAt: Date): string {
-  return `${SESSION_COOKIE}=${token}; ${SESSION_COOKIE_ATTRS}; Expires=${expiresAt.toUTCString()}`;
+export function sessionCookieHeader(
+  token: string,
+  expiresAt: Date,
+  options?: CookieOptions,
+): string {
+  return `${SESSION_COOKIE}=${token}; ${cookieAttrs(options)}; Expires=${expiresAt.toUTCString()}`;
 }
 
 /** `Set-Cookie` value that clears the cookie (logout). */
-export function clearSessionCookieHeader(): string {
-  return `${SESSION_COOKIE}=; ${SESSION_COOKIE_ATTRS}; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0`;
+export function clearSessionCookieHeader(options?: CookieOptions): string {
+  return `${SESSION_COOKIE}=; ${cookieAttrs(options)}; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0`;
 }
 
 export interface UserRow {

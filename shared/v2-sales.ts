@@ -105,20 +105,21 @@ export const saleCreateV2 = z
     clientRequestId,
     lines: z
       .array(
-        z
-          .object({
-            productId: positiveInt,
-            qty: positiveInt,
-            unit: z.enum(PRODUCT_UNITS).optional(),
-            unitPriceMinor: positiveInt.optional(),
-            unitPriceUsdCents: positiveInt.optional(),
-          })
-          .refine(
-            (line) => line.unitPriceMinor !== undefined || line.unitPriceUsdCents !== undefined,
-            'unitPriceMinor is required',
-          ),
+        z.object({
+          productId: positiveInt,
+          qty: positiveInt,
+          unit: z.enum(PRODUCT_UNITS).optional(),
+          unitPriceMinor: positiveInt.optional(),
+          unitPriceUsdCents: positiveInt.optional(),
+        }),
       )
       .min(1),
+    /**
+     * Optional direct final invoice total in payment-currency minor units.
+     * When provided, individual line prices may be omitted and the server
+     * allocates the final total proportionally across lines.
+     */
+    finalTotalMinor: positiveInt.optional(),
     paymentMethod: z.enum(PAYMENT_METHODS).optional(),
     paymentCurrency: z.enum(ACTIVE_CURRENCY_CODES),
     tenderedMinor: nonNegativeInt.nullable().optional(),
@@ -133,6 +134,17 @@ export const saleCreateV2 = z
     managerApproval: managerApprovalInput.optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.finalTotalMinor === undefined) {
+      data.lines.forEach((line, index) => {
+        if (line.unitPriceMinor === undefined && line.unitPriceUsdCents === undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['lines', index, 'unitPriceMinor'],
+            message: 'unitPriceMinor is required',
+          });
+        }
+      });
+    }
     if (data.payments === undefined && data.paymentMethod === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

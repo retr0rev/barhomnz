@@ -1,11 +1,13 @@
 {
   "name": "barhomnz",
   "private": true,
-  "version": "5.3.0",
+  "version": "5.3.1",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "vite build && npm run server:build && BARHOMNZ_HOST=0.0.0.0 PORT=3000 BARHOMNZ_ALLOW_IFRAME=1 node server/dist/main.mjs",
+    "start": "BARHOMNZ_HOST=0.0.0.0 PORT=3000 BARHOMNZ_ALLOW_IFRAME=1 node server/dist/main.mjs",
+    "build": "tsc --noEmit && vite build && npm run server:build",
+    "lint": "tsc --noEmit",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

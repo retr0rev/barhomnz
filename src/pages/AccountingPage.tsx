@@ -1,19 +1,28 @@
 /**
- * Accounting suite page (Barhomnz 4.1).
+ * Accounting suite page (Barhomnz 4.1+).
  *
- * Internal tabs over one route (`#/accounting`): overview, chart of accounts,
- * journal, vouchers, opening entry, closing accounts, financial reports,
- * parties, cheques and fixed assets. The route itself requires
- * `accounting_view` (see `ROUTE_PERMISSIONS`); mutations inside the tabs are
- * gated by `accounting_manage`.
+ * Reorganizes the 17 accounting modules into 5 logical groups (Daily Operations,
+ * Parties & Credit, Reports & Tax, Finance & Assets, Period Control) and
+ * lazy-loads each tab component on demand for a smaller initial bundle.
+ * The route requires `accounting_view`; mutations are gated by `accounting_manage`.
  */
-import { useCallback, useEffect, useState, type KeyboardEvent } from 'react'
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 import {
   BookOpenCheck,
+  Briefcase,
   Building2,
   CalendarCheck,
   Clock,
   FileBarChart,
+  FolderKanban,
   Landmark,
   Layers,
   LayoutDashboard,
@@ -37,65 +46,170 @@ import { formatDateFromISO } from '../lib/format'
 import { periodLockApi, type PeriodLockDto } from '../lib/periodLockApi'
 import { hasPermission } from '../lib/permissions'
 import { useAppStore } from '../store/useAppStore'
-import { PageHeader } from '../components/kit'
-import { OverviewTab } from '../components/accounting/OverviewTab'
-import { AccountsTab } from '../components/accounting/AccountsTab'
-import { JournalTab } from '../components/accounting/JournalTab'
-import { ReportsTab } from '../components/accounting/ReportsTab'
-import { PartiesTab } from '../components/accounting/PartiesTab'
-import { ChequesTab } from '../components/accounting/ChequesTab'
-import { AssetsTab } from '../components/accounting/AssetsTab'
-import { VouchersTab } from '../components/accounting/VouchersTab'
-import { OpeningTab } from '../components/accounting/OpeningTab'
-import { ClosingTab } from '../components/accounting/ClosingTab'
-import { AgingTab } from '../components/accounting/AgingTab'
-import { CashForecastTab } from '../components/accounting/CashForecastTab'
-import { TaxReportTab } from '../components/accounting/TaxReportTab'
-import { BankReconciliationTab } from '../components/accounting/BankReconciliationTab'
-import { CostCentersTab } from '../components/accounting/CostCentersTab'
-import { BudgetsTab } from '../components/accounting/BudgetsTab'
-import { PayrollTab } from '../components/accounting/PayrollTab'
+import { PageHeader, Skeleton } from '../components/kit'
 
-const TAB_KEYS = [
-  'overview',
-  'accounts',
-  'journal',
-  'vouchers',
-  'opening',
-  'closing',
-  'reports',
-  'parties',
-  'aging',
-  'forecast',
-  'tax',
-  'bank',
-  'costCenters',
-  'budgets',
-  'payroll',
-  'cheques',
-  'assets',
-] as const
-type TabKey = (typeof TAB_KEYS)[number]
+const OverviewTab = lazy(() =>
+  import('../components/accounting/OverviewTab').then((m) => ({ default: m.OverviewTab })),
+)
+const AccountsTab = lazy(() =>
+  import('../components/accounting/AccountsTab').then((m) => ({ default: m.AccountsTab })),
+)
+const JournalTab = lazy(() =>
+  import('../components/accounting/JournalTab').then((m) => ({ default: m.JournalTab })),
+)
+const ReportsTab = lazy(() =>
+  import('../components/accounting/ReportsTab').then((m) => ({ default: m.ReportsTab })),
+)
+const PartiesTab = lazy(() =>
+  import('../components/accounting/PartiesTab').then((m) => ({ default: m.PartiesTab })),
+)
+const ChequesTab = lazy(() =>
+  import('../components/accounting/ChequesTab').then((m) => ({ default: m.ChequesTab })),
+)
+const AssetsTab = lazy(() =>
+  import('../components/accounting/AssetsTab').then((m) => ({ default: m.AssetsTab })),
+)
+const VouchersTab = lazy(() =>
+  import('../components/accounting/VouchersTab').then((m) => ({ default: m.VouchersTab })),
+)
+const OpeningTab = lazy(() =>
+  import('../components/accounting/OpeningTab').then((m) => ({ default: m.OpeningTab })),
+)
+const ClosingTab = lazy(() =>
+  import('../components/accounting/ClosingTab').then((m) => ({ default: m.ClosingTab })),
+)
+const AgingTab = lazy(() =>
+  import('../components/accounting/AgingTab').then((m) => ({ default: m.AgingTab })),
+)
+const CashForecastTab = lazy(() =>
+  import('../components/accounting/CashForecastTab').then((m) => ({ default: m.CashForecastTab })),
+)
+const TaxReportTab = lazy(() =>
+  import('../components/accounting/TaxReportTab').then((m) => ({ default: m.TaxReportTab })),
+)
+const BankReconciliationTab = lazy(() =>
+  import('../components/accounting/BankReconciliationTab').then((m) => ({
+    default: m.BankReconciliationTab,
+  })),
+)
+const CostCentersTab = lazy(() =>
+  import('../components/accounting/CostCentersTab').then((m) => ({ default: m.CostCentersTab })),
+)
+const BudgetsTab = lazy(() =>
+  import('../components/accounting/BudgetsTab').then((m) => ({ default: m.BudgetsTab })),
+)
+const PayrollTab = lazy(() =>
+  import('../components/accounting/PayrollTab').then((m) => ({ default: m.PayrollTab })),
+)
 
-const TABS: readonly { key: TabKey; icon: LucideIcon }[] = [
-  { key: 'overview', icon: LayoutDashboard },
-  { key: 'accounts', icon: ListTree },
-  { key: 'journal', icon: NotebookPen },
-  { key: 'vouchers', icon: ReceiptText },
-  { key: 'opening', icon: BookOpenCheck },
-  { key: 'closing', icon: CalendarCheck },
-  { key: 'reports', icon: FileBarChart },
-  { key: 'parties', icon: Users },
-  { key: 'aging', icon: Clock },
-  { key: 'forecast', icon: TrendingUp },
-  { key: 'tax', icon: Percent },
-  { key: 'bank', icon: Landmark },
-  { key: 'costCenters', icon: Layers },
-  { key: 'budgets', icon: Target },
-  { key: 'payroll', icon: Wallet },
-  { key: 'cheques', icon: ScrollText },
-  { key: 'assets', icon: Building2 },
+type TabKey =
+  | 'overview'
+  | 'accounts'
+  | 'journal'
+  | 'vouchers'
+  | 'opening'
+  | 'closing'
+  | 'reports'
+  | 'parties'
+  | 'aging'
+  | 'forecast'
+  | 'tax'
+  | 'bank'
+  | 'costCenters'
+  | 'budgets'
+  | 'payroll'
+  | 'cheques'
+  | 'assets'
+
+type GroupKey = 'operations' | 'parties' | 'reports' | 'finance' | 'period'
+
+interface TabDef {
+  key: TabKey
+  icon: LucideIcon
+}
+
+interface GroupDef {
+  key: GroupKey
+  icon: LucideIcon
+  label: { ar: string; en: string }
+  tabs: readonly TabDef[]
+}
+
+const GROUPS: readonly GroupDef[] = [
+  {
+    key: 'operations',
+    icon: LayoutDashboard,
+    label: { ar: 'العمليات اليومية', en: 'Daily Operations' },
+    tabs: [
+      { key: 'overview', icon: LayoutDashboard },
+      { key: 'journal', icon: NotebookPen },
+      { key: 'vouchers', icon: ReceiptText },
+      { key: 'accounts', icon: ListTree },
+    ],
+  },
+  {
+    key: 'parties',
+    icon: Users,
+    label: { ar: 'الأطراف والذمم', en: 'Parties & Credit' },
+    tabs: [
+      { key: 'parties', icon: Users },
+      { key: 'aging', icon: Clock },
+      { key: 'cheques', icon: ScrollText },
+    ],
+  },
+  {
+    key: 'reports',
+    icon: FileBarChart,
+    label: { ar: 'التقارير والضرائب', en: 'Reports & Tax' },
+    tabs: [
+      { key: 'reports', icon: FileBarChart },
+      { key: 'tax', icon: Percent },
+      { key: 'forecast', icon: TrendingUp },
+    ],
+  },
+  {
+    key: 'finance',
+    icon: Briefcase,
+    label: { ar: 'المالية والأصول', en: 'Finance & Assets' },
+    tabs: [
+      { key: 'bank', icon: Landmark },
+      { key: 'budgets', icon: Target },
+      { key: 'costCenters', icon: Layers },
+      { key: 'payroll', icon: Wallet },
+      { key: 'assets', icon: Building2 },
+    ],
+  },
+  {
+    key: 'period',
+    icon: FolderKanban,
+    label: { ar: 'إدارة الفترة', en: 'Period Control' },
+    tabs: [
+      { key: 'opening', icon: BookOpenCheck },
+      { key: 'closing', icon: CalendarCheck },
+    ],
+  },
 ]
+
+function groupForTab(tab: TabKey): GroupDef {
+  return GROUPS.find((g) => g.tabs.some((t) => t.key === tab)) ?? GROUPS[0]
+}
+
+function TabSkeleton() {
+  return (
+    <div className="space-y-4 rounded-card border border-line bg-surface p-6">
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-9 w-32" />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Skeleton className="h-24 rounded-card" />
+        <Skeleton className="h-24 rounded-card" />
+        <Skeleton className="h-24 rounded-card" />
+      </div>
+      <Skeleton className="h-48 rounded-card" />
+    </div>
+  )
+}
 
 export default function AccountingPage() {
   const { lang } = useI18n()
@@ -104,8 +218,25 @@ export default function AccountingPage() {
   const canManage = hasPermission(sessionUser, 'accounting_manage')
 
   const [activeTab, setActiveTab] = useState<TabKey>('overview')
+  const [lastTabByGroup, setLastTabByGroup] = useState<Partial<Record<GroupKey, TabKey>>>({})
   const [journalQuickQuery, setJournalQuickQuery] = useState<string | undefined>(undefined)
   const [periodLock, setPeriodLock] = useState<PeriodLockDto | null>(null)
+
+  const activeGroup = useMemo(() => groupForTab(activeTab), [activeTab])
+
+  const selectTab = useCallback((next: TabKey) => {
+    const group = groupForTab(next)
+    setActiveTab(next)
+    setLastTabByGroup((prev) => ({ ...prev, [group.key]: next }))
+  }, [])
+
+  const selectGroup = useCallback(
+    (group: GroupDef) => {
+      const target = lastTabByGroup[group.key] ?? group.tabs[0].key
+      selectTab(target)
+    },
+    [lastTabByGroup, selectTab],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -122,10 +253,13 @@ export default function AccountingPage() {
     }
   }, [activeTab])
 
-  const handleViewPartyJournal = useCallback((partyName: string) => {
-    setJournalQuickQuery(partyName)
-    setActiveTab('journal')
-  }, [])
+  const handleViewPartyJournal = useCallback(
+    (partyName: string) => {
+      setJournalQuickQuery(partyName)
+      selectTab('journal')
+    },
+    [selectTab],
+  )
 
   const handleQuickQueryConsumed = useCallback(() => {
     setJournalQuickQuery(undefined)
@@ -136,10 +270,11 @@ export default function AccountingPage() {
     event.preventDefault()
     const rtl = typeof document !== 'undefined' && document.documentElement.dir === 'rtl'
     const step = (event.key === 'ArrowRight' ? 1 : -1) * (rtl ? -1 : 1)
-    const index = TAB_KEYS.indexOf(activeTab)
+    const keys = activeGroup.tabs.map((t) => t.key)
+    const index = keys.indexOf(activeTab)
     if (index < 0) return
-    const next = TAB_KEYS[(index + step + TAB_KEYS.length) % TAB_KEYS.length]
-    setActiveTab(next)
+    const next = keys[(index + step + keys.length) % keys.length]
+    selectTab(next)
     document.getElementById(`accounting-tab-${next}`)?.focus()
   }
 
@@ -166,36 +301,70 @@ export default function AccountingPage() {
           </div>
         ) : null}
 
-        <div
-          role="tablist"
-          aria-label={s.tabsAria}
-          onKeyDown={handleTabKeyDown}
-          className="mb-4 flex flex-wrap gap-1 rounded-card border border-line bg-surface p-2"
-        >
-          {TABS.map(({ key, icon: Icon }) => {
-            const active = activeTab === key
-            return (
-              <button
-                key={key}
-                id={`accounting-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls={`accounting-panel-${key}`}
-                tabIndex={active ? 0 : -1}
-                onClick={() => setActiveTab(key)}
-                className={cn(
-                  'inline-flex h-8 shrink-0 items-center gap-2 rounded-control px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
-                  active
-                    ? 'bg-brand-soft text-brand '
-                    : 'text-muted hover:bg-surface-2 hover:text-ink',
-                )}
-              >
-                <Icon className="size-4" />
-                <span>{s.tabs[key]}</span>
-              </button>
-            )
-          })}
+        {/* Tier 1: 5 logical accounting groups + Tier 2: sub-tabs for the active group */}
+        <div className="mb-4 overflow-hidden rounded-card border border-line bg-surface">
+          <div
+            role="navigation"
+            aria-label={lang === 'ar' ? 'مجموعات المحاسبة' : 'Accounting groups'}
+            className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-2/50 p-2"
+          >
+            {GROUPS.map((group) => {
+              const GroupIcon = group.icon
+              const selected = activeGroup.key === group.key
+              return (
+                <button
+                  key={group.key}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => selectGroup(group)}
+                  className={cn(
+                    'inline-flex h-9 shrink-0 items-center gap-2 rounded-control px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    selected
+                      ? 'bg-surface text-brand shadow-xs ring-1 ring-line'
+                      : 'text-muted hover:bg-surface/70 hover:text-ink',
+                  )}
+                >
+                  <GroupIcon className="size-4" />
+                  <span>{group.label[lang]}</span>
+                  <span className="num rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted">
+                    {group.tabs.length}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div
+            role="tablist"
+            aria-label={s.tabsAria}
+            onKeyDown={handleTabKeyDown}
+            className="flex flex-wrap gap-1 p-2"
+          >
+            {activeGroup.tabs.map(({ key, icon: Icon }) => {
+              const active = activeTab === key
+              return (
+                <button
+                  key={key}
+                  id={`accounting-tab-${key}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`accounting-panel-${key}`}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => selectTab(key)}
+                  className={cn(
+                    'inline-flex h-8 shrink-0 items-center gap-2 rounded-control px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
+                    active
+                      ? 'bg-brand-soft text-brand'
+                      : 'text-muted hover:bg-surface-2 hover:text-ink',
+                  )}
+                >
+                  <Icon className="size-4" />
+                  <span>{s.tabs[key]}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         <div
@@ -205,48 +374,50 @@ export default function AccountingPage() {
           aria-labelledby={`accounting-tab-${activeTab}`}
           className="view-enter pb-6"
         >
-          {activeTab === 'overview' ? (
-            <OverviewTab
-              canManage={canManage}
-              onOpenJournal={() => setActiveTab('journal')}
-            />
-          ) : activeTab === 'accounts' ? (
-            <AccountsTab canManage={canManage} />
-          ) : activeTab === 'journal' ? (
-            <JournalTab
-              canManage={canManage}
-              quickQuery={journalQuickQuery}
-              onQuickQueryConsumed={handleQuickQueryConsumed}
-            />
-          ) : activeTab === 'vouchers' ? (
-            <VouchersTab canManage={canManage} />
-          ) : activeTab === 'opening' ? (
-            <OpeningTab canManage={canManage} />
-          ) : activeTab === 'closing' ? (
-            <ClosingTab canManage={canManage} />
-          ) : activeTab === 'reports' ? (
-            <ReportsTab />
-          ) : activeTab === 'parties' ? (
-            <PartiesTab onViewJournal={handleViewPartyJournal} />
-          ) : activeTab === 'aging' ? (
-            <AgingTab canManage={canManage} />
-          ) : activeTab === 'forecast' ? (
-            <CashForecastTab canManage={canManage} />
-          ) : activeTab === 'tax' ? (
-            <TaxReportTab />
-          ) : activeTab === 'bank' ? (
-            <BankReconciliationTab canManage={canManage} />
-          ) : activeTab === 'costCenters' ? (
-            <CostCentersTab canManage={canManage} />
-          ) : activeTab === 'budgets' ? (
-            <BudgetsTab canManage={canManage} />
-          ) : activeTab === 'payroll' ? (
-            <PayrollTab canManage={canManage} />
-          ) : activeTab === 'cheques' ? (
-            <ChequesTab canManage={canManage} />
-          ) : (
-            <AssetsTab canManage={canManage} />
-          )}
+          <Suspense fallback={<TabSkeleton />}>
+            {activeTab === 'overview' ? (
+              <OverviewTab
+                canManage={canManage}
+                onOpenJournal={() => selectTab('journal')}
+              />
+            ) : activeTab === 'accounts' ? (
+              <AccountsTab canManage={canManage} />
+            ) : activeTab === 'journal' ? (
+              <JournalTab
+                canManage={canManage}
+                quickQuery={journalQuickQuery}
+                onQuickQueryConsumed={handleQuickQueryConsumed}
+              />
+            ) : activeTab === 'vouchers' ? (
+              <VouchersTab canManage={canManage} />
+            ) : activeTab === 'opening' ? (
+              <OpeningTab canManage={canManage} />
+            ) : activeTab === 'closing' ? (
+              <ClosingTab canManage={canManage} />
+            ) : activeTab === 'reports' ? (
+              <ReportsTab />
+            ) : activeTab === 'parties' ? (
+              <PartiesTab onViewJournal={handleViewPartyJournal} />
+            ) : activeTab === 'aging' ? (
+              <AgingTab canManage={canManage} />
+            ) : activeTab === 'forecast' ? (
+              <CashForecastTab canManage={canManage} />
+            ) : activeTab === 'tax' ? (
+              <TaxReportTab />
+            ) : activeTab === 'bank' ? (
+              <BankReconciliationTab canManage={canManage} />
+            ) : activeTab === 'costCenters' ? (
+              <CostCentersTab canManage={canManage} />
+            ) : activeTab === 'budgets' ? (
+              <BudgetsTab canManage={canManage} />
+            ) : activeTab === 'payroll' ? (
+              <PayrollTab canManage={canManage} />
+            ) : activeTab === 'cheques' ? (
+              <ChequesTab canManage={canManage} />
+            ) : (
+              <AssetsTab canManage={canManage} />
+            )}
+          </Suspense>
         </div>
       </div>
     </div>

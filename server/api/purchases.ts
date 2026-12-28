@@ -744,12 +744,9 @@ export async function onRequestPatch(context: PurchasesContext): Promise<Respons
         .prepare(
           `UPDATE products
               SET cost_usd_cents = COALESCE((
-                    SELECT CAST((pi.line_total_usd_cents + pi.landed_cost_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER)
+                    SELECT MAX(CAST((pi.line_total_usd_cents + pi.landed_cost_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER))
                       FROM purchase_items pi
-                      JOIN purchases p ON p.id = pi.purchase_id
                      WHERE pi.product_id = products.id
-                     ORDER BY p.received_at DESC, p.id DESC, pi.id DESC
-                     LIMIT 1
                   ), cost_usd_cents),
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ?`,
@@ -966,12 +963,9 @@ export async function onRequestDelete(context: PurchasesContext): Promise<Respon
         .prepare(
           `UPDATE products
               SET cost_usd_cents = COALESCE((
-                    SELECT CAST((pi.line_total_usd_cents + pi.landed_cost_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER)
+                    SELECT MAX(CAST((pi.line_total_usd_cents + pi.landed_cost_usd_cents + pi.base_qty - 1) / pi.base_qty AS INTEGER))
                       FROM purchase_items pi
-                      JOIN purchases p ON p.id = pi.purchase_id
                      WHERE pi.product_id = products.id
-                     ORDER BY p.received_at DESC, p.id DESC, pi.id DESC
-                     LIMIT 1
                   ), cost_usd_cents),
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ?`,
@@ -1167,14 +1161,14 @@ export async function onRequestPost(context: PurchasesContext): Promise<Response
     );
   });
 
-  // Latest received cost per base unit wins (spec §8.3); quantities add to
-  // the cache in base units. Landed cost is part of the effective line total.
+  // Highest received base cost wins (protects capital / رأس المال when the
+  // same product is bought at different prices); quantities add in base units.
   for (const line of landedByLine) {
     statements.push(
       db
         .prepare(
           `UPDATE products
-              SET on_hand = on_hand + ?, cost_usd_cents = ?,
+              SET on_hand = on_hand + ?, cost_usd_cents = MAX(cost_usd_cents, ?),
                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ?`,
         )

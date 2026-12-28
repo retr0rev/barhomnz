@@ -64,7 +64,7 @@ function findRoot(start) {
 
 const ROOT = process.env.BARHOMNZ_ROOT ?? findRoot(HERE);
 
-const HOST = '127.0.0.1';
+const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 8787;
 
 const MIME = {
@@ -84,14 +84,25 @@ const MIME = {
   '.map': 'application/json; charset=utf-8',
 };
 
+/** Determine the external protocol (respecting reverse-proxy X-Forwarded-Proto). */
+function requestProtocol(req) {
+  const forwarded = req.headers['x-forwarded-proto'];
+  const first = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  if (typeof first === 'string' && first.split(',')[0].trim().toLowerCase() === 'https') {
+    return 'https';
+  }
+  return 'http';
+}
+
 /** Headers applied to every static response. */
-function staticSecurityHeaders(contentType) {
+function staticSecurityHeaders(contentType, allowIframe = false) {
+  const framePolicy = allowIframe ? '' : "; frame-ancestors 'none'";
   return {
     'Content-Security-Policy':
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-      "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; " +
-      "worker-src 'self' blob:; frame-src 'self'; base-uri 'self'; " +
-      "form-action 'self'; object-src 'none'; frame-ancestors 'none'",
+      "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; " +
+      "worker-src 'self' blob:; frame-src 'self' blob:; base-uri 'self'; " +
+      `form-action 'self'; object-src 'none'${framePolicy}`,
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Content-Type': contentType,
@@ -260,9 +271,10 @@ export async function publishRecoveredDatabase(env, recovered, log, dataDir) {
 
 /** Build a web `Request` from the Node request. */
 async function toWebRequest(req, body, requestUrl) {
+  const proto = requestProtocol(req);
   const url =
     requestUrl ??
-    new URL(req.url ?? '/', `http://${req.headers.host ?? `${HOST}:${DEFAULT_PORT}`}`);
+    new URL(req.url ?? '/', `${proto}://${req.headers.host ?? `${DEFAULT_HOST}:${DEFAULT_PORT}`}`);
   const headers = new Headers();
   for (const [key, value] of Object.entries(req.headers)) {
     if (value === undefined) continue;
@@ -295,7 +307,7 @@ async function sendWebResponse(nodeRes, response) {
 }
 
 /** Serve a file from `dist/`, falling back to index.html for SPA routes. */
-async function serveStatic(nodeRes, pathname, distDir) {
+async function serveStatic(nodeRes, pathname, distDir, allowIframe = false) {
   let relative = decodeURIComponent(pathname).replace(/^\/+/, '');
   if (relative === '') relative = 'index.html';
 
@@ -328,7 +340,7 @@ async function serveStatic(nodeRes, pathname, distDir) {
   const ext = extname(filePath);
   const contentType = MIME[ext] ?? 'application/octet-stream';
   const body = await readFile(filePath);
-  const headers = staticSecurityHeaders(contentType);
+  const headers = staticSecurityHeaders(contentType, allowIframe);
   headers['Content-Length'] = String(body.length);
   if (ext === '.html') headers['Cache-Control'] = 'no-cache';
   else if (filePath.includes(`${'assets'}`)) {
@@ -352,7 +364,10 @@ function isInsideDirectory(root, target) {
  */
 export async function startServer(options = {}) {
   const log = options.log ?? ((msg) => console.log(msg));
-  const port = Number(options.port ?? process.env.BARHOMNZ_PORT ?? DEFAULT_PORT);
+  const host = options.host ?? process.env.BARHOMNZ_HOST ?? DEFAULT_HOST;
+  const port = Number(options.port ?? process.env.PORT ?? process.env.BARHOMNZ_PORT ?? DEFAULT_PORT);
+  const allowIframe =
+    options.allowIframe ?? (process.env.BARHOMNZ_ALLOW_IFRAME === '1' || host === '0.0.0.0');
   const dataDir = options.dataDir ?? process.env.BARHOMNZ_DATA ?? join(ROOT, 'data');
   const distDir = options.distDir ?? join(ROOT, 'dist');
 
@@ -431,14 +446,15 @@ export async function startServer(options = {}) {
 
   const server = createServer(async (req, nodeRes) => {
     try {
-      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? HOST}`);
+      const proto = requestProtocol(req);
+      const url = new URL(req.url ?? '/', `${proto}://${req.headers.host ?? `${host}:${port}`}`);
       // The router, permission matrix and handlers all consume this one
       // canonical path. Interior `//` must never make them disagree.
       url.pathname = normalizePathname(url.pathname);
       const pathname = url.pathname;
 
       if (!pathname.startsWith('/api')) {
-        await serveStatic(nodeRes, pathname, distDir);
+        await serveStatic(nodeRes, pathname, distDir, allowIframe);
         return;
       }
 
@@ -510,12 +526,12 @@ export async function startServer(options = {}) {
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, HOST, () => resolve());
+    server.listen(port, host, () => resolve());
   });
 
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
-  log(`[server] http://${HOST}:${actualPort}`);
+  log(`[server] http://${host}:${actualPort}`);
 
   // Scheduled backups: check once at startup and every 5 minutes. Settings
   // default to disabled, so this is a no-op until the owner enables it.
@@ -580,11 +596,12 @@ function watchParent(log) {
   }, 400).unref?.();
 }
 
-// Run directly (`node server/main.mjs`) — used by `npm run local`.
+// Run directly (`node server/main.mjs`) — used by `npm run local` and `npm run dev`.
 if (process.argv[1] && resolvePath(process.argv[1]) === resolvePath(fileURLToPath(import.meta.url))) {
   startServer()
     .then(({ port }) => {
-      console.log(`\n  Barhomnz running at http://127.0.0.1:${port}\n  Press Ctrl+C to stop.\n`);
+      const host = process.env.BARHOMNZ_HOST ?? DEFAULT_HOST;
+      console.log(`\n  Barhomnz running at http://${host}:${port}\n  Press Ctrl+C to stop.\n`);
     })
     .catch((err) => {
       console.error('Failed to start:', err);
