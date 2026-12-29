@@ -2,11 +2,9 @@
  * Minimal dependency-free XLSX writer.
  *
  * Produces a valid Office Open XML workbook (stored/uncompressed ZIP) with
- * inline UTF-8 strings (Arabic-safe), a navy header style, frozen header row,
- * RTL sheet views, column widths and numeric cells for plain numbers.
- *
- * It is deliberately small (no shared strings, no compression) and suitable
- * for exports of a few thousand rows per sheet.
+ * inline UTF-8 strings (Arabic-safe), deep-navy header styling, alternating
+ * zebra rows, frozen header row, RTL/LTR sheet views, Arabic-aware column
+ * widths, autoFilter, and true numeric cells for plain numbers.
  */
 
 export interface XlsxSheet {
@@ -19,6 +17,7 @@ export interface XlsxSheet {
 }
 
 const encoder = new TextEncoder()
+const ARABIC_CHAR_RE = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/
 
 function xmlEscape(value: string): string {
   return value
@@ -69,41 +68,67 @@ function numericValue(value: string | number): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
+/**
+ * Estimate Excel display width for a string, accounting for wider Arabic
+ * glyphs and bold headers so cells never truncate or render as `###`.
+ */
+function displayWidth(text: string, isHeader: boolean): number {
+  let width = 0
+  for (const ch of Array.from(text)) {
+    width += ARABIC_CHAR_RE.test(ch) ? 1.35 : 1.05
+  }
+  const padding = isHeader ? 5 : 4
+  return Math.min(48, Math.max(11, Math.ceil(width + padding)))
+}
+
 function cellXml(
   value: string | number | null | undefined,
   ref: string,
-  style: number,
+  textStyle: number,
+  numberStyle: number,
 ): string {
   if (value === null || value === undefined || value === '') {
-    return `<c r="${ref}" s="${style}"/>`
+    return `<c r="${ref}" s="${textStyle}"/>`
   }
   if (typeof value === 'number' && Number.isFinite(value)) {
-    return `<c r="${ref}" s="${style}"><v>${value}</v></c>`
+    return `<c r="${ref}" s="${numberStyle}"><v>${value}</v></c>`
   }
   const text = String(value)
-  const num = numericValue(typeof value === 'number' ? value : text)
+  const num = numericValue(text)
   if (num !== null) {
-    return `<c r="${ref}" s="${style}"><v>${num}</v></c>`
+    return `<c r="${ref}" s="${numberStyle}"><v>${num}</v></c>`
   }
   const preserve = /^\s|\s$/.test(text) ? ' xml:space="preserve"' : ''
-  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t${preserve}>${xmlEscape(text)}</t></is></c>`
+  return `<c r="${ref}" s="${textStyle}" t="inlineStr"><is><t${preserve}>${xmlEscape(text)}</t></is></c>`
 }
 
+/**
+ * Style indices in `stylesXml()`:
+ *  0 = Normal
+ *  1 = Header (deep navy fill, bold white text, centered, wrapText)
+ *  2 = Even row text (LTR left-aligned, white fill, crisp border)
+ *  3 = Odd row text (LTR left-aligned, soft zebra fill, crisp border)
+ *  4 = Even row text RTL (right-aligned, white fill, crisp border)
+ *  5 = Odd row text RTL (right-aligned, soft zebra fill, crisp border)
+ *  6 = Even row number (right-aligned, white fill, crisp border)
+ *  7 = Odd row number (right-aligned, soft zebra fill, crisp border)
+ */
 function sheetXml(sheet: XlsxSheet): string {
   const headers = sheet.headers ?? []
   const columns = Math.max(headers.length, ...sheet.rows.map((row) => row.length), 1)
-  // Column widths from the longest visible text (capped for readability).
-  const widths = Array.from({ length: columns }, () => 10)
-  const measure = (row: ReadonlyArray<string | number | null | undefined>) => {
+  const widths = Array.from({ length: columns }, () => 11)
+
+  const measure = (row: ReadonlyArray<string | number | null | undefined>, isHeader: boolean) => {
     row.forEach((value, index) => {
       if (index >= columns) return
       const text = value === null || value === undefined ? '' : String(value)
-      const length = Math.min(50, Math.max(8, text.length + 2))
-      if (length > widths[index]) widths[index] = length
+      if (!text) return
+      const len = displayWidth(text, isHeader)
+      if (len > widths[index]) widths[index] = len
     })
   }
-  measure(headers)
-  for (const row of sheet.rows) measure(row)
+  measure(headers, true)
+  for (const row of sheet.rows) measure(row, false)
 
   const cols = widths
     .map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`)
@@ -113,18 +138,21 @@ function sheetXml(sheet: XlsxSheet): string {
   let rowNumber = 1
   if (headers.length > 0) {
     const cells = headers
-      .map((value, index) => cellXml(value, `${columnLetter(index)}${rowNumber}`, 1))
+      .map((value, index) => cellXml(value, `${columnLetter(index)}${rowNumber}`, 1, 1))
       .join('')
-    rowsXml.push(`<row r="${rowNumber}" ht="22" customHeight="1">${cells}</row>`)
+    rowsXml.push(`<row r="${rowNumber}" ht="26" customHeight="1">${cells}</row>`)
     rowNumber += 1
   }
-  for (const row of sheet.rows) {
+  sheet.rows.forEach((row, dataIdx) => {
+    const isZebra = dataIdx % 2 === 1
+    const textStyle = sheet.rtl ? (isZebra ? 5 : 4) : isZebra ? 3 : 2
+    const numStyle = isZebra ? 7 : 6
     const cells = Array.from({ length: columns }, (_, index) =>
-      cellXml(row[index], `${columnLetter(index)}${rowNumber}`, 2),
+      cellXml(row[index], `${columnLetter(index)}${rowNumber}`, textStyle, numStyle),
     ).join('')
-    rowsXml.push(`<row r="${rowNumber}" ht="18" customHeight="1">${cells}</row>`)
+    rowsXml.push(`<row r="${rowNumber}" ht="20" customHeight="1">${cells}</row>`)
     rowNumber += 1
-  }
+  })
 
   const lastCol = columnLetter(columns - 1)
   const lastRow = Math.max(1, rowNumber - 1)
@@ -136,7 +164,7 @@ function sheetXml(sheet: XlsxSheet): string {
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
     `<sheetViews><sheetView workbookViewId="0"${viewAttrs}>${frozen}</sheetView></sheetViews>` +
-    '<sheetFormatPr defaultRowHeight="18"/>' +
+    '<sheetFormatPr defaultRowHeight="20"/>' +
     `<cols>${cols}</cols>` +
     `<sheetData>${rowsXml.join('')}</sheetData>` +
     autoFilter +
@@ -149,23 +177,40 @@ function stylesXml(): string {
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
     '<fonts count="2">' +
-    '<font><sz val="11"/><name val="Arial"/><family val="2"/></font>' +
+    '<font><sz val="11"/><color rgb="FF0F1D2E"/><name val="Arial"/><family val="2"/></font>' +
     '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/><family val="2"/></font>' +
     '</fonts>' +
-    '<fills count="3">' +
+    '<fills count="4">' +
     '<fill><patternFill patternType="none"/></fill>' +
     '<fill><patternFill patternType="gray125"/></fill>' +
-    '<fill><patternFill patternType="solid"><fgColor rgb="FF1F5BD8"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF1C385E"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF5F8FC"/><bgColor indexed="64"/></patternFill></fill>' +
     '</fills>' +
-    '<borders count="2">' +
+    '<borders count="3">' +
     '<border><left/><right/><top/><bottom/><diagonal/></border>' +
-    '<border><left/><right/><top/><bottom style="thin"><color rgb="FFE1E6EC"/></bottom><diagonal/></border>' +
+    '<border>' +
+    '<left style="thin"><color rgb="FF1C385E"/></left>' +
+    '<right style="thin"><color rgb="FF1C385E"/></right>' +
+    '<top style="thin"><color rgb="FF1C385E"/></top>' +
+    '<bottom style="medium"><color rgb="FF1F5BD8"/></bottom>' +
+    '<diagonal/></border>' +
+    '<border>' +
+    '<left style="thin"><color rgb="FFE2E8F0"/></left>' +
+    '<right style="thin"><color rgb="FFE2E8F0"/></right>' +
+    '<top style="thin"><color rgb="FFE2E8F0"/></top>' +
+    '<bottom style="thin"><color rgb="FFD4DFEC"/></bottom>' +
+    '<diagonal/></border>' +
     '</borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="3">' +
+    '<cellXfs count="8">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
-    '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
-    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>' +
     '</cellXfs>' +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
     '</styleSheet>'

@@ -68,3 +68,159 @@ describe('XLSX writer', () => {
     expect(blob.size).toBeGreaterThan(500)
   })
 })
+
+describe('Bilingual export formatter (AR & EN)', () => {
+  it('translates raw sales headers, formats USD/SYP minor units, dates, and enums in Arabic PDF', async () => {
+    const { formatExportTable } = await import('../../src/lib/exportFormat')
+    const formatted = formatExportTable(
+      {
+        headers: [
+          'id',
+          'receiptNo',
+          'businessDate',
+          'createdAt',
+          'status',
+          'refundState',
+          'customerName',
+          'cashier',
+          'paymentMethods',
+          'currency',
+          'netUsd',
+          'totalDueMinor',
+          'paid',
+          'tendered',
+          'change',
+        ],
+        rows: [
+          [
+            '15',
+            'BH-20261229-15',
+            '2026-12-29',
+            '2026-12-29T01:20:12Z',
+            'completed',
+            'completed',
+            '212',
+            'Ahmad',
+            'credit',
+            'USD',
+            '16.50',
+            '1650',
+            '1650',
+            '1650',
+            '0',
+          ],
+          [
+            '10',
+            'BH-20261220-10',
+            '2026-12-20',
+            '2026-12-20T02:03:00Z',
+            'refunded',
+            'refunded',
+            '',
+            'Ahmad',
+            'cash,wallet',
+            'SYP',
+            '9.69',
+            '1425',
+            '1425',
+            '1425',
+            '0',
+          ],
+        ],
+      },
+      { lang: 'ar', mode: 'pdf' },
+    )
+
+    // No raw camelCase headers remain; redundant `paid`, `createdAt`, `refundState`, `id` condensed.
+    expect(formatted.headers).toEqual([
+      'رقم الإيصال',
+      'التاريخ',
+      'الحالة',
+      'العميل',
+      'المستخدم',
+      'طريقة الدفع',
+      'العملة',
+      'الصافي ($)',
+      'المطلوب',
+      'المستلم',
+      'الباقي',
+    ])
+    // USD minor 1650 -> 16.50; SYP minor 1425 -> 1,425; localized enums & timestamps
+    expect(formatted.rows[0]).toEqual([
+      'BH-20261229-15',
+      '2026-12-29 01:20',
+      'مكتمل',
+      '212',
+      'Ahmad',
+      'آجل',
+      'USD',
+      '16.50',
+      '16.50',
+      '16.50',
+      '0.00',
+    ])
+    expect(formatted.rows[1]).toEqual([
+      'BH-20261220-10',
+      '2026-12-20 02:03',
+      'مسترد',
+      '',
+      'Ahmad',
+      'نقداً، محفظة',
+      'SYP',
+      '9.69',
+      '1,425',
+      '1,425',
+      '0',
+    ])
+  })
+
+  it('keeps all columns for Excel with clean English headers and numeric values', async () => {
+    const { formatExportTable } = await import('../../src/lib/exportFormat')
+    const formatted = formatExportTable(
+      {
+        headers: ['id', 'sku', 'nameEn', 'nameAr', 'unit', 'costUsd', 'salePriceUsd', 'active'],
+        rows: [['3', 'pepsi', 'Pepsi', 'بيبسي', 'piece', '1.00', '1.50', '1']],
+      },
+      { lang: 'en', mode: 'xlsx' },
+    )
+    expect(formatted.headers).toEqual([
+      '#',
+      'SKU',
+      'English Name',
+      'Arabic Name',
+      'Unit',
+      'Cost ($)',
+      'Price ($)',
+      'Active',
+    ])
+    expect(formatted.rows[0]).toEqual(['3', 'pepsi', 'Pepsi', 'بيبسي', 'Piece', '1.00', '1.50', 'Yes'])
+  })
+
+  it('renders a landscape Arabic PDF for wide multi-section tables', async () => {
+    const { generateReportPdf } = await import('../../src/lib/reportPdf')
+    const blob = await generateReportPdf({
+      title: 'تصدير كل البيانات',
+      subtitle: 'نسخة كاملة من بيانات المتجر',
+      rtl: true,
+      tables: [
+        {
+          heading: 'المبيعات',
+          header: ['رقم الإيصال', 'التاريخ', 'الحالة', 'المستخدم', 'طريقة الدفع', 'العملة', 'الصافي ($)', 'المطلوب'],
+          rows: [
+            ['BH-20261229-15', '2026-12-29 01:20', 'مكتمل', 'Ahmad', 'نقداً', 'USD', '16.50', '16.50'],
+          ],
+        },
+        {
+          heading: 'المرتجعات',
+          header: ['رقم الإيصال', 'التاريخ', 'الصافي ($)'],
+          rows: [],
+        },
+      ],
+    })
+    expect(blob.type).toBe('application/pdf')
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    const header = new TextDecoder('latin1').decode(bytes.subarray(0, 8))
+    expect(header.startsWith('%PDF-')).toBe(true)
+    expect(bytes.length).toBeGreaterThan(2000)
+  })
+})

@@ -111,10 +111,10 @@ const settingsPut = z.object({
   values: z.record(z.string().max(2000)),
 });
 
-/** Read every settings row as a plain `key → value` object. */
+/** Read every non-secret settings row as a plain `key → value` object. */
 async function readSettings(db: DatabaseHandle): Promise<Record<string, string>> {
   const { results } = await db
-    .prepare('SELECT key, value FROM settings ORDER BY key')
+    .prepare("SELECT key, value FROM settings WHERE key != 'fx_auto_api_key' ORDER BY key")
     .all<SettingRow>();
 
   const values: Record<string, string> = {};

@@ -20,6 +20,7 @@ import {
   syncSpTodayRate,
 } from '../../server/api/_lib/autoRates';
 import * as ratesApi from '../../server/api/rates';
+import * as settingsApi from '../../server/api/settings';
 
 const tempDirs: string[] = [];
 const handles: Array<{ close(): void }> = [];
@@ -397,5 +398,112 @@ describe('syncSpTodayRate & /api/rates auto-sync integration', () => {
     const afterManual = await getAutoRateStatus(db, env, now);
     expect(afterManual.todayRate?.unitsPerUsd).toBe('14500');
     expect(afterManual.todaySource).toBe('manual');
+  });
+
+  it('saves, replaces, and removes write-only SP-Today API key without ever exposing it', async () => {
+    const db = await createTestDb();
+    const env = { DB: db };
+    const firstKey = 'synthetic-saved-key-one-123456';
+    const secondKey = 'synthetic-saved-key-two-987654';
+
+    // Initially unconfigured
+    const initial = await getAutoRateStatus(db, env);
+    expect(initial.configured).toBe(false);
+    expect(initial.keySource).toBeNull();
+
+    // Reject too-short / whitespace keys
+    const badRes = await ratesApi.onRequestPutAutoKey({
+      request: new Request('http://local/api/rates/auto-key', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ apiKey: 'short' }),
+      }),
+      env,
+      data: { actor: { email: 'owner', source: 'password' } },
+    });
+    expect(badRes.status).toBe(400);
+
+    // Save first key via PUT /api/rates/auto-key — response must NEVER echo the key
+    const putRes = await ratesApi.onRequestPutAutoKey({
+      request: new Request('http://local/api/rates/auto-key', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ apiKey: firstKey }),
+      }),
+      env,
+      data: { actor: { email: 'owner', source: 'password' } },
+    });
+    expect(putRes.status).toBe(200);
+    const putText = await putRes.text();
+    expect(putText).not.toContain(firstKey);
+    expect(JSON.parse(putText)).toMatchObject({
+      ok: true,
+      status: { configured: true, keySource: 'saved' },
+    });
+
+    // GET /api/settings must NEVER return fx_auto_api_key or its value
+    const settingsRes = await settingsApi.onRequestGet({
+      request: new Request('http://local/api/settings'),
+      env,
+    });
+    expect(settingsRes.status).toBe(200);
+    const settingsText = await settingsRes.text();
+    expect(settingsText).not.toContain('fx_auto_api_key');
+    expect(settingsText).not.toContain(firstKey);
+
+    // Sync uses the saved key from SQLite
+    const fetchMock = okFetch();
+    const syncRes = await syncSpTodayRate({
+      db,
+      env,
+      force: true,
+      fetchImpl: fetchMock,
+      now: new Date('2026-12-28T07:00:00Z'),
+    });
+    expect(syncRes.ok).toBe(true);
+    const [, init1] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    expect((init1.headers as Record<string, string>)['X-API-Key']).toBe(firstKey);
+
+    // Replace with a second key anytime
+    const replaceRes = await ratesApi.onRequestPutAutoKey({
+      request: new Request('http://local/api/rates/auto-key', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ apiKey: secondKey }),
+      }),
+      env,
+      data: { actor: { email: 'owner', source: 'password' } },
+    });
+    expect(replaceRes.status).toBe(200);
+    expect(await replaceRes.text()).not.toContain(secondKey);
+
+    const syncRes2 = await syncSpTodayRate({
+      db,
+      env,
+      force: true,
+      fetchImpl: fetchMock,
+      now: new Date('2026-12-28T08:00:00Z'),
+    });
+    expect(syncRes2.ok).toBe(true);
+    const [, init2] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[1] as [
+      string,
+      RequestInit,
+    ];
+    expect((init2.headers as Record<string, string>)['X-API-Key']).toBe(secondKey);
+
+    // Remove saved key via DELETE /api/rates/auto-key
+    const delRes = await ratesApi.onRequestDeleteAutoKey({
+      request: new Request('http://local/api/rates/auto-key', { method: 'DELETE' }),
+      env,
+      data: { actor: { email: 'owner', source: 'password' } },
+    });
+    expect(delRes.status).toBe(200);
+    expect(JSON.parse(await delRes.text())).toMatchObject({
+      ok: true,
+      status: { configured: false, keySource: null },
+    });
   });
 });

@@ -21,6 +21,7 @@
  *
  * USD has no rate rows: it is the base currency (C5/§7).
  */
+import { z } from 'zod';
 import { parseBody, rateCreate } from '../../shared/validation';
 import type { FxRate } from '../../shared/types';
 import { fail, json } from './_lib/errors';
@@ -28,7 +29,12 @@ import { dbFromEnv } from './_lib/db';
 import type { Actor } from './_lib/auth';
 import { isRateAtLeastOne } from './_lib/pricing';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
-import { getAutoRateStatus, syncSpTodayRate } from './_lib/autoRates';
+import {
+  clearSpTodayApiKey,
+  getAutoRateStatus,
+  saveSpTodayApiKey,
+  syncSpTodayRate,
+} from './_lib/autoRates';
 
 interface RatesEnv {
   DB: DatabaseHandle;
@@ -171,6 +177,35 @@ export async function onRequestGetAutoStatus(context: RatesContext): Promise<Res
   const db = dbFromEnv(context.env);
   const status = await getAutoRateStatus(db, context.env);
   return json(status);
+}
+
+const autoKeyPutSchema = z.object({
+  apiKey: z.string().trim().min(8).max(256),
+});
+
+/**
+ * `PUT /api/rates/auto-key` — write-only save/replace for the shop's sp-today.com API key.
+ * Protected by `settings_manage` permission; never echoes the key back in any response.
+ */
+export async function onRequestPutAutoKey(context: RatesContext): Promise<Response> {
+  const parsed = await parseBody(autoKeyPutSchema, context.request);
+  if (!parsed.ok) return parsed.response;
+
+  const db = dbFromEnv(context.env);
+  const saved = await saveSpTodayApiKey(db, parsed.data.apiKey);
+  if (!saved.ok) {
+    return fail('VALIDATION_ERROR', 400, saved.message);
+  }
+  const status = await getAutoRateStatus(db, context.env);
+  return json({ ok: true, status });
+}
+
+/** `DELETE /api/rates/auto-key` — remove the shop-saved sp-today.com API key. */
+export async function onRequestDeleteAutoKey(context: RatesContext): Promise<Response> {
+  const db = dbFromEnv(context.env);
+  await clearSpTodayApiKey(db);
+  const status = await getAutoRateStatus(db, context.env);
+  return json({ ok: true, status });
 }
 
 /** `POST /api/rates/sync` — fetch today's USD→SYP rate from sp-today.com (capped at 3/day). */

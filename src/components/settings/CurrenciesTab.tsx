@@ -7,13 +7,16 @@
  * a warning banner, and the default invoice currency + default unit conversion
  * factors save through `PUT /api/settings`.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   BadgeDollarSign,
   CloudDownload,
   Coins,
+  KeyRound,
+  Lock,
   RefreshCw,
   Scale,
+  Trash2,
   TriangleAlert,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -32,8 +35,10 @@ import {
 } from '../kit'
 import {
   ApiRequestError,
+  clearAutoRateKey,
   fetchAutoRateStatus,
   fetchRates,
+  saveAutoRateKey,
   saveRate,
   saveSettings,
   syncRateNow,
@@ -154,6 +159,12 @@ export function CurrenciesTab({
   const [autoStatus, setAutoStatus] = useState<AutoRateStatusDto | null>(null)
   const [autoSavingPref, setAutoSavingPref] = useState(false)
   const [syncingNow, setSyncingNow] = useState(false)
+  // Write-only API key input: cleared immediately after save and never populated from the server.
+  const [apiKeyInput, setApiKeyInput] = useState('')
+  const [editingKey, setEditingKey] = useState(false)
+  const [savingKey, setSavingKey] = useState(false)
+  const [removingKey, setRemovingKey] = useState(false)
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null)
 
   const [unitForm, setUnitForm] = useState<UnitForm>(() => unitFormFrom(settings, settingsRaw))
   const [unitErrors, setUnitErrors] = useState<UnitErrors>({})
@@ -347,6 +358,51 @@ export function CurrenciesTab({
       }
     } finally {
       setSyncingNow(false)
+    }
+  }
+
+  async function handleSaveApiKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (savingKey) return
+    const trimmed = apiKeyInput.trim()
+    if (trimmed.length < 8 || trimmed.length > 256 || /\s/.test(trimmed)) {
+      setApiKeyError(s.currencies.autoKeyErrInvalid)
+      return
+    }
+    setApiKeyError(null)
+    setSavingKey(true)
+    try {
+      const fresh = await saveAutoRateKey(trimmed)
+      setAutoStatus(fresh)
+      setApiKeyInput('')
+      setEditingKey(false)
+      toast.success(s.currencies.autoKeySavedToast)
+    } catch (error) {
+      const message =
+        error instanceof ApiRequestError && error.code === 'VALIDATION_ERROR'
+          ? s.currencies.autoKeyErrInvalid
+          : settingsErrorMessage(error, s, s.common.errSave)
+      setApiKeyError(message)
+      toast.error(message)
+    } finally {
+      setSavingKey(false)
+    }
+  }
+
+  async function handleRemoveApiKey() {
+    if (removingKey) return
+    setRemovingKey(true)
+    setApiKeyError(null)
+    try {
+      const fresh = await clearAutoRateKey()
+      setAutoStatus(fresh)
+      setApiKeyInput('')
+      setEditingKey(false)
+      toast.success(s.currencies.autoKeyRemovedToast)
+    } catch (error) {
+      toast.error(settingsErrorMessage(error, s, s.common.errSave))
+    } finally {
+      setRemovingKey(false)
     }
   }
 
@@ -625,6 +681,128 @@ export function CurrenciesTab({
         />
 
         <div className="mt-4 space-y-4">
+          {/* Write-only API key panel: never reveals or echoes the stored key */}
+          <div className="rounded-card border border-line bg-surface-2/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="fx-auto-api-key"
+                className="flex items-center gap-2 text-xs font-semibold text-ink"
+              >
+                <KeyRound className="size-3.5 text-muted" />
+                <span>{s.currencies.autoKeyLabel}</span>
+              </label>
+              {autoStatus?.configured ? (
+                <Badge tone="success">
+                  {autoStatus.keySource === 'env'
+                    ? s.currencies.autoKeyEnvBadge
+                    : s.currencies.autoKeySavedBadge}
+                </Badge>
+              ) : null}
+            </div>
+
+            {autoStatus?.configured && !editingKey ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs text-muted">
+                  <Lock className="size-3.5 shrink-0" />
+                  <span
+                    aria-hidden="true"
+                    className="select-none font-mono tracking-widest text-ink/70"
+                  >
+                    ••••••••••••••••
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={removingKey}
+                    onClick={() => {
+                      setApiKeyInput('')
+                      setApiKeyError(null)
+                      setEditingKey(true)
+                    }}
+                  >
+                    {s.currencies.autoKeyChange}
+                  </Button>
+                  {autoStatus.keySource === 'saved' ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger hover:bg-danger-soft"
+                      loading={removingKey}
+                      icon={<Trash2 className="size-3.5" />}
+                      onClick={() => void handleRemoveApiKey()}
+                    >
+                      {s.currencies.autoKeyRemove}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              <form
+                onSubmit={(event) => void handleSaveApiKey(event)}
+                noValidate
+                className="mt-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id="fx-auto-api-key"
+                    type="password"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 font-mono text-xs"
+                    placeholder={
+                      editingKey
+                        ? s.currencies.autoKeyNewPlaceholder
+                        : s.currencies.autoKeyPlaceholder
+                    }
+                    value={apiKeyInput}
+                    disabled={savingKey}
+                    onChange={(event) => {
+                      setApiKeyInput(event.target.value)
+                      if (apiKeyError) setApiKeyError(null)
+                    }}
+                    invalid={Boolean(apiKeyError)}
+                    aria-invalid={Boolean(apiKeyError)}
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    loading={savingKey}
+                    disabled={apiKeyInput.trim().length === 0}
+                  >
+                    {s.currencies.autoKeySave}
+                  </Button>
+                  {editingKey ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={savingKey}
+                      onClick={() => {
+                        setApiKeyInput('')
+                        setApiKeyError(null)
+                        setEditingKey(false)
+                      }}
+                    >
+                      {s.common.cancel}
+                    </Button>
+                  ) : null}
+                </div>
+                {apiKeyError ? (
+                  <p role="alert" className="text-xs text-danger">
+                    {apiKeyError}
+                  </p>
+                ) : null}
+              </form>
+            )}
+
+            <p className="mt-2 text-xs text-muted">{s.currencies.autoKeyHint}</p>
+          </div>
+
           <ToggleRow
             id="fx-auto-enabled"
             label={s.currencies.autoEnabledLabel}

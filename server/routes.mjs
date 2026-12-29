@@ -197,6 +197,8 @@ export const ROUTES = [
 
   // Rates (explicit auto-sync subpaths precede the base route)
   { method: 'GET', pattern: '/api/rates/auto-status', handler: rates.onRequestGetAutoStatus },
+  { method: 'PUT', pattern: '/api/rates/auto-key', handler: rates.onRequestPutAutoKey },
+  { method: 'DELETE', pattern: '/api/rates/auto-key', handler: rates.onRequestDeleteAutoKey },
   { method: 'POST', pattern: '/api/rates/sync', handler: rates.onRequestPostSync },
   { method: 'GET', pattern: '/api/rates', handler: rates.onRequestGet },
   { method: 'POST', pattern: '/api/rates', handler: rates.onRequestPost },

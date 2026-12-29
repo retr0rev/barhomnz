@@ -23,6 +23,8 @@ export const FX_AUTO_MIN_INTERVAL_MS = 8 * 60 * 60 * 1000; // 8 hours → max 3 
 export const FX_AUTO_RETRY_COOLDOWN_MS = 15 * 60 * 1000; // 15 min backoff when offline
 export const FX_AUTO_TIMEOUT_MS = 8_000;
 export const FX_AUTO_ACTOR = 'auto:sp-today';
+/** Write-only settings key for a shop-saved sp-today.com API key (never returned by any GET). */
+export const FX_AUTO_API_KEY_SETTING = 'fx_auto_api_key';
 
 /**
  * Syria's redenominated (new) Syrian Pound removes two zeros from the old SYP
@@ -63,6 +65,8 @@ export interface ParsedAutoRateState {
 
 export interface AutoRateStatusDto {
   configured: boolean;
+  /** Where the active key comes from (`saved` = Settings, `env` = environment variable, `null` = not set). Never exposes the key itself. */
+  keySource: 'saved' | 'env' | null;
   enabled: boolean;
   city: FxAutoCity;
   priceSide: FxAutoPriceSide;
@@ -146,6 +150,50 @@ export function resolveSpTodayApiKey(env?: Record<string, unknown>): string | nu
       ? process.env.SPTODAY_API_KEY.trim()
       : '';
   return fromProcess.length > 0 ? fromProcess : null;
+}
+
+/**
+ * Resolve the active SP-Today API key from the shop's write-only SQLite secret
+ * first, falling back to `env.SPTODAY_API_KEY` / `process.env.SPTODAY_API_KEY`.
+ */
+export async function resolveSpTodayApiKeyWithSource(
+  db: DatabaseHandle,
+  env?: Record<string, unknown>,
+): Promise<{ key: string; source: 'saved' | 'env' } | null> {
+  const row = await db
+    .prepare('SELECT value FROM settings WHERE key = ?')
+    .bind(FX_AUTO_API_KEY_SETTING)
+    .first<{ value: string }>();
+  const saved = typeof row?.value === 'string' ? row.value.trim() : '';
+  if (saved.length > 0) {
+    return { key: saved, source: 'saved' };
+  }
+  const fromEnv = resolveSpTodayApiKey(env);
+  if (fromEnv) {
+    return { key: fromEnv, source: 'env' };
+  }
+  return null;
+}
+
+/** Validate and save a write-only SP-Today API key on the server (never echoed back). */
+export async function saveSpTodayApiKey(
+  db: DatabaseHandle,
+  rawKey: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const trimmed = rawKey.trim();
+  if (trimmed.length < 8 || trimmed.length > 256 || /[\s\u0000-\u001F\u007F]/.test(trimmed)) {
+    return { ok: false, message: 'API key must be 8–256 non-whitespace characters' };
+  }
+  await writeSettings(db, [
+    [FX_AUTO_API_KEY_SETTING, trimmed],
+    ['fx_auto_last_error', ''],
+  ]);
+  return { ok: true };
+}
+
+/** Remove the shop-saved SP-Today API key from SQLite. */
+export async function clearSpTodayApiKey(db: DatabaseHandle): Promise<void> {
+  await db.prepare('DELETE FROM settings WHERE key = ?').bind(FX_AUTO_API_KEY_SETTING).run();
 }
 
 /** Parse the raw SQLite settings map into typed auto-rate state for `today`. */
@@ -390,17 +438,19 @@ async function latestSypRateWithActor(
 }
 
 function buildStatusDto(
-  configured: boolean,
+  keySource: 'saved' | 'env' | null,
   state: ParsedAutoRateState,
   businessDate: string,
   latest: { rate: FxRate; actor: string | null } | null,
   now: Date,
 ): AutoRateStatusDto {
+  const configured = keySource !== null;
   const schedule = evaluateAutoRateSchedule(state, now);
   const todaySource =
     latest === null ? null : latest.actor === FX_AUTO_ACTOR ? 'auto' : 'manual';
   return {
     configured,
+    keySource,
     enabled: state.enabled,
     city: state.city,
     priceSide: state.priceSide,
@@ -485,7 +535,7 @@ export async function getAutoRateStatus(
   now: Date = new Date(),
 ): Promise<AutoRateStatusDto> {
   await normalizeLegacyAutoSypRate(db, now);
-  const configured = resolveSpTodayApiKey(env) !== null;
+  const resolved = await resolveSpTodayApiKeyWithSource(db, env);
   const tz = await storeTimezone(db);
   const today = businessDateInTz(now, tz);
   const [map, latest] = await Promise.all([
@@ -493,7 +543,7 @@ export async function getAutoRateStatus(
     latestSypRateWithActor(db, today),
   ]);
   const state = parseAutoRateSettings(map, today);
-  return buildStatusDto(configured, state, today, latest, now);
+  return buildStatusDto(resolved?.source ?? null, state, today, latest, now);
 }
 
 // Coalesce concurrent sync attempts on the same database handle so double-clicks
@@ -544,7 +594,9 @@ async function runSyncSpTodayRate({
   log?: (message: string) => void;
 }): Promise<SyncSpTodayResult> {
   await normalizeLegacyAutoSypRate(db, now, log);
-  const apiKey = resolveSpTodayApiKey(env);
+  const resolved = await resolveSpTodayApiKeyWithSource(db, env);
+  const apiKey = resolved?.key ?? null;
+  const keySource = resolved?.source ?? null;
   const tz = await storeTimezone(db);
   const today = businessDateInTz(now, tz);
   const map = await readAutoSettingsMap(db);
@@ -552,7 +604,7 @@ async function runSyncSpTodayRate({
   const latest = await latestSypRateWithActor(db, today);
 
   if (!apiKey) {
-    const status = buildStatusDto(false, state, today, latest, now);
+    const status = buildStatusDto(null, state, today, latest, now);
     if (!force) {
       return { ok: true, skipped: true, reason: 'not_configured', status };
     }
@@ -560,7 +612,7 @@ async function runSyncSpTodayRate({
   }
 
   if (state.usedToday >= FX_AUTO_MAX_PER_DAY) {
-    const status = buildStatusDto(true, state, today, latest, now);
+    const status = buildStatusDto(keySource, state, today, latest, now);
     if (!force) {
       return { ok: true, skipped: true, reason: 'daily_limit', status };
     }
@@ -570,7 +622,7 @@ async function runSyncSpTodayRate({
   if (!force) {
     const schedule = evaluateAutoRateSchedule(state, now);
     if (!schedule.due && schedule.reason !== 'due') {
-      const status = buildStatusDto(true, state, today, latest, now);
+      const status = buildStatusDto(keySource, state, today, latest, now);
       return { ok: true, skipped: true, reason: schedule.reason, status };
     }
   }

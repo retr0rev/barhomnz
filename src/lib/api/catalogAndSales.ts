@@ -1369,6 +1369,7 @@ export type FxAutoPriceSide = 'sell' | 'buy' | 'mid'
 
 export interface AutoRateStatusDto {
   configured: boolean
+  keySource: 'saved' | 'env' | null
   enabled: boolean
   city: FxAutoCity
   priceSide: FxAutoPriceSide
@@ -1400,10 +1401,13 @@ function mapAutoRateStatus(raw: unknown): AutoRateStatusDto {
     row.priceSide === 'buy' || row.priceSide === 'mid' ? row.priceSide : 'sell'
   const todaySource =
     row.todaySource === 'auto' || row.todaySource === 'manual' ? row.todaySource : null
+  const keySource =
+    row.keySource === 'saved' || row.keySource === 'env' ? row.keySource : null
   const maxPerDay = Math.max(1, finiteNumber(row.maxPerDay, 3))
   const usedToday = Math.max(0, finiteNumber(row.usedToday, 0))
   return {
     configured: row.configured === true,
+    keySource,
     enabled: row.enabled !== false,
     city,
     priceSide,
@@ -1426,6 +1430,23 @@ function mapAutoRateStatus(raw: unknown): AutoRateStatusDto {
 export async function fetchAutoRateStatus(): Promise<AutoRateStatusDto> {
   const body = await requestJson<unknown>('/rates/auto-status')
   return mapAutoRateStatus(body)
+}
+
+/** `PUT /api/rates/auto-key` — write-only save/replace for the sp-today.com API key (never returned). */
+export async function saveAutoRateKey(apiKey: string): Promise<AutoRateStatusDto> {
+  const body = (await requestJson<unknown>('/rates/auto-key', {
+    method: 'PUT',
+    body: JSON.stringify({ apiKey }),
+  })) as Record<string, unknown>
+  return mapAutoRateStatus(body?.status)
+}
+
+/** `DELETE /api/rates/auto-key` — clear the saved sp-today.com API key. */
+export async function clearAutoRateKey(): Promise<AutoRateStatusDto> {
+  const body = (await requestJson<unknown>('/rates/auto-key', {
+    method: 'DELETE',
+  })) as Record<string, unknown>
+  return mapAutoRateStatus(body?.status)
 }
 
 /** `POST /api/rates/sync` — fetch today's USD→SYP rate from sp-today.com now (max 3/day). */
