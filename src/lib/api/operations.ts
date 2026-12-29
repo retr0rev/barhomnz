@@ -134,6 +134,31 @@ export interface CustomerDto {
   /** v5.0 credit terms & limit (additive). */
   creditLimitUsdCents?: number | null
   paymentTermDays?: number
+  /** Customer <-> Supplier contra-offset link metadata. */
+  linkedSupplierId?: number | null
+  matchedSupplierId?: number | null
+  matchedSupplierName?: string | null
+  supplierUnpaidUsdCents?: number
+}
+
+export interface CustomerSupplierPurchaseDto {
+  id: number
+  supplierId: number
+  supplierName: string
+  invoiceRef: string | null
+  receivedAt: string
+  totalDueUsdCents: number
+  paidUsdCents: number
+  returnsTotalUsdCents: number
+  balanceUsdCents: number
+}
+
+export interface CustomerSupplierPurchasesDto {
+  supplierId: number | null
+  supplierName: string | null
+  linkedExplicitly: boolean
+  totalUnpaidUsdCents: number
+  purchases: CustomerSupplierPurchaseDto[]
 }
 
 export interface CustomerInput {
@@ -144,6 +169,7 @@ export interface CustomerInput {
   notes?: string | null
   creditLimitUsdCents?: number | null
   paymentTermDays?: number
+  linkedSupplierId?: number | null
 }
 
 export type DebtCollectMethod = 'cash' | 'shamcash' | 'card' | 'wallet'
@@ -187,6 +213,21 @@ function mapCustomer(raw: unknown): CustomerDto {
   if ('creditLimitUsdCents' in row) dto.creditLimitUsdCents = nullableFiniteNumber(row.creditLimitUsdCents)
   if (typeof row.paymentTermDays === 'number' && Number.isFinite(row.paymentTermDays)) {
     dto.paymentTermDays = row.paymentTermDays
+  }
+  if ('linkedSupplierId' in row) {
+    dto.linkedSupplierId = nullableFiniteNumber(row.linkedSupplierId)
+  }
+  if ('matchedSupplierId' in row) {
+    dto.matchedSupplierId = nullableFiniteNumber(row.matchedSupplierId)
+  }
+  if ('matchedSupplierName' in row) {
+    dto.matchedSupplierName = nullableText(row.matchedSupplierName)
+  }
+  if (
+    typeof row.supplierUnpaidUsdCents === 'number' &&
+    Number.isFinite(row.supplierUnpaidUsdCents)
+  ) {
+    dto.supplierUnpaidUsdCents = row.supplierUnpaidUsdCents
   }
   return dto
 }
@@ -236,6 +277,11 @@ export const customersApi = {
         body: JSON.stringify(input),
       }),
     )
+  },
+
+  /** `GET /api/customers/:id/supplier-purchases` → unpaid purchase invoices for matched supplier. */
+  async supplierPurchases(id: number): Promise<CustomerSupplierPurchasesDto> {
+    return requestJson<CustomerSupplierPurchasesDto>(`/customers/${id}/supplier-purchases`)
   },
 }
 

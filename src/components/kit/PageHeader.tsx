@@ -15,12 +15,12 @@ export function PageHeader({
   return (
     <div
       className={cn(
-        'mb-6 flex flex-wrap items-end justify-between gap-4',
+        'mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-line/80 pb-4',
         className,
       )}
     >
       <div className="min-w-0">
-        <h1 className="font-display text-2xl font-semibold text-ink">{title}</h1>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">{title}</h1>
         {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
       </div>
       {actions ? (

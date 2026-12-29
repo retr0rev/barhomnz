@@ -302,14 +302,13 @@ export default function AccountingPage() {
         ) : null}
 
         {/* Tier 1: 5 logical accounting groups + Tier 2: sub-tabs for the active group */}
-        <div className="mb-4 overflow-hidden rounded-card border border-line bg-surface">
+        <div className="mb-6">
           <div
             role="navigation"
             aria-label={lang === 'ar' ? 'مجموعات المحاسبة' : 'Accounting groups'}
-            className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-2/50 p-2"
+            className="flex flex-wrap items-center gap-5 border-b border-line"
           >
             {GROUPS.map((group) => {
-              const GroupIcon = group.icon
               const selected = activeGroup.key === group.key
               return (
                 <button
@@ -318,16 +317,15 @@ export default function AccountingPage() {
                   aria-pressed={selected}
                   onClick={() => selectGroup(group)}
                   className={cn(
-                    'inline-flex h-9 shrink-0 items-center gap-2 rounded-control px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'relative -mb-px inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 text-sm font-medium transition-colors duration-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     selected
-                      ? 'bg-surface text-brand shadow-xs ring-1 ring-line'
-                      : 'text-muted hover:bg-surface/70 hover:text-ink',
+                      ? 'border-accent font-semibold text-ink'
+                      : 'border-transparent text-muted hover:border-line-strong hover:text-ink',
                   )}
                 >
-                  <GroupIcon className="size-4" />
                   <span>{group.label[lang]}</span>
-                  <span className="num rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted">
-                    {group.tabs.length}
+                  <span className="num text-xs font-normal text-muted">
+                    ({group.tabs.length})
                   </span>
                 </button>
               )
@@ -338,7 +336,7 @@ export default function AccountingPage() {
             role="tablist"
             aria-label={s.tabsAria}
             onKeyDown={handleTabKeyDown}
-            className="flex flex-wrap gap-1 p-2"
+            className="mt-3 flex flex-wrap items-center gap-1"
           >
             {activeGroup.tabs.map(({ key, icon: Icon }) => {
               const active = activeTab === key
@@ -353,13 +351,13 @@ export default function AccountingPage() {
                   tabIndex={active ? 0 : -1}
                   onClick={() => selectTab(key)}
                   className={cn(
-                    'inline-flex h-8 shrink-0 items-center gap-2 rounded-control px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
+                    'inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-xs font-medium transition-colors duration-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
                     active
-                      ? 'bg-brand-soft text-brand'
+                      ? 'bg-accent text-accent-ink'
                       : 'text-muted hover:bg-surface-2 hover:text-ink',
                   )}
                 >
-                  <Icon className="size-4" />
+                  <Icon className="size-3.5 shrink-0" />
                   <span>{s.tabs[key]}</span>
                 </button>
               )

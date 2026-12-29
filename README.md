@@ -1,11 +1,29 @@
-# Barhomnz برهومنز — v5.3.1
+# Barhomnz برهومنز — v5.3.2
 
 نظام نقطة بيع وإدارة مخزون ومحاسبة متكاملة لمتجر الأدوات المنزلية، يعمل بالكامل على جهاز واحد دون إنترنت:
 نافذة Tauri + خادم محلي + قاعدة بيانات SQLite واحدة.
 
 A complete offline point-of-sale, inventory and accounting desktop app for a household-goods shop.
 Runs entirely on one Windows machine — Tauri window, bundled local Node server, one SQLite file.
-No cloud account, no deploy, no network calls.
+No cloud account, no deploy, no network calls (with optional auto exchange-rate sync when online).
+
+## What's new in 5.3.2
+
+- **Automatic USD → New SYP exchange rate sync (`sp-today.com`):** optionally fetches the live USD→SYP rate on the server
+  (`SPTODAY_API_KEY`), strictly capped at **3 requests/day** spaced **8 hours apart** while open (persisted in SQLite),
+  with city (**Damascus/General** or **Al-Hasakah**) and price-side (**Sell / Buy / Mid**) selectors plus a manual
+  **Sync now** action in **Settings → Currencies & Rates**. Automatically converts old-SYP quotes (`14250` → `142.5` new
+  SYP) without double-dividing if upstream switches later, and keeps full offline manual rate entry intact.
+- **New Syrian Pound denominations (`5, 10, 25, 50, 100, 200, 500`):** added migration `0024_new_syp_denominations.sql`
+  updating the default SYP cash-count denominations to `500,200,100,50,25,10,5` (preserving any custom shop list) and
+  updated POS quick-cash buttons, rounding hints, and quick-sale placeholders for the new currency scale.
+- **Customer–supplier balance offset (مقاصة الزبون / المورد):** added migration `0023_customer_supplier_offset.sql` to
+  link customers to suppliers and offset sale totals directly against supplier payables from POS and Quick Final-Total
+  Sale, with balanced double-entry postings and shift/purchase integration.
+- **Snappier UI & tactile motion polish:** upgraded transitions across buttons, segmented controls, switches, POS tiles,
+  cart rows, sidebar, topbar, and command palette using GPU-composited curves, and fixed React DOM attribute warnings.
+- **Verification:** 115 unit test files / 1,019 tests, TypeScript check (`tsc --noEmit`), UI build and server build all
+  pass. Two additive SQLite migrations (`0023`, `0024`). See `docs/release-5.3.2-ar.md`.
 
 ## What's new in 5.3.1
 
@@ -287,14 +305,14 @@ node tests/integration/v4-api.mjs   # themes permissions + full accounting suite
 src/        React 19 + Tailwind v4 UI (pages, kit components, i18n v2 strings, libs, store)
 server/     Node sidecar: main.mjs, routes.mjs, sqlite.mjs, api/**
 shared/     money, validation, types, CSV
-migrations/ SQLite schema (0001..0021, additive)
+migrations/ SQLite schema (0001..0024, additive)
 src-tauri/  Tauri shell (Rust)
 tests/      unit (vitest), integration (REST), legacy API scripts
 website/    static bilingual landing/download page for Cloudflare Pages
-docs/       runbooks, client guide, release notes (see docs/release-5.3.1-ar.md)
+docs/       runbooks, client guide, release notes (see docs/release-5.3.2-ar.md)
 ```
 
 ## Releases
 
-Push a tag (`v5.3.1`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
+Push a tag (`v5.3.2`) — `.github/workflows/release.yml` builds the signed Windows installer on GitHub
 Actions and publishes `latest.json`, which the app polls for updates.

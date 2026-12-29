@@ -123,6 +123,7 @@ export const ROUTES = [
   // Customers + loyalty/debt
   { method: 'GET', pattern: '/api/customers', handler: customers.onRequestGet },
   { method: 'POST', pattern: '/api/customers', handler: customers.onRequestPost },
+  { method: 'GET', pattern: '/api/customers/:id/supplier-purchases', handler: customers.onRequestSupplierPurchases },
   { method: 'PATCH', pattern: '/api/customers/:id', handler: customers.onRequestPatch },
   { method: 'DELETE', pattern: '/api/customers/:id', handler: customers.onRequestDelete },
   { method: 'POST', pattern: '/api/customers/:id/collect-debt', handler: customers.onRequestCollectDebt },
@@ -194,7 +195,9 @@ export const ROUTES = [
   { method: 'POST', pattern: '/api/sales/:id/refunds', handler: refunds.onRequestPost },
   { method: 'GET', pattern: '/api/returns', handler: refunds.onRequestGetList },
 
-  // Rates
+  // Rates (explicit auto-sync subpaths precede the base route)
+  { method: 'GET', pattern: '/api/rates/auto-status', handler: rates.onRequestGetAutoStatus },
+  { method: 'POST', pattern: '/api/rates/sync', handler: rates.onRequestPostSync },
   { method: 'GET', pattern: '/api/rates', handler: rates.onRequestGet },
   { method: 'POST', pattern: '/api/rates', handler: rates.onRequestPost },
 

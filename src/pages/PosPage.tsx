@@ -356,7 +356,7 @@ function CartLineRow({
 
   if (expanded) {
     return (
-      <div className="border-b border-line last:border-b-0">
+      <div className="animate-roll-in border-b border-line last:border-b-0">
         <div className="grid min-w-[1040px] grid-cols-[minmax(240px,1.4fr)_180px_170px_190px_130px_40px] items-center gap-4 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
             {product.hasImage ? (
@@ -473,7 +473,7 @@ function CartLineRow({
   }
 
   return (
-    <div className="flex gap-3 border-b border-line py-4 last:border-b-0">
+    <div className="animate-roll-in flex gap-3 border-b border-line py-4 last:border-b-0">
       {product.hasImage ? (
         <img
           src={productImageUrl(product.id, product.imageUpdatedAt)}
@@ -1312,6 +1312,16 @@ export default function PosPage() {
     setPaymentOpen(false)
     setReceiptSale(sale)
     setReceiptOpen(true)
+    const appliedOffsets = sale.supplierOffsets ?? []
+    if (appliedOffsets.length > 0) {
+      const offsetTotal = appliedOffsets.reduce((sum, item) => sum + item.amountUsdCents, 0)
+      const supName = appliedOffsets[0]?.supplierName ?? ''
+      toast.success(
+        lang === 'ar'
+          ? `تم خصم ${formatMoney(offsetTotal, 'USD', lang)} من فواتير شراء المورد ${supName}`
+          : `Deducted ${formatMoney(offsetTotal, 'USD', lang)} from supplier ${supName}'s unpaid purchase(s)`,
+      )
+    }
     resetCart()
     void productsLoad.reload()
     void heldLoad.reload()
@@ -1856,7 +1866,7 @@ export default function PosPage() {
                   onClick={() => addProduct(product)}
                   disabled={out}
                   aria-label={fill(s.pos.addAria, { name })}
-                  className="group relative flex flex-col rounded-card border border-line bg-surface p-4 text-start transition-colors duration-150 hover:border-line-strong hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                  className="group relative flex flex-col rounded-card border border-line bg-surface p-4 text-start transition-[transform,border-color,background-color] duration-150 ease-[var(--motion-ease-creamy)] hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface-hover active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                 >
                   <div className="flex items-start justify-between gap-2">
                     {product.hasImage ? (
@@ -1929,7 +1939,7 @@ export default function PosPage() {
                     </div>
                     <span
                       className={cn(
-                        'flex size-8 shrink-0 items-center justify-center rounded-control border transition-colors duration-150',
+                        'flex size-8 shrink-0 items-center justify-center rounded-control border transition-[transform,background-color,border-color,color] duration-150 ease-[var(--motion-ease-spring)] group-hover:scale-105 group-active:scale-95',
                         inCartQty > 0
                           ? 'border-accent bg-accent text-accent-ink'
                           : 'border-line bg-surface text-muted group-hover:border-accent group-hover:text-accent',

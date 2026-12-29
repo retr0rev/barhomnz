@@ -69,10 +69,19 @@ import type {
   SalePaymentMethod,
   SaleState,
   SaleStatus,
+  SaleSupplierOffsetDto,
 } from '../../shared/types';
 import type { AppliedPromotion, PromotionRule } from '../../shared/promotions';
 import { saleCreateV2 } from '../../shared/v2-sales';
 import { parseBody } from '../../shared/validation';
+import {
+  hasLinkedSupplierColumn,
+  hasOffsetSaleColumn,
+  loadOffsetsForSale,
+  planSupplierOffsets,
+  resolveCustomerSupplier,
+  type PlannedSupplierOffset,
+} from './_lib/supplierOffset';
 import type { Actor } from './_lib/auth';
 import { writeAudit, type AuditEntry } from './_lib/audit';
 import { dbFromEnv } from './_lib/db';
@@ -196,6 +205,7 @@ interface CustomerRow {
   loyalty_points: number;
   credit_balance_usd_cents: number;
   credit_limit_usd_cents: number | null;
+  linked_supplier_id?: number | null;
 }
 
 interface ProductRow {
@@ -657,11 +667,17 @@ async function loadItems(
 }
 
 async function loadSaleDto(db: DatabaseHandle, row: SaleRow): Promise<SaleDtoV3> {
-  const [items, payments] = await Promise.all([
+  const [items, payments, supplierOffsets] = await Promise.all([
     loadItems(db, [row.id]),
     loadPayments(db, [row.id]),
+    loadOffsetsForSale(db, row.id),
   ]);
-  return toDto(row, items.get(row.id) ?? [], payments.get(row.id) ?? []);
+  const dto = toDto(row, items.get(row.id) ?? [], payments.get(row.id) ?? []);
+  if (supplierOffsets.length > 0) {
+    (dto as SaleDtoV3 & { supplierOffsets?: SaleSupplierOffsetDto[] }).supplierOffsets =
+      supplierOffsets;
+  }
+  return dto;
 }
 
 /**
@@ -1413,10 +1429,12 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
   //    effective payment rows and validate the tender arithmetic.
   let customer: CustomerRow | null = null;
   if (data.customerId !== undefined && data.customerId !== null) {
+    const hasLinked = await hasLinkedSupplierColumn(db);
     customer = await db
       .prepare(
         `SELECT id, name, loyalty_points, credit_balance_usd_cents,
-                credit_limit_usd_cents
+                credit_limit_usd_cents,
+                ${hasLinked ? 'linked_supplier_id' : 'NULL AS linked_supplier_id'}
            FROM customers WHERE id = ?`,
       )
       .bind(data.customerId)
@@ -1965,16 +1983,56 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     0,
   );
 
+  // Customer <-> Supplier contra-offset: when selling on credit to a customer
+  // who is also a supplier (explicitly linked or matching an active supplier's
+  // name), deduct up to `creditAppliedUsdCents` from their unpaid purchase
+  // invoice(s) unless explicitly disabled (`supplierOffset.enabled === false`).
+  let plannedSupplierOffsets: PlannedSupplierOffset[] = [];
+  let totalSupplierOffsetUsdCents = 0;
+  const offsetDisabled = data.supplierOffset?.enabled === false;
+  const offsetExplicitlyRequested = data.supplierOffset?.enabled === true;
+  const supportsOffset = await hasOffsetSaleColumn(db);
+  if (customer && supportsOffset && !offsetDisabled && (creditAppliedUsdCents > 0 || offsetExplicitlyRequested)) {
+    const resolvedSupplier = await resolveCustomerSupplier(
+      db,
+      customer,
+      data.supplierOffset?.supplierId ?? null,
+    );
+    if (!resolvedSupplier) {
+      if (offsetExplicitlyRequested) {
+        return fail(
+          'SUPPLIER_NOT_FOUND',
+          422,
+          'Customer is not linked to a supplier for purchase offset',
+          { customerId: customer.id },
+        );
+      }
+    } else if (creditAppliedUsdCents > 0) {
+      const plan = await planSupplierOffsets(db, {
+        supplierId: resolvedSupplier.supplierId,
+        maxOffsetUsdCents: creditAppliedUsdCents,
+        purchaseId: data.supplierOffset?.purchaseId ?? null,
+      });
+      if (!plan.ok) {
+        return fail(plan.code, 422, plan.message, plan.details);
+      }
+      plannedSupplierOffsets = plan.allocations;
+      totalSupplierOffsetUsdCents = plan.totalOffsetUsdCents;
+    }
+  }
+
+  const netCreditIncreaseUsdCents = creditAppliedUsdCents - totalSupplierOffsetUsdCents;
+
   // Credit limit enforcement: a non-null limit above zero caps the customer's
-  // AR ledger balance after this credit sale; limit 0 or null means unlimited.
-  // Runs after validation/idempotency resolution and before any writes.
-  if (customer && creditAppliedUsdCents > 0) {
+  // AR ledger balance after this credit sale (net of any supplier purchase
+  // contra-offset); limit 0 or null means unlimited.
+  if (customer && netCreditIncreaseUsdCents > 0) {
     const rawLimit = customer.credit_limit_usd_cents;
     const creditLimitUsdCents =
       rawLimit === null || rawLimit === undefined ? null : Number(rawLimit);
     if (creditLimitUsdCents !== null && creditLimitUsdCents > 0) {
       const currentBalanceUsdCents = await activeArBalanceForCustomer(db, customer);
-      const newBalanceUsdCents = currentBalanceUsdCents + creditAppliedUsdCents;
+      const newBalanceUsdCents = currentBalanceUsdCents + netCreditIncreaseUsdCents;
       if (newBalanceUsdCents > creditLimitUsdCents) {
         return fail(
           'CREDIT_LIMIT_EXCEEDED',
@@ -2293,7 +2351,7 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
         .bind(
           pointsEarned - pointsRedeemed,
           priced.netUsdCents,
-          creditAppliedUsdCents,
+          netCreditIncreaseUsdCents,
           customer.id,
         ),
     );
@@ -2314,6 +2372,38 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
       )
       .bind(PENDING_RECEIPT_MARKER, requestId),
   );
+
+  // Contra supplier-purchase offset rows: inserted in the SAME atomic batch
+  // after `receipt_no` is finalized, with `shift_id = NULL` so physical cash
+  // drawers are never touched.
+  for (const offset of plannedSupplierOffsets) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO supplier_payments
+             (supplier_id, purchase_id, amount_usd_cents, method, reference, note,
+              paid_at, actor, client_request_id, shift_id, offset_sale_id)
+           VALUES (
+             ?, ?, ?, 'cash',
+             (SELECT receipt_no FROM sales WHERE client_request_id = ?),
+             'مقاصة فاتورة بيع ' || (SELECT receipt_no FROM sales WHERE client_request_id = ?),
+             ?, ?, ?, NULL,
+             (SELECT id FROM sales WHERE client_request_id = ?)
+           )`,
+        )
+        .bind(
+          offset.supplierId,
+          offset.purchaseId,
+          offset.amountUsdCents,
+          requestId,
+          requestId,
+          createdAt,
+          actorEmail,
+          `sale-offset:${requestId}:${offset.purchaseId}`,
+          requestId,
+        ),
+    );
+  }
 
   try {
     await db.batch(statements);
@@ -2355,12 +2445,23 @@ export async function onRequestPost(context: SalesContext): Promise<Response> {
     return fail('INTERNAL_ERROR', 500, 'Failed to post sale');
   }
 
-  // Accounting hook: post the sale journal entry; accounting failures must
-  // never break the sale itself (sync/backfill can heal a missed entry).
+  // Accounting hook: post the sale journal entry and any contra supplier
+  // purchase offset entries; accounting failures must never break the sale
+  // itself (sync/backfill can heal a missed entry).
   try {
     await postSource(db, 'sale', created.id);
   } catch (err) {
     console.error('accounting post failed (sale)', created.id, err);
+  }
+
+  const createdOffsets =
+    (created as SaleDtoV3 & { supplierOffsets?: SaleSupplierOffsetDto[] }).supplierOffsets ?? [];
+  for (const offset of createdOffsets) {
+    try {
+      await postSource(db, 'supplier_payment', offset.supplierPaymentId);
+    } catch (err) {
+      console.error('accounting post failed (sale supplier_offset)', offset.supplierPaymentId, err);
+    }
   }
 
   const auditEntry: AuditEntry = {

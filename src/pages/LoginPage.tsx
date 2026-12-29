@@ -2,7 +2,7 @@
  * Sign-in screen: a compact account form with local language/theme controls.
  */
 import { useState, type FormEvent } from 'react'
-import { Eye, EyeOff, Globe, LockKeyhole, Moon, ShieldCheck, Sun, User } from 'lucide-react'
+import { Eye, EyeOff, Globe, LockKeyhole, Moon, Sun, User } from 'lucide-react'
 import { AuthError, login, type SessionUser } from '../lib/auth'
 import { useAppStore } from '../store/useAppStore'
 import { BrandMark } from '../components/BrandMark'
@@ -50,15 +50,12 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-bg text-ink" dir={dir}>
-      <header className="flex items-center justify-between gap-4 p-4 sm:p-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <BrandMark size={40} />
-          <div className="min-w-0">
-            <p className="truncate font-display text-lg font-semibold leading-6">
-              {s.app.name}
-            </p>
-            <p className="truncate text-xs text-muted">{s.app.tagline}</p>
-          </div>
+      <header className="flex h-14 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <BrandMark size={30} />
+          <span className="truncate font-display text-sm font-semibold text-ink whitespace-nowrap">
+            {s.app.name}
+          </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
@@ -66,7 +63,7 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
             onClick={toggleLang}
             aria-label={s.login.langToggleLabel}
             title={s.login.langToggleLabel}
-            className="flex h-10 items-center gap-2 rounded-control px-3 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+            className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-control px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink"
           >
             <Globe className="size-4" />
             {s.login.langToggle}
@@ -76,23 +73,23 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
             onClick={toggleTheme}
             aria-label={s.login.themeToggleLabel}
             title={s.login.themeToggle}
-            className="flex size-10 items-center justify-center rounded-control text-muted transition hover:bg-surface-2 hover:text-ink"
+            className="flex size-9 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-ink"
           >
             {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
         </div>
       </header>
 
-      <main className="flex flex-1 items-center justify-center overflow-y-auto p-4 sm:p-6">
+      <main className="flex flex-1 items-center justify-center overflow-y-auto p-6">
         <div className="w-full max-w-[400px]">
-          <div className="mb-5">
-            <h1 className="font-display text-2xl font-semibold text-ink">
+          <div className="mb-6">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">
               {s.login.signIn}
             </h1>
-            <p className="mt-1 text-sm text-muted">{s.login.subtitle}</p>
+            <p className="mt-1.5 text-sm text-muted">{s.login.subtitle}</p>
           </div>
 
-          <div className="rounded-card border border-line bg-surface p-6 sm:p-8">
+          <div className="rounded-card border border-line bg-surface p-6 sm:p-7">
             <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4" noValidate>
               <Field label={s.login.username} htmlFor="login-username" required>
                 <Input
@@ -126,7 +123,7 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
                         showPassword ? s.login.hidePassword : s.login.showPassword
                       }
                       title={showPassword ? s.login.hidePassword : s.login.showPassword}
-                      className="pointer-events-auto text-muted transition hover:text-ink"
+                      className="pointer-events-auto text-muted transition-colors hover:text-ink"
                     >
                       {showPassword ? (
                         <EyeOff className="size-4" />
@@ -153,16 +150,14 @@ export function LoginPage({ onSignedIn }: LoginPageProps) {
                 size="lg"
                 loading={submitting}
                 disabled={submitting || username.trim().length === 0 || password.length === 0}
-                className="w-full"
-                icon={<ShieldCheck className="size-4" />}
+                className="mt-2 w-full"
               >
                 {submitting ? s.login.signingIn : s.login.signIn}
               </Button>
             </form>
           </div>
 
-          <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-muted">
-            <LockKeyhole className="size-3.5 shrink-0" />
+          <p className="mt-4 text-center text-xs text-muted">
             {s.login.localOnly}
           </p>
         </div>

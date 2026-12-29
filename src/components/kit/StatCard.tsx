@@ -36,24 +36,24 @@ export function StatCard({
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-card border border-line bg-surface p-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5',
+        'relative overflow-hidden rounded-card border border-line bg-surface p-5 transition-colors duration-150 ease-[var(--motion-ease-creamy)] hover:border-line-strong',
         className,
       )}
     >
-      <div className="flex min-w-0 items-center gap-2 text-muted">
-        <span aria-hidden="true" className="shrink-0 [&>svg]:size-4">
+      <div className="flex min-w-0 items-center justify-between gap-2 text-muted">
+        <p className="truncate text-xs font-medium">{label}</p>
+        <span aria-hidden="true" className="shrink-0 opacity-60 [&>svg]:size-3.5">
           {icon}
         </span>
-        <p className="truncate text-xs font-medium">{label}</p>
       </div>
       {loading ? (
         <div className="skeleton mt-3 h-8 w-24" />
       ) : (
-        <p className="num mt-2 break-words font-display text-2xl font-semibold leading-8 text-ink">
+        <p className="num mt-2.5 break-words font-display text-2xl font-semibold leading-8 tracking-tight text-ink">
           {shown}
         </p>
       )}
-      {hint ? <div className="mt-1 text-xs text-muted">{hint}</div> : null}
+      {hint ? <div className="mt-1.5 text-xs text-muted">{hint}</div> : null}
     </div>
   )
 }

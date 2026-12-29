@@ -29,6 +29,7 @@ import {
 } from '../lib/api'
 import { usdInputToCents } from '../lib/inventory'
 import { UNIT_LABELS } from '../lib/constants'
+import { cn } from '../lib/cn'
 import { formatBusinessDate, formatMoney, formatQty } from '../lib/format'
 import { useI18n } from '../i18n'
 import { tr } from '../i18n/v2/tr'
@@ -705,15 +706,28 @@ export function PurchaseDetail({
                   <div className="min-w-0 flex-1">
                     <p className="num text-xs font-medium text-ink">
                       {formatMoney(payment.amountUsdCents, 'USD', lang)}
-                      <span className="ms-2 text-xs font-normal text-muted">
-                        {payment.method === 'shamcash'
-                          ? t.history.methodShamcash
-                          : t.history.methodCash}
+                      <span
+                        className={cn(
+                          'ms-2 text-xs font-normal',
+                          payment.offsetSaleId ? 'font-medium text-accent' : 'text-muted',
+                        )}
+                      >
+                        {payment.offsetSaleId
+                          ? lang === 'ar'
+                            ? 'مقاصة فاتورة بيع'
+                            : 'Sale offset'
+                          : payment.method === 'shamcash'
+                            ? t.history.methodShamcash
+                            : t.history.methodCash}
                       </span>
                     </p>
                     <p className="text-xs text-muted">
                       <span className="num">{formatTimestamp(payment.paidAt, lang)}</span>
-                      {payment.reference ? ` · ${payment.reference}` : ''}
+                      {payment.offsetReceiptNo
+                        ? ` · ${payment.offsetReceiptNo}`
+                        : payment.reference
+                          ? ` · ${payment.reference}`
+                          : ''}
                       {payment.note ? ` · ${payment.note}` : ''}
                     </p>
                   </div>

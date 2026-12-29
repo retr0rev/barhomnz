@@ -14,6 +14,7 @@ import type {
   SaleDto,
   SaleLineDto as SharedSaleLineDto,
   SaleRequest,
+  SaleSupplierOffsetDto,
   SecondaryUnit,
   ShiftDto,
   ShopSnapshot,
@@ -387,6 +388,8 @@ export interface SaleDtoExtras {
     type: string
     discountMinor: number
   }>
+  /** Contra offsets applied from this sale against unpaid supplier purchase invoices. */
+  supplierOffsets?: SaleSupplierOffsetDto[]
 }
 
 export type SaleDtoV2 = Omit<SaleDto, 'lines'> & SaleDtoExtras & { lines: SaleLineDtoV2[] }
@@ -533,6 +536,19 @@ export function mapSaleDto(raw: unknown): SaleDtoV2 {
   }
   const shop = mapShop(row.shop)
   if (shop !== undefined) dto.shop = shop
+  if (Array.isArray(row.supplierOffsets) && row.supplierOffsets.length > 0) {
+    dto.supplierOffsets = row.supplierOffsets.map((entry) => {
+      const off = objectOrNull(entry) ?? {}
+      return {
+        supplierPaymentId: finiteNumber(off.supplierPaymentId),
+        supplierId: finiteNumber(off.supplierId),
+        supplierName: textOr(off.supplierName),
+        purchaseId: finiteNumber(off.purchaseId),
+        invoiceRef: nullableText(off.invoiceRef),
+        amountUsdCents: finiteNumber(off.amountUsdCents),
+      }
+    })
+  }
   const target = dto as unknown as Record<string, unknown>
   for (const key of SALE_RUNTIME_KEYS) {
     if (row[key] !== undefined) target[key] = row[key]
@@ -943,6 +959,12 @@ export interface SaleCreateInput {
   cashier?: string | null
   /** v3 cashier discount limit override. */
   managerApproval?: ManagerApprovalInput
+  /** Optional contra offset against unpaid purchase invoices when customer is also a supplier. */
+  supplierOffset?: {
+    enabled?: boolean
+    supplierId?: number
+    purchaseId?: number | null
+  }
 }
 
 export const salesApi = {
@@ -1228,7 +1250,7 @@ function parseIntClamped(
 
 const DEFAULT_CASH_DENOMS = {
   USD: [10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5, 1],
-  SYP: [500000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1],
+  SYP: [500, 200, 100, 50, 25, 10, 5],
 } as const
 
 function parseDenomList(value: string | undefined, fallback: readonly number[]): number[] {
@@ -1339,6 +1361,84 @@ export async function saveRate(input: {
     effectiveDate: input.effectiveDate,
     unitsPerUsd: input.unitsPerUsd,
     createdAt: null,
+  }
+}
+
+export type FxAutoCity = 'damascus' | 'alhasakah'
+export type FxAutoPriceSide = 'sell' | 'buy' | 'mid'
+
+export interface AutoRateStatusDto {
+  configured: boolean
+  enabled: boolean
+  city: FxAutoCity
+  priceSide: FxAutoPriceSide
+  maxPerDay: number
+  usedToday: number
+  remainingToday: number
+  businessDate: string
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastSourceUpdatedAt: string | null
+  lastError: string | null
+  lastRate: string | null
+  nextScheduledAt: string | null
+  todayRate: FxRateV2 | null
+  todaySource: 'auto' | 'manual' | null
+}
+
+export interface SyncRateResponse {
+  synced: boolean
+  changed?: boolean
+  rate?: FxRateV2
+  status: AutoRateStatusDto
+}
+
+function mapAutoRateStatus(raw: unknown): AutoRateStatusDto {
+  const row = objectOrNull(raw) ?? {}
+  const city: FxAutoCity = row.city === 'alhasakah' ? 'alhasakah' : 'damascus'
+  const priceSide: FxAutoPriceSide =
+    row.priceSide === 'buy' || row.priceSide === 'mid' ? row.priceSide : 'sell'
+  const todaySource =
+    row.todaySource === 'auto' || row.todaySource === 'manual' ? row.todaySource : null
+  const maxPerDay = Math.max(1, finiteNumber(row.maxPerDay, 3))
+  const usedToday = Math.max(0, finiteNumber(row.usedToday, 0))
+  return {
+    configured: row.configured === true,
+    enabled: row.enabled !== false,
+    city,
+    priceSide,
+    maxPerDay,
+    usedToday,
+    remainingToday: Math.max(0, finiteNumber(row.remainingToday, maxPerDay - usedToday)),
+    businessDate: textOr(row.businessDate),
+    lastAttemptAt: nullableText(row.lastAttemptAt),
+    lastSuccessAt: nullableText(row.lastSuccessAt),
+    lastSourceUpdatedAt: nullableText(row.lastSourceUpdatedAt),
+    lastError: nullableText(row.lastError),
+    lastRate: nullableText(row.lastRate),
+    nextScheduledAt: nullableText(row.nextScheduledAt),
+    todayRate: mapFxRate(row.todayRate),
+    todaySource,
+  }
+}
+
+/** `GET /api/rates/auto-status` — auto-sync config, daily quota, and today's source. */
+export async function fetchAutoRateStatus(): Promise<AutoRateStatusDto> {
+  const body = await requestJson<unknown>('/rates/auto-status')
+  return mapAutoRateStatus(body)
+}
+
+/** `POST /api/rates/sync` — fetch today's USD→SYP rate from sp-today.com now (max 3/day). */
+export async function syncRateNow(): Promise<SyncRateResponse> {
+  const body = (await requestJson<unknown>('/rates/sync', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })) as Record<string, unknown>
+  return {
+    synced: body?.synced === true,
+    changed: body?.changed === true,
+    rate: mapFxRate(body?.rate) ?? undefined,
+    status: mapAutoRateStatus(body?.status),
   }
 }
 

@@ -27,6 +27,7 @@ import {
   productsApi,
   salesApi,
   type CustomerDto,
+  type CustomerSupplierPurchasesDto,
   type FxRateV2,
   type ProductSummary,
   type SaleCreateInput,
@@ -34,7 +35,10 @@ import {
 } from '../../lib/api'
 import { CURRENCIES, CURRENCY_META, UNIT_LABELS } from '../../lib/constants'
 import { formatMoney, formatQty, parseMoneyInput } from '../../lib/format'
-import { convertUsdCentsToCurrencyMinor } from '../../lib/rates'
+import {
+  convertCurrencyMinorToUsdCents,
+  convertUsdCentsToCurrencyMinor,
+} from '../../lib/rates'
 import {
   defaultProductUnit,
   maxQtyInUnit,
@@ -43,6 +47,7 @@ import {
 } from '../../lib/units'
 import { useI18n } from '../../i18n'
 import { Badge, Button, Field, Input, Modal, Segmented, Select } from '../kit'
+import { SupplierOffsetPanel } from './SupplierOffsetPanel'
 
 interface QuickLine {
   product: ProductSummary
@@ -66,7 +71,7 @@ const COPY = {
     totalCapital: 'إجمالي رأس المال',
     currency: 'العملة',
     finalTotal: 'السعر النهائي للفاتورة',
-    finalTotalPlaceholder: 'مثال: 25 أو 150000',
+    finalTotalPlaceholder: 'مثال: 25 أو 3500',
     expectedProfit: 'الربح المتوقع',
     belowCostWarn: 'السعر النهائي يجب أن يكون أعلى من إجمالي رأس المال',
     paymentMethod: 'طريقة الدفع',
@@ -110,7 +115,7 @@ const COPY = {
     totalCapital: 'Total Capital Cost',
     currency: 'Currency',
     finalTotal: 'Final Invoice Total',
-    finalTotalPlaceholder: 'e.g. 25 or 150000',
+    finalTotalPlaceholder: 'e.g. 25 or 3500',
     expectedProfit: 'Expected Profit',
     belowCostWarn: 'Final total must be higher than total capital cost',
     paymentMethod: 'Payment Method',
@@ -176,6 +181,9 @@ export function QuickTotalSaleModal({
   const [paymentMethod, setPaymentMethod] = useState<QuickPaymentMethod>('cash')
   const [shamcashReceiptNo, setShamcashReceiptNo] = useState('')
   const [customerId, setCustomerId] = useState('')
+  const [supplierData, setSupplierData] = useState<CustomerSupplierPurchasesDto | null>(null)
+  const [offsetEnabled, setOffsetEnabled] = useState(false)
+  const [offsetPurchaseId, setOffsetPurchaseId] = useState<number | null>(null)
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -208,6 +216,39 @@ export function QuickTotalSaleModal({
     const timer = window.setTimeout(() => searchInputRef.current?.focus(), 60)
     return () => window.clearTimeout(timer)
   }, [open, initialCurrency, initialProducts])
+
+  // Load unpaid supplier purchase invoices when a customer who is also a supplier is picked.
+  useEffect(() => {
+    if (!open || !customerId) {
+      setSupplierData(null)
+      setOffsetEnabled(false)
+      setOffsetPurchaseId(null)
+      return
+    }
+    let alive = true
+    void customersApi
+      .supplierPurchases(Number(customerId))
+      .then((data) => {
+        if (!alive) return
+        setSupplierData(data)
+        setOffsetPurchaseId(null)
+        if (!data.supplierId || data.purchases.length === 0) {
+          setOffsetEnabled(false)
+        } else if (paymentMethod === 'credit') {
+          setOffsetEnabled(true)
+        }
+      })
+      .catch(() => {
+        if (!alive) return
+        setSupplierData(null)
+        setOffsetEnabled(false)
+        setOffsetPurchaseId(null)
+      })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, customerId])
 
   const activeRate = useMemo(() => {
     if (currency === 'USD') return null
@@ -312,6 +353,17 @@ export function QuickTotalSaleModal({
     return Number.isSafeInteger(minor) && minor > 0 ? minor : null
   }, [finalTotalInput, currency])
 
+  const parsedFinalUsdCents = useMemo(() => {
+    if (parsedFinalMinor === null) return 0
+    if (currency === 'USD') return parsedFinalMinor
+    if (!activeRate) return 0
+    try {
+      return convertCurrencyMinorToUsdCents(parsedFinalMinor, currency, activeRate.unitsPerUsd)
+    } catch {
+      return 0
+    }
+  }, [parsedFinalMinor, currency, activeRate])
+
   const expectedProfitMinor =
     parsedFinalMinor !== null && totalCostMinor !== null
       ? parsedFinalMinor - totalCostMinor
@@ -374,6 +426,17 @@ export function QuickTotalSaleModal({
       ...(paymentMethod === 'credit'
         ? {
             payments: [{ method: 'credit', amountMinor: parsedFinalMinor }],
+            ...(supplierData?.supplierId && supplierData.purchases.length > 0
+              ? {
+                  supplierOffset: offsetEnabled
+                    ? {
+                        enabled: true,
+                        supplierId: supplierData.supplierId,
+                        purchaseId: offsetPurchaseId,
+                      }
+                    : { enabled: false },
+                }
+              : {}),
           }
         : paymentMethod === 'shamcash'
           ? {
@@ -399,10 +462,33 @@ export function QuickTotalSaleModal({
           return soldBase > 0 ? { ...prod, onHand: Math.max(0, prod.onHand - soldBase) } : prod
         }),
       )
-      toast.success(`${c.savedToast} #${saved.receiptNo}`)
+      const appliedOffsets = saved.supplierOffsets ?? []
+      if (appliedOffsets.length > 0) {
+        const offsetTotal = appliedOffsets.reduce((sum, item) => sum + item.amountUsdCents, 0)
+        const supName = appliedOffsets[0]?.supplierName ?? ''
+        toast.success(
+          lang === 'ar'
+            ? `${c.savedToast} #${saved.receiptNo} — تم خصم ${formatMoney(offsetTotal, 'USD', lang)} من فواتير المورد ${supName}`
+            : `${c.savedToast} #${saved.receiptNo} — deducted ${formatMoney(offsetTotal, 'USD', lang)} from supplier ${supName}`,
+        )
+      } else {
+        toast.success(`${c.savedToast} #${saved.receiptNo}`)
+      }
       onSaved?.(saved)
       if (keepOpen) {
         resetForNext()
+        if (customerId) {
+          void customersApi
+            .supplierPurchases(Number(customerId))
+            .then((refreshed) => {
+              setSupplierData(refreshed)
+              setOffsetPurchaseId(null)
+              if (!refreshed.supplierId || refreshed.purchases.length === 0) {
+                setOffsetEnabled(false)
+              }
+            })
+            .catch(() => {})
+        }
       } else {
         resetForNext()
         setSavedInSession(0)
@@ -649,7 +735,7 @@ export function QuickTotalSaleModal({
         </div>
 
         {/* 3. Final total & profit panel */}
-        <div className="grid gap-4 rounded-card border border-line bg-surface-2/50 p-4 sm:grid-cols-2">
+        <div className="grid gap-5 border-y border-line py-4 sm:grid-cols-2">
           <div className="space-y-3">
             <Field label={c.currency}>
               <Segmented
@@ -671,9 +757,9 @@ export function QuickTotalSaleModal({
               />
             </Field>
 
-            <div className="flex items-center justify-between rounded-control border border-line bg-surface px-3 py-2 text-xs">
+            <div className="flex items-center justify-between pt-1 text-xs">
               <span className="text-muted">{c.totalCapital}</span>
-              <span className="num font-semibold text-ink">
+              <span className="num text-sm font-semibold text-ink">
                 {totalCostMinor !== null
                   ? formatMoney(totalCostMinor, currency, lang)
                   : formatMoney(totalCostUsdCents, 'USD', lang)}
@@ -713,11 +799,11 @@ export function QuickTotalSaleModal({
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted">{c.expectedProfit}</span>
                 {isBelowCost ? (
-                  <Badge tone="danger">{c.belowCostWarn}</Badge>
+                  <span className="font-medium text-danger">{c.belowCostWarn}</span>
                 ) : (
-                  <Badge tone="success" className="num">
+                  <span className="num font-semibold text-success">
                     +{formatMoney(expectedProfitMinor, currency, lang)}
-                  </Badge>
+                  </span>
                 )}
               </div>
             ) : null}
@@ -731,7 +817,15 @@ export function QuickTotalSaleModal({
               size="sm"
               value={paymentMethod}
               onChange={(val) => {
-                setPaymentMethod(val as QuickPaymentMethod)
+                const nextMethod = val as QuickPaymentMethod
+                setPaymentMethod(nextMethod)
+                if (nextMethod === 'credit') {
+                  setOffsetEnabled(
+                    Boolean(supplierData?.supplierId && supplierData.purchases.length > 0),
+                  )
+                } else {
+                  setOffsetEnabled(false)
+                }
                 setError(null)
               }}
               options={[
@@ -769,6 +863,9 @@ export function QuickTotalSaleModal({
                 {customers.map((cust) => (
                   <option key={cust.id} value={String(cust.id)}>
                     {cust.name}
+                    {cust.matchedSupplierId && (cust.supplierUnpaidUsdCents ?? 0) > 0
+                      ? ` (${lang === 'ar' ? 'مورد' : 'Supplier'} · ${formatMoney(cust.supplierUnpaidUsdCents ?? 0, 'USD', lang)})`
+                      : ''}
                   </option>
                 ))}
               </Select>
@@ -784,6 +881,25 @@ export function QuickTotalSaleModal({
             />
           </Field>
         </div>
+
+        <SupplierOffsetPanel
+          supplierData={supplierData}
+          enabled={offsetEnabled}
+          onToggle={(next) => {
+            setOffsetEnabled(next)
+            setError(null)
+            if (next && paymentMethod !== 'credit') {
+              setPaymentMethod('credit')
+            }
+          }}
+          selectedPurchaseId={offsetPurchaseId}
+          onSelectPurchaseId={(id) => {
+            setOffsetPurchaseId(id)
+            setError(null)
+          }}
+          eligibleUsdCents={parsedFinalUsdCents}
+          disabled={submitting}
+        />
       </div>
     </Modal>
   )

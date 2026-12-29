@@ -132,6 +132,18 @@ export const saleCreateV2 = z
     cashier: optionalText(120),
     /** v3: manager approval when a cashier exceeds their discount limit. */
     managerApproval: managerApprovalInput.optional(),
+    /**
+     * Optional sale-to-purchase contra offset when the customer is also a
+     * supplier. `enabled: false` skips automatic offset; `purchaseId` targets
+     * a specific unpaid purchase invoice (omitted/null = oldest unpaid first).
+     */
+    supplierOffset: z
+      .object({
+        enabled: z.boolean().optional(),
+        supplierId: positiveInt.optional(),
+        purchaseId: positiveInt.nullable().optional(),
+      })
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (data.finalTotalMinor === undefined) {
@@ -208,6 +220,8 @@ export const customerCreate = z.object({
   /** v5.0 credit terms & limit (`null` = no limit). */
   creditLimitUsdCents,
   paymentTermDays: paymentTermDays.optional(),
+  /** Optional explicit link to a supplier for sale-to-purchase offset. */
+  linkedSupplierId: positiveInt.nullable().optional(),
 });
 export type CustomerCreateInput = z.infer<typeof customerCreate>;
 
@@ -220,6 +234,7 @@ export const customerUpdate = z.object({
   notes: optionalText(1000),
   creditLimitUsdCents,
   paymentTermDays: paymentTermDays.optional(),
+  linkedSupplierId: positiveInt.nullable().optional(),
 });
 export type CustomerUpdateInput = z.infer<typeof customerUpdate>;
 

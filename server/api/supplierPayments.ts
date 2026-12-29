@@ -18,6 +18,7 @@ import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { periodLockGuard } from './_lib/accountingExtras';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import { hasOffsetSaleColumn } from './_lib/supplierOffset';
 import { postSource, reverseSource, withTransaction } from '../accounting/posting';
 
 export interface SupplierPaymentsEnv {
@@ -47,6 +48,8 @@ interface PaymentRow {
   voided_at: string | null;
   created_at: string;
   shift_id: number | null;
+  offset_sale_id?: number | null;
+  offset_receipt_no?: string | null;
 }
 
 export interface SupplierPaymentDto {
@@ -64,6 +67,8 @@ export interface SupplierPaymentDto {
   voidedAt: string | null;
   createdAt: string;
   shiftId: number | null;
+  offsetSaleId: number | null;
+  offsetReceiptNo: string | null;
 }
 
 const supplierShiftColumnCache = new WeakMap<object, boolean>();
@@ -87,15 +92,20 @@ async function hasShiftColumn(db: DatabaseHandle): Promise<boolean> {
   return exists;
 }
 
-function paymentSelect(hasShift: boolean): string {
+function paymentSelect(hasShift: boolean, hasOffsetSale: boolean): string {
   const shiftExpr = hasShift ? 'sp.shift_id' : 'NULL AS shift_id';
+  const offsetExpr = hasOffsetSale
+    ? 'sp.offset_sale_id, os.receipt_no AS offset_receipt_no'
+    : 'NULL AS offset_sale_id, NULL AS offset_receipt_no';
+  const offsetJoin = hasOffsetSale ? 'LEFT JOIN sales os ON os.id = sp.offset_sale_id' : '';
   return `
   SELECT sp.id, sp.supplier_id, s.name AS supplier_name, sp.purchase_id,
          sp.amount_usd_cents, sp.method, sp.reference, sp.note, sp.paid_at,
          sp.actor, sp.client_request_id, sp.voided_at, sp.created_at,
-         ${shiftExpr}
+         ${shiftExpr}, ${offsetExpr}
     FROM supplier_payments sp
-    JOIN suppliers s ON s.id = sp.supplier_id`;
+    JOIN suppliers s ON s.id = sp.supplier_id
+    ${offsetJoin}`;
 }
 
 function toDto(row: PaymentRow): SupplierPaymentDto {
@@ -114,6 +124,11 @@ function toDto(row: PaymentRow): SupplierPaymentDto {
     voidedAt: row.voided_at,
     createdAt: row.created_at,
     shiftId: row.shift_id ?? null,
+    offsetSaleId:
+      row.offset_sale_id !== null && row.offset_sale_id !== undefined
+        ? Number(row.offset_sale_id)
+        : null,
+    offsetReceiptNo: row.offset_receipt_no?.trim() ? row.offset_receipt_no.trim() : null,
   };
 }
 
@@ -123,9 +138,12 @@ function normalizeText(value: string | null | undefined): string | null {
 }
 
 async function fetchById(db: DatabaseHandle, id: number): Promise<SupplierPaymentDto | null> {
-  const hasShift = await hasShiftColumn(db);
+  const [hasShift, hasOffset] = await Promise.all([
+    hasShiftColumn(db),
+    hasOffsetSaleColumn(db),
+  ]);
   const row = await db
-    .prepare(`${paymentSelect(hasShift)} WHERE sp.id = ?`)
+    .prepare(`${paymentSelect(hasShift, hasOffset)} WHERE sp.id = ?`)
     .bind(id)
     .first<PaymentRow>();
   return row ? toDto(row) : null;
@@ -134,7 +152,10 @@ async function fetchById(db: DatabaseHandle, id: number): Promise<SupplierPaymen
 /** `GET /api/supplier-payments?purchaseId=&supplierId=` */
 export async function onRequestGet(context: SupplierPaymentsContext): Promise<Response> {
   const db = dbFromEnv(context.env);
-  const hasShift = await hasShiftColumn(db);
+  const [hasShift, hasOffset] = await Promise.all([
+    hasShiftColumn(db),
+    hasOffsetSaleColumn(db),
+  ]);
   const url = new URL(context.request.url);
   const conditions: string[] = ['sp.voided_at IS NULL'];
   const binds: unknown[] = [];
@@ -155,7 +176,7 @@ export async function onRequestGet(context: SupplierPaymentsContext): Promise<Re
 
   const { results } = await db
     .prepare(
-      `${paymentSelect(hasShift)} WHERE ${conditions.join(' AND ')} ORDER BY sp.paid_at DESC, sp.id DESC`,
+      `${paymentSelect(hasShift, hasOffset)} WHERE ${conditions.join(' AND ')} ORDER BY sp.paid_at DESC, sp.id DESC`,
     )
     .bind(...binds)
     .all<PaymentRow>();
@@ -168,8 +189,11 @@ export async function onRequestPost(context: SupplierPaymentsContext): Promise<R
   if (!parsed.ok) return parsed.response;
   const data = parsed.data;
   const db = dbFromEnv(context.env);
-  const hasShift = await hasShiftColumn(db);
-  const select = paymentSelect(hasShift);
+  const [hasShift, hasOffset] = await Promise.all([
+    hasShiftColumn(db),
+    hasOffsetSaleColumn(db),
+  ]);
+  const select = paymentSelect(hasShift, hasOffset);
 
   const replay = await db
     .prepare(`${select} WHERE sp.client_request_id = ?`)
@@ -354,8 +378,26 @@ export async function onRequestDelete(context: SupplierPaymentsContext): Promise
         )
         .bind(new Date().toISOString(), actorEmail, id)
         .run();
-      // The payment status and its GL reversal must commit together.
+      // The payment status, any contra customer balance restoration, and its
+      // GL reversal must commit together.
       if (Number(update.meta.changes) === 1) {
+        if (existing.offsetSaleId !== null) {
+          const saleRow = await db
+            .prepare('SELECT customer_id FROM sales WHERE id = ?')
+            .bind(existing.offsetSaleId)
+            .first<{ customer_id: number | null }>();
+          if (saleRow?.customer_id !== null && saleRow?.customer_id !== undefined) {
+            await db
+              .prepare(
+                `UPDATE customers
+                    SET credit_balance_usd_cents = credit_balance_usd_cents + ?,
+                        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                  WHERE id = ?`,
+              )
+              .bind(existing.amountUsdCents, saleRow.customer_id)
+              .run();
+          }
+        }
         await reverseSource(db, 'supplier_payment', id);
       }
     });

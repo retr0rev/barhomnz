@@ -9,15 +9,13 @@ export function SplashScreen() {
   const { lang } = useI18n()
   const s = tr(shell, lang)
   return (
-    <div className="hero-pattern flex h-screen w-screen flex-col items-center justify-center gap-4 text-sidebar-ink">
-      <div className="animate-pop">
-        <BrandMark size={68} />
-      </div>
+    <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-sidebar text-sidebar-ink">
+      <BrandMark size={60} />
       <div className="text-center">
         <h1 className="font-display text-2xl font-semibold">{s.app.name}</h1>
         <p className="mt-1 text-xs text-sidebar-muted">{s.app.tagline}</p>
       </div>
-      <div className="mt-3 flex items-center gap-2 text-xs text-sidebar-muted">
+      <div className="mt-2 flex items-center gap-2 text-xs text-sidebar-muted">
         <LoaderCircle className="size-4 animate-spin" />
         {s.splash.preparing}
       </div>
@@ -37,9 +35,7 @@ export function BootErrorScreen({
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-bg p-6">
       <div className="w-full max-w-md rounded-card border border-line bg-surface p-8 text-center">
-        <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-card bg-danger-soft text-danger">
-          <TriangleAlert className="size-4" />
-        </div>
+        <TriangleAlert className="mx-auto mb-3 size-5 text-danger" aria-hidden="true" />
         <h1 className="font-display text-2xl font-semibold text-ink">
           {s.splash.bootErrorTitle}
         </h1>

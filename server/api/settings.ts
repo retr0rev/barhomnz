@@ -98,6 +98,10 @@ const SETTINGS_WHITELIST = [
   'backup_auto_keep',
   'backup_extra_dir',
   'backup_on_shift_close',
+  // v5.3 auto exchange rate preferences (quota counters remain server-only).
+  'fx_auto_enabled',
+  'fx_auto_city',
+  'fx_auto_price_side',
 ] as const;
 
 const WRITABLE_KEYS: ReadonlySet<string> = new Set(SETTINGS_WHITELIST);
@@ -266,6 +270,7 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
     'label_show_cost',
     'backup_auto_enabled',
     'backup_on_shift_close',
+    'fx_auto_enabled',
   ] as const) {
     if (!Object.prototype.hasOwnProperty.call(values, key)) continue;
     if (values[key] !== '0' && values[key] !== '1') {
@@ -280,6 +285,8 @@ export async function onRequestPut(context: SettingsContext): Promise<Response> 
   const enumKeys: ReadonlyArray<{ key: string; allowed: readonly string[] }> = [
     { key: 'printer_connection', allowed: ['network', 'usb'] },
     { key: 'printer_encoding', allowed: ['cp1256', 'utf8'] },
+    { key: 'fx_auto_city', allowed: ['damascus', 'alhasakah'] },
+    { key: 'fx_auto_price_side', allowed: ['sell', 'buy', 'mid'] },
   ];
   for (const { key, allowed } of enumKeys) {
     if (!Object.prototype.hasOwnProperty.call(values, key)) continue;

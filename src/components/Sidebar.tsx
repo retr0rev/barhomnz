@@ -41,24 +41,24 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
   return (
     <aside
       className={cn(
-        'sidebar-pattern flex h-full shrink-0 flex-col border-s border-sidebar-ink/15 bg-sidebar text-sidebar-ink transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-        collapsed ? 'w-[78px]' : 'w-[252px]',
+        'flex h-full shrink-0 flex-col border-s border-sidebar-ink/10 bg-sidebar text-sidebar-ink transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        collapsed ? 'w-[72px]' : 'w-[244px]',
       )}
     >
       <div
         className={cn(
-          'flex shrink-0 items-center gap-3',
-          collapsed ? 'flex-col justify-center gap-2 px-2 py-3' : 'h-16 px-4',
+          'flex shrink-0 items-center gap-3 border-b border-sidebar-ink/10',
+          collapsed ? 'flex-col justify-center gap-2 px-2 py-3' : 'h-14 px-4',
         )}
       >
-        <BrandMark size={collapsed ? 36 : 40} />
+        <BrandMark size={collapsed ? 32 : 34} />
         {!collapsed ? (
           <>
             <div className="min-w-0 flex-1">
-              <div className="truncate font-display text-base font-semibold text-sidebar-ink">
+              <div className="truncate font-display text-sm font-semibold leading-5 text-sidebar-ink">
                 {s.app.name}
               </div>
-              <div className="truncate text-xs text-tide/85">
+              <div className="truncate text-[11px] leading-4 text-sidebar-muted">
                 {s.sidebar.tagline}
               </div>
             </div>
@@ -91,17 +91,17 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
         )}
       </div>
 
-      <nav className="thin-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-3">
+      <nav className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2.5 pb-4 pt-3">
         {groups.map((group) => (
           <div key={group.key} className="mb-4">
             {!collapsed ? (
-              <p className="mb-2 px-3 text-xs font-medium text-sidebar-muted">
+              <p className="mb-1.5 px-2.5 text-[11px] font-medium text-sidebar-muted/75">
                 {s.nav.groups[group.key]}
               </p>
             ) : (
               <div className="mx-auto mb-2 h-px w-6 bg-sidebar-ink/10" />
             )}
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {group.items.map((item) => {
                 const active = route === item.route
                 const Icon = item.icon
@@ -116,35 +116,35 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
                     aria-current={active ? 'page' : undefined}
                     aria-keyshortcuts={item.shortcut}
                     className={cn(
-                      'group relative h-10 w-full rounded-control text-sm transition-[background-color,color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                      'group relative h-9 w-full rounded-control text-sm transition-[transform,background-color,color,box-shadow] duration-150 ease-[var(--motion-ease-creamy)] active:scale-[0.985]',
                       collapsed
                         ? 'flex items-center justify-center px-0'
-                        : 'grid grid-cols-[1rem_minmax(0,1fr)_2rem] items-center gap-3 px-3',
+                        : 'grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5',
                       active
-                        ? 'bg-sidebar-active font-medium text-sidebar-ink'
-                        : 'text-sidebar-muted hover:bg-sidebar-ink/10 hover:text-sidebar-ink ltr:hover:-translate-x-0.5 rtl:hover:translate-x-0.5',
+                        ? 'bg-sidebar-active font-medium text-sidebar-ink ring-1 ring-sidebar-ink/12'
+                        : 'text-sidebar-muted hover:bg-sidebar-ink/8 hover:text-sidebar-ink',
                       SIDEBAR_FOCUS,
                     )}
                   >
                     <Icon
                       className={cn(
-                        'col-start-1 row-start-1 size-4 shrink-0',
+                        'col-start-1 row-start-1 size-4 shrink-0 transition-transform duration-150 ease-[var(--motion-ease-creamy)] group-hover:scale-105',
                         active
                           ? 'text-sidebar-ink'
-                          : 'text-sidebar-muted group-hover:text-sidebar-ink',
+                          : 'text-sidebar-muted/85 group-hover:text-sidebar-ink',
                       )}
                       strokeWidth={1.75}
                     />
                     {!collapsed ? (
                       <>
-                        <span className="col-start-2 row-start-1 min-w-0 truncate text-start">{label}</span>
+                        <span className="col-start-2 row-start-1 min-w-0 truncate text-start whitespace-nowrap">
+                          {label}
+                        </span>
                         {item.shortcut ? (
                           <kbd
                             className={cn(
-                              'col-start-3 row-start-1 inline-flex h-5 w-8 items-center justify-center rounded-control border font-sans text-[11px] font-semibold leading-none tabular-nums',
-                              active
-                                ? 'border-white/30 bg-white/15 text-white'
-                                : 'border-tide/30 bg-tide/15 text-tide',
+                              'col-start-3 row-start-1 font-mono text-[11px] font-normal leading-none tabular-nums',
+                              active ? 'text-sidebar-ink/75' : 'text-sidebar-muted/60',
                             )}
                           >
                             {item.shortcut}
@@ -152,7 +152,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
                         ) : null}
                         {item.route === 'inventory' && lowStockCount > 0 ? (
                           <span
-                            className="col-start-3 row-start-1 inline-flex h-5 min-w-5 items-center justify-center justify-self-end rounded-full bg-tide px-1.5 font-sans text-[11px] font-semibold leading-none text-tide-ink tabular-nums"
+                            className="col-start-3 row-start-1 inline-flex h-5 min-w-5 items-center justify-center justify-self-end rounded-[4px] bg-danger/20 px-1.5 font-mono text-[11px] font-medium leading-none text-danger tabular-nums"
                             title={label}
                             aria-label={`${label}: ${lowStockCount}`}
                           >
@@ -163,7 +163,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
                     ) : null}
                     {collapsed && item.route === 'inventory' && lowStockCount > 0 ? (
                       <span
-                        className="absolute top-1.5 end-1.5 size-2 rounded-full bg-tide"
+                        className="absolute top-1.5 end-1.5 size-1.5 rounded-full bg-danger"
                         aria-hidden="true"
                       />
                     ) : null}
@@ -177,14 +177,14 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
 
       <div
         className={cn(
-          'shrink-0 border-t border-sidebar-ink/15 p-3',
+          'shrink-0 border-t border-sidebar-ink/10 px-3 py-2.5',
           collapsed && 'px-2',
         )}
       >
         <div
           className={cn(
-            'flex items-center gap-2 rounded-card border border-sidebar-ink/10 bg-sidebar-ink/10 p-2',
-            collapsed && 'flex-col bg-transparent p-0',
+            'flex items-center gap-2',
+            collapsed && 'flex-col justify-center',
           )}
         >
           {!collapsed ? (
@@ -199,7 +199,7 @@ export function Sidebar({ route, username }: { route: Route; username?: string }
             title={pinEnabled ? s.sidebar.lock : s.sidebar.lockPinHint}
             onClick={handleLock}
             className={cn(
-              'flex size-8 shrink-0 items-center justify-center rounded-control text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-ink/10 hover:text-sidebar-ink',
+              'flex size-8 shrink-0 items-center justify-center rounded-control text-sidebar-muted transition-colors duration-110 hover:bg-sidebar-ink/10 hover:text-sidebar-ink',
               SIDEBAR_FOCUS,
             )}
           >

@@ -34,6 +34,12 @@ import type { Actor } from './_lib/auth';
 import { dbFromEnv } from './_lib/db';
 import { fail, json } from './_lib/errors';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import {
+  hasLinkedSupplierColumn,
+  loadCustomerSupplierLinkMap,
+  loadUnpaidPurchasesForSupplier,
+  resolveCustomerSupplier,
+} from './_lib/supplierOffset';
 
 export interface CustomersEnv {
   DB: DatabaseHandle;
@@ -60,6 +66,7 @@ interface CustomerRow {
   visits: number;
   credit_limit_usd_cents: number | null;
   payment_term_days: number;
+  linked_supplier_id?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -67,6 +74,10 @@ interface CustomerRow {
 interface CustomerBaseDto extends CustomerDto {
   creditLimitUsdCents: number | null;
   paymentTermDays: number;
+  linkedSupplierId: number | null;
+  matchedSupplierId: number | null;
+  matchedSupplierName: string | null;
+  supplierUnpaidUsdCents: number;
 }
 
 interface CustomerDtoWithLedger extends CustomerBaseDto {
@@ -74,13 +85,15 @@ interface CustomerDtoWithLedger extends CustomerBaseDto {
   hasLedgerActivity: boolean;
 }
 
-const CUSTOMER_COLUMNS = `
-  id, name, phone, email, address, notes, loyalty_points,
+function customerSelect(hasLinkedSupplier: boolean): string {
+  const linkedExpr = hasLinkedSupplier
+    ? 'linked_supplier_id'
+    : 'NULL AS linked_supplier_id';
+  return `SELECT id, name, phone, email, address, notes, loyalty_points,
   credit_balance_usd_cents, total_spent_usd_cents, visits,
-  credit_limit_usd_cents, payment_term_days,
-  created_at, updated_at`;
-
-const CUSTOMER_SELECT = `SELECT ${CUSTOMER_COLUMNS} FROM customers`;
+  credit_limit_usd_cents, payment_term_days, ${linkedExpr},
+  created_at, updated_at FROM customers`;
+}
 
 /** Trim free text; empty/missing becomes `null` (DTO + DB form). */
 function normalizeText(value: string | null | undefined): string | null {
@@ -97,8 +110,22 @@ function isUniqueConstraintError(error: unknown): boolean {
   return /UNIQUE constraint failed/i.test(message);
 }
 
-function toBaseDto(row: CustomerRow): CustomerBaseDto {
+function toBaseDto(
+  row: CustomerRow,
+  supplierLink?: {
+    linkedSupplierId: number | null;
+    matchedSupplierId: number | null;
+    matchedSupplierName: string | null;
+    supplierUnpaidUsdCents: number;
+  },
+): CustomerBaseDto {
   const limit = row.credit_limit_usd_cents;
+  const linkedId =
+    supplierLink !== undefined
+      ? supplierLink.linkedSupplierId
+      : row.linked_supplier_id === null || row.linked_supplier_id === undefined
+        ? null
+        : Number(row.linked_supplier_id);
   return {
     id: row.id,
     name: row.name,
@@ -113,6 +140,10 @@ function toBaseDto(row: CustomerRow): CustomerBaseDto {
     creditLimitUsdCents:
       limit === null || limit === undefined ? null : Number(limit),
     paymentTermDays: Number(row.payment_term_days ?? 0),
+    linkedSupplierId: linkedId,
+    matchedSupplierId: supplierLink?.matchedSupplierId ?? null,
+    matchedSupplierName: supplierLink?.matchedSupplierName ?? null,
+    supplierUnpaidUsdCents: supplierLink?.supplierUnpaidUsdCents ?? 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at ?? row.created_at,
   };
@@ -231,14 +262,17 @@ async function ledgerForCustomer(
 }
 
 async function toDto(db: DatabaseHandle, row: CustomerRow): Promise<CustomerDtoWithLedger> {
-  const ledger = await ledgerForCustomer(db, row);
-  return { ...toBaseDto(row), ...ledger };
+  const [ledger, linkMap] = await Promise.all([
+    ledgerForCustomer(db, row),
+    loadCustomerSupplierLinkMap(db, [row]),
+  ]);
+  return { ...toBaseDto(row, linkMap.get(row.id)), ...ledger };
 }
 
 /**
- * Resolve the `:id` route segment. Prefers `context.params.id`; for the
- * `collect-debt` sub-route (`/api/customers/:id/collect-debt`) it falls
- * back to the second-to-last URL segment, otherwise to the last segment.
+ * Resolve the `:id` route segment. Prefers `context.params.id`; for sub-routes
+ * (`/api/customers/:id/collect-debt`, `/api/customers/:id/supplier-purchases`)
+ * it falls back to the second-to-last URL segment, otherwise to the last segment.
  */
 function resourceId(context: CustomersContext, subRoute?: string): number | null {
   const segments = new URL(context.request.url).pathname.split('/').filter(Boolean);
@@ -251,8 +285,9 @@ function resourceId(context: CustomersContext, subRoute?: string): number | null
 }
 
 async function fetchCustomer(db: DatabaseHandle, id: number): Promise<CustomerRow | null> {
+  const hasLinked = await hasLinkedSupplierColumn(db);
   return db
-    .prepare(`${CUSTOMER_SELECT} WHERE id = ?`)
+    .prepare(`${customerSelect(hasLinked)} WHERE id = ?`)
     .bind(id)
     .first<CustomerRow>();
 }
@@ -260,20 +295,22 @@ async function fetchCustomer(db: DatabaseHandle, id: number): Promise<CustomerRo
 /** `GET /api/customers?query=` */
 export async function onRequestGet(context: CustomersContext): Promise<Response> {
   const db = dbFromEnv(context.env);
+  const hasLinked = await hasLinkedSupplierColumn(db);
+  const select = customerSelect(hasLinked);
   const url = new URL(context.request.url);
   const query = url.searchParams.get('query')?.trim() ?? '';
 
   let rows: CustomerRow[];
   if (query === '') {
     const { results } = await db
-      .prepare(`${CUSTOMER_SELECT} ORDER BY name COLLATE NOCASE ASC, id ASC`)
+      .prepare(`${select} ORDER BY name COLLATE NOCASE ASC, id ASC`)
       .all<CustomerRow>();
     rows = results;
   } else {
     const pattern = `%${escapeLike(query)}%`;
     const { results } = await db
       .prepare(
-        `${CUSTOMER_SELECT}
+        `${select}
           WHERE name LIKE ? ESCAPE '\\'
              OR phone LIKE ? ESCAPE '\\'
              OR email LIKE ? ESCAPE '\\'
@@ -284,10 +321,53 @@ export async function onRequestGet(context: CustomersContext): Promise<Response>
     rows = results;
   }
 
-  const aggregate = await loadArLedgerAggregates(db);
+  const [aggregate, linkMap] = await Promise.all([
+    loadArLedgerAggregates(db),
+    loadCustomerSupplierLinkMap(db, rows),
+  ]);
   return json(
-    rows.map((row) => ({ ...toBaseDto(row), ...ledgerFromAggregate(aggregate, row) })),
+    rows.map((row) => ({
+      ...toBaseDto(row, linkMap.get(row.id)),
+      ...ledgerFromAggregate(aggregate, row),
+    })),
   );
+}
+
+/** `GET /api/customers/:id/supplier-purchases` — unpaid purchase invoices for the matched supplier. */
+export async function onRequestSupplierPurchases(
+  context: CustomersContext,
+): Promise<Response> {
+  const id = resourceId(context, 'supplier-purchases');
+  if (id === null) {
+    return fail('CUSTOMER_NOT_FOUND', 404, 'Customer not found');
+  }
+
+  const db = dbFromEnv(context.env);
+  const customer = await fetchCustomer(db, id);
+  if (!customer) {
+    return fail('CUSTOMER_NOT_FOUND', 404, 'Customer not found', { customerId: id });
+  }
+
+  const resolved = await resolveCustomerSupplier(db, customer);
+  if (!resolved) {
+    return json({
+      supplierId: null,
+      supplierName: null,
+      linkedExplicitly: false,
+      totalUnpaidUsdCents: 0,
+      purchases: [],
+    });
+  }
+
+  const purchases = await loadUnpaidPurchasesForSupplier(db, resolved.supplierId);
+  const totalUnpaidUsdCents = purchases.reduce((sum, p) => sum + p.balanceUsdCents, 0);
+  return json({
+    supplierId: resolved.supplierId,
+    supplierName: resolved.supplierName,
+    linkedExplicitly: resolved.linkedExplicitly,
+    totalUnpaidUsdCents,
+    purchases,
+  });
 }
 
 /** `POST /api/customers` */
@@ -297,24 +377,56 @@ export async function onRequestPost(context: CustomersContext): Promise<Response
   const data = parsed.data;
 
   const db = dbFromEnv(context.env);
+  const hasLinked = await hasLinkedSupplierColumn(db);
+  const linkedSupplierId = data.linkedSupplierId ?? null;
+  if (linkedSupplierId !== null) {
+    const supplier = await db
+      .prepare('SELECT id FROM suppliers WHERE id = ?')
+      .bind(linkedSupplierId)
+      .first<{ id: number }>();
+    if (!supplier) {
+      return fail('SUPPLIER_NOT_FOUND', 422, 'Linked supplier not found', {
+        supplierId: linkedSupplierId,
+      });
+    }
+  }
+
   let id: number;
   try {
-    const result = await db
-      .prepare(
-        `INSERT INTO customers
-           (name, phone, email, address, notes, credit_limit_usd_cents, payment_term_days)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        data.name.trim(),
-        normalizeText(data.phone),
-        normalizeText(data.email),
-        normalizeText(data.address),
-        normalizeText(data.notes),
-        data.creditLimitUsdCents ?? null,
-        data.paymentTermDays ?? 0,
-      )
-      .run();
+    const result = hasLinked
+      ? await db
+          .prepare(
+            `INSERT INTO customers
+               (name, phone, email, address, notes, credit_limit_usd_cents, payment_term_days, linked_supplier_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            data.name.trim(),
+            normalizeText(data.phone),
+            normalizeText(data.email),
+            normalizeText(data.address),
+            normalizeText(data.notes),
+            data.creditLimitUsdCents ?? null,
+            data.paymentTermDays ?? 0,
+            linkedSupplierId,
+          )
+          .run()
+      : await db
+          .prepare(
+            `INSERT INTO customers
+               (name, phone, email, address, notes, credit_limit_usd_cents, payment_term_days)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            data.name.trim(),
+            normalizeText(data.phone),
+            normalizeText(data.email),
+            normalizeText(data.address),
+            normalizeText(data.notes),
+            data.creditLimitUsdCents ?? null,
+            data.paymentTermDays ?? 0,
+          )
+          .run();
     id = Number(result.meta.last_row_id);
   } catch (err) {
     console.error(err);
@@ -336,6 +448,7 @@ export async function onRequestPatch(context: CustomersContext): Promise<Respons
   }
 
   const db = dbFromEnv(context.env);
+  const hasLinked = await hasLinkedSupplierColumn(db);
   const existing = await fetchCustomer(db, id);
   if (!existing) {
     return fail('CUSTOMER_NOT_FOUND', 404, 'Customer not found', { customerId: id });
@@ -356,28 +469,67 @@ export async function onRequestPatch(context: CustomersContext): Promise<Respons
       : data.creditLimitUsdCents;
   const paymentTermDays =
     data.paymentTermDays === undefined ? existing.payment_term_days : data.paymentTermDays;
+  const linkedSupplierId =
+    data.linkedSupplierId === undefined
+      ? (existing.linked_supplier_id ?? null)
+      : data.linkedSupplierId;
+
+  if (linkedSupplierId !== null) {
+    const supplier = await db
+      .prepare('SELECT id FROM suppliers WHERE id = ?')
+      .bind(linkedSupplierId)
+      .first<{ id: number }>();
+    if (!supplier) {
+      return fail('SUPPLIER_NOT_FOUND', 422, 'Linked supplier not found', {
+        supplierId: linkedSupplierId,
+      });
+    }
+  }
 
   let row: CustomerRow | null;
   try {
-    await db
-      .prepare(
-        `UPDATE customers
-            SET name = ?, phone = ?, email = ?, address = ?, notes = ?,
-                credit_limit_usd_cents = ?, payment_term_days = ?,
-                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-          WHERE id = ?`,
-      )
-      .bind(
-        name,
-        phone,
-        email,
-        address,
-        notes,
-        creditLimitUsdCents,
-        paymentTermDays,
-        id,
-      )
-      .run();
+    if (hasLinked) {
+      await db
+        .prepare(
+          `UPDATE customers
+              SET name = ?, phone = ?, email = ?, address = ?, notes = ?,
+                  credit_limit_usd_cents = ?, payment_term_days = ?, linked_supplier_id = ?,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(
+          name,
+          phone,
+          email,
+          address,
+          notes,
+          creditLimitUsdCents,
+          paymentTermDays,
+          linkedSupplierId,
+          id,
+        )
+        .run();
+    } else {
+      await db
+        .prepare(
+          `UPDATE customers
+              SET name = ?, phone = ?, email = ?, address = ?, notes = ?,
+                  credit_limit_usd_cents = ?, payment_term_days = ?,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ?`,
+        )
+        .bind(
+          name,
+          phone,
+          email,
+          address,
+          notes,
+          creditLimitUsdCents,
+          paymentTermDays,
+          id,
+        )
+        .run();
+    }
     row = await fetchCustomer(db, id);
   } catch (err) {
     console.error(err);

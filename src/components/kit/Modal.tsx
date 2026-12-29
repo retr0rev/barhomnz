@@ -142,12 +142,12 @@ export function Modal({
         )}
       >
         {title || description || !hideClose ? (
-          <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-6 sm:py-6">
-            <div className="flex min-w-0 items-start gap-3">
+          <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6 sm:py-5">
+            <div className="flex min-w-0 items-start gap-2.5">
               {icon ? (
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
+                <span aria-hidden="true" className="mt-0.5 shrink-0 text-muted [&>svg]:size-4">
                   {icon}
-                </div>
+                </span>
               ) : null}
               <div className="min-w-0">
                 {title ? (
@@ -156,13 +156,13 @@ export function Modal({
                   </h2>
                 ) : null}
                 {description ? (
-                  <p id={descriptionId} className="mt-1 text-xs text-muted">{description}</p>
+                  <p id={descriptionId} className="mt-1 text-xs leading-5 text-muted">{description}</p>
                 ) : null}
               </div>
             </div>
             {!hideClose ? (
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="icon-sm"
                 aria-label={closeLabel}
                 onClick={onClose}
@@ -174,13 +174,13 @@ export function Modal({
             ) : null}
           </div>
         ) : null}
-        <div className={cn('thin-scroll min-h-0 flex-1 overflow-y-auto p-4 sm:p-6', bodyClassName)}>
+        <div className={cn('thin-scroll min-h-0 flex-1 overflow-y-auto p-5 sm:p-6', bodyClassName)}>
           {children}
         </div>
         {footer ? (
           <div
             className={cn(
-              'flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2 px-4 py-4 sm:px-6',
+              'flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2/60 px-5 py-3.5 sm:px-6',
               footerClassName,
             )}
           >

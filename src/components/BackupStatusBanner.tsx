@@ -87,29 +87,26 @@ export function BackupStatusBanner() {
     <div
       role="status"
       className={cn(
-        'mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border px-4 py-3 text-xs',
+        'mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border px-4 py-3 text-xs',
         tone === 'success'
-          ? 'border-tide/30 bg-tide-soft text-tide-ink'
-          : 'border-warning/25 bg-warning-soft text-warning',
+          ? 'border-line bg-surface text-ink'
+          : 'border-warning/30 bg-warning-soft text-warning',
       )}
     >
-      <div className="flex min-w-0 items-center gap-3">
-        <span
-          className={cn(
-            'flex size-8 shrink-0 items-center justify-center rounded-control',
-            tone === 'success' ? 'bg-tide/15 text-tide-strong' : 'bg-warning/15 text-warning',
-          )}
-          aria-hidden="true"
-        >
-          {tone === 'success' ? (
-            <CheckCircle2 className="size-4" />
-          ) : (
-            <TriangleAlert className="size-4" />
-          )}
-        </span>
+      <div className="flex min-w-0 items-center gap-2.5">
+        {tone === 'success' ? (
+          <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden="true" />
+        ) : (
+          <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
+        )}
         <div className="min-w-0">
-          <p className="font-semibold">{title}</p>
-          <p className="mt-0.5 text-muted">{detail}</p>
+          <p className="font-semibold text-ink">
+            {title}
+            <span className="mx-2 font-normal text-muted" aria-hidden="true">
+              ·
+            </span>
+            <span className="font-normal text-muted">{detail}</span>
+          </p>
           {note ? <p className="mt-0.5 font-medium text-ink">{note}</p> : null}
         </div>
       </div>
@@ -119,7 +116,7 @@ export function BackupStatusBanner() {
             variant="secondary"
             size="sm"
             loading={busy}
-            icon={<Plus className="size-4" />}
+            icon={<Plus className="size-3.5" />}
             onClick={() => void handleCreate()}
           >
             {s.backup.createNow}
@@ -127,7 +124,7 @@ export function BackupStatusBanner() {
           <Button
             variant="ghost"
             size="sm"
-            icon={<RefreshCw className="size-4" />}
+            icon={<RefreshCw className="size-3.5" />}
             onClick={() => navigate('settings', { section: 'data' })}
           >
             {s.backup.manage}

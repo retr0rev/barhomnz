@@ -259,11 +259,11 @@ export const ADJUSTMENT_KIND_LABELS: Record<AdjustmentKind, Bi> = {
 /** Quick-tender suggestions in major units of each active currency. */
 export const QUICK_CASH_MAJOR: Partial<Record<CurrencyCode, number[]>> = {
   USD: [5, 10, 20, 50, 100, 200],
-  SYP: [10000, 25000, 50000, 100000, 200000, 500000],
+  SYP: [5, 10, 25, 50, 100, 200, 500],
 }
 
 const MINOR_SCALE: Partial<Record<CurrencyCode, number>> = { USD: 100, SYP: 1 }
-const ROUND_STEP_MAJOR: Partial<Record<CurrencyCode, number>> = { USD: 10, SYP: 10000 }
+const ROUND_STEP_MAJOR: Partial<Record<CurrencyCode, number>> = { USD: 10, SYP: 100 }
 
 /** Nice cash tender suggestions (in minor units), at or above the total. */
 export function quickCashOptions(code: CurrencyCode, totalMinor: number): number[] {

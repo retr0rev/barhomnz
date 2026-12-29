@@ -1,4 +1,4 @@
-﻿/**
+/**
  * POS payment modal (Barhomnz 2.0).
  *
  * Single-method grid (cash / ShamCash / card / wallet) plus split payments
@@ -36,9 +36,11 @@ import type {
 } from '../../../shared/types'
 import {
   ApiRequestError,
+  customersApi,
   newClientRequestId,
   salesApi,
   type CustomerDto,
+  type CustomerSupplierPurchasesDto,
   type FxRateV2,
   type SaleCreateInput,
   type SaleDtoV2,
@@ -91,6 +93,7 @@ import {
   ManagerApprovalModal,
   type ManagerApprovalValue,
 } from '../ManagerApprovalModal'
+import { SupplierOffsetPanel } from './SupplierOffsetPanel'
 
 type SingleMethod = 'cash' | 'shamcash' | 'card' | 'wallet' | 'credit'
 
@@ -187,6 +190,9 @@ export function PaymentModal({
   const [approvalOpen, setApprovalOpen] = useState(false)
   const [approvalLoading, setApprovalLoading] = useState(false)
   const [approvalError, setApprovalError] = useState<string | null>(null)
+  const [supplierData, setSupplierData] = useState<CustomerSupplierPurchasesDto | null>(null)
+  const [offsetEnabled, setOffsetEnabled] = useState(false)
+  const [offsetPurchaseId, setOffsetPurchaseId] = useState<number | null>(null)
 
   const clientRequestIdRef = useRef<string | null>(null)
   const frozenRef = useRef<SaleCreateInput | null>(null)
@@ -209,10 +215,42 @@ export function PaymentModal({
     setApprovalOpen(false)
     setApprovalLoading(false)
     setApprovalError(null)
+    setOffsetEnabled(false)
+    setOffsetPurchaseId(null)
     clientRequestIdRef.current = null
     frozenRef.current = null
     pendingApprovalRef.current = null
   }, [open])
+
+  // Load unpaid supplier purchases whenever the selected customer changes.
+  useEffect(() => {
+    if (!open || !customer?.id) {
+      setSupplierData(null)
+      setOffsetEnabled(false)
+      setOffsetPurchaseId(null)
+      return
+    }
+    let alive = true
+    void customersApi
+      .supplierPurchases(customer.id)
+      .then((data) => {
+        if (!alive) return
+        setSupplierData(data)
+        setOffsetPurchaseId(null)
+        if (!data.supplierId || data.purchases.length === 0) {
+          setOffsetEnabled(false)
+        }
+      })
+      .catch(() => {
+        if (!alive) return
+        setSupplierData(null)
+        setOffsetEnabled(false)
+        setOffsetPurchaseId(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [open, customer?.id])
 
   // Drop any pending approval state when the payment modal closes.
   useEffect(() => {
@@ -493,6 +531,8 @@ export function PaymentModal({
     cashReceived,
     shamcashReceipt,
     customerId: customer?.id ?? null,
+    offsetEnabled,
+    offsetPurchaseId,
     note,
     total,
     currency,
@@ -548,6 +588,9 @@ export function PaymentModal({
   }
 
   const changeRowMethod = (key: string, method: SalePaymentMethod) => {
+    if (method === 'credit' && supplierData?.supplierId && supplierData.purchases.length > 0) {
+      setOffsetEnabled(true)
+    }
     setRows((previous) =>
       previous.map((row) => {
         if (row.key !== key) return row
@@ -631,6 +674,15 @@ export function PaymentModal({
       } else if (singleMethod === 'credit') {
         // Credit = the full invoice on the customer account; no legacy cash fields.
         base.payments = [{ method: 'credit', amountMinor: total }]
+        if (supplierData?.supplierId && supplierData.purchases.length > 0) {
+          base.supplierOffset = offsetEnabled
+            ? {
+                enabled: true,
+                supplierId: supplierData.supplierId,
+                purchaseId: offsetPurchaseId,
+              }
+            : { enabled: false }
+        }
       } else {
         base.payments = [{ method: singleMethod, amountMinor: total }]
       }
@@ -649,6 +701,15 @@ export function PaymentModal({
         return payment
       })
     base.payments = payments
+    if (creditRowActive && supplierData?.supplierId && supplierData.purchases.length > 0) {
+      base.supplierOffset = offsetEnabled
+        ? {
+            enabled: true,
+            supplierId: supplierData.supplierId,
+            purchaseId: offsetPurchaseId,
+          }
+        : { enabled: false }
+    }
     return base
   }
 
@@ -948,6 +1009,50 @@ export function PaymentModal({
             ) : null}
           </div>
 
+          <SupplierOffsetPanel
+            supplierData={supplierData}
+            enabled={offsetEnabled}
+            onToggle={(next) => {
+              setOffsetEnabled(next)
+              setError(null)
+              if (next) {
+                if (mode === 'single' && singleMethod !== 'credit') {
+                  setSingleMethod('credit')
+                } else if (mode === 'split' && !creditRowActive) {
+                  setMode('single')
+                  setSingleMethod('credit')
+                }
+              }
+            }}
+            selectedPurchaseId={offsetPurchaseId}
+            onSelectPurchaseId={(id) => {
+              setOffsetPurchaseId(id)
+              setError(null)
+            }}
+            eligibleUsdCents={
+              mode === 'split' && creditRowActive
+                ? computedRows
+                    .filter((row) => row.method === 'credit' && row.valid && row.amount > 0)
+                    .reduce((sum, row) => {
+                      if (currency === 'USD') return sum + row.amount
+                      try {
+                        return (
+                          sum +
+                          convertCurrencyMinorToUsdCents(
+                            row.amount,
+                            currency,
+                            rateStringFor(currency),
+                          )
+                        )
+                      } catch {
+                        return sum
+                      }
+                    }, 0)
+                : baseTotalUsd
+            }
+            disabled={submitting || pendingUnknown || approvalOpen}
+          />
+
           <fieldset
             disabled={submitting || pendingUnknown || approvalOpen}
             className="m-0 min-w-0 space-y-4 border-0 p-0"
@@ -970,6 +1075,13 @@ export function PaymentModal({
                           aria-pressed={active}
                           onClick={() => {
                             setSingleMethod(method)
+                            if (method === 'credit') {
+                              setOffsetEnabled(
+                                Boolean(supplierData?.supplierId && supplierData.purchases.length > 0),
+                              )
+                            } else {
+                              setOffsetEnabled(false)
+                            }
                             setError(null)
                           }}
                           className={cn(

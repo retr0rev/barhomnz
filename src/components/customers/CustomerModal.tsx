@@ -8,7 +8,13 @@
 import { useEffect, useId, useState } from 'react'
 import { UserRound } from 'lucide-react'
 import { toast } from 'sonner'
-import { ApiRequestError, customersApi, type CustomerDto } from '../../lib/api'
+import {
+  ApiRequestError,
+  customersApi,
+  suppliersApi,
+  type CustomerDto,
+  type SupplierDto,
+} from '../../lib/api'
 import { apiErrorText } from '../../lib/cartV2'
 import { parseMoneyInput, toMajorInput } from '../../lib/format'
 import { useI18n } from '../../i18n'
@@ -18,6 +24,7 @@ import { Button } from '../kit/Button'
 import { Field } from '../kit/Field'
 import { Input } from '../kit/Input'
 import { Modal } from '../kit/Modal'
+import { Select } from '../kit/Select'
 import { Textarea } from '../kit/Textarea'
 
 export interface CustomerPrefill {
@@ -26,6 +33,7 @@ export interface CustomerPrefill {
   email?: string | null
   address?: string | null
   notes?: string | null
+  linkedSupplierId?: number | null
 }
 
 export interface CustomerModalProps {
@@ -66,6 +74,8 @@ export function CustomerModal({
   const [notes, setNotes] = useState('')
   const [creditLimit, setCreditLimit] = useState('')
   const [paymentTermDays, setPaymentTermDays] = useState('0')
+  const [linkedSupplierId, setLinkedSupplierId] = useState('')
+  const [suppliers, setSuppliers] = useState<SupplierDto[]>([])
   const [errors, setErrors] = useState<FieldErrors>({})
   const [apiError, setApiError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -74,12 +84,22 @@ export function CustomerModal({
 
   useEffect(() => {
     if (!open) return
+    let alive = true
+    void suppliersApi
+      .list()
+      .then((rows) => {
+        if (alive) setSuppliers(rows)
+      })
+      .catch(() => {})
     const source: CustomerPrefill | CustomerDto | null = customer ?? prefill ?? null
     setName(source?.name ?? '')
     setPhone(source?.phone ?? '')
     setEmail(source?.email ?? '')
     setAddress(source?.address ?? '')
     setNotes(source?.notes ?? '')
+    const initialSupplierId =
+      customer?.linkedSupplierId ?? prefill?.linkedSupplierId ?? null
+    setLinkedSupplierId(initialSupplierId ? String(initialSupplierId) : '')
     if (customer) {
       setCreditLimit(
         typeof customer.creditLimitUsdCents === 'number'
@@ -94,6 +114,9 @@ export function CustomerModal({
     setErrors({})
     setApiError(null)
     setSubmitting(false)
+    return () => {
+      alive = false
+    }
   }, [open, customer, prefill])
 
   const validate = (): { creditLimitUsdCents: number | null; paymentTermDays: number } | null => {
@@ -151,6 +174,7 @@ export function CustomerModal({
       notes: notes.trim() ? notes.trim() : null,
       creditLimitUsdCents: validated.creditLimitUsdCents,
       paymentTermDays: validated.paymentTermDays,
+      linkedSupplierId: linkedSupplierId ? Number(linkedSupplierId) : null,
     }
     try {
       const saved = customer
@@ -304,6 +328,31 @@ export function CustomerModal({
             />
           </Field>
         </div>
+
+        <Field
+          label={lang === 'ar' ? 'ربط بحساب مورد (للمقاصة)' : 'Linked Supplier (for Offset)'}
+          hint={
+            lang === 'ar'
+              ? 'إذا كان هذا العميل مورداً أيضاً، تُخصم مبيعاته الآجلة من فواتير الشراء غير المدفوعة (المطابقة بالاسم تعمل تلقائياً أيضاً).'
+              : 'When this customer is also a supplier, credit sales deduct from their unpaid purchase invoices (exact name match also works automatically).'
+          }
+          htmlFor="customer-linked-supplier"
+        >
+          <Select
+            id="customer-linked-supplier"
+            value={linkedSupplierId}
+            onChange={(event) => setLinkedSupplierId(event.target.value)}
+          >
+            <option value="">
+              {lang === 'ar' ? 'تلقائي حسب تطابق الاسم / غير مرتبط' : 'Auto by name match / Not linked'}
+            </option>
+            {suppliers.map((sup) => (
+              <option key={sup.id} value={String(sup.id)}>
+                {sup.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
 
         <Field label={s.modal.address} error={errors.address}>
           <Input

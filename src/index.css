@@ -16,47 +16,47 @@
 :root[data-theme='damask'],
 :root[data-theme='slate'] {
   color-scheme: light;
-  /* Tide — finance & travel palette: #EEF5F7 bg, #FFFFFF surface,
-     #1F5BD8 primary, #2EC4B6 accent, #0D1B2A text. */
-  --bg: #EEF5F7;
+  /* Architectural Ledger — whisper-quiet cool-neutral canvas (<2% tint),
+     crisp paper surfaces, deep obsidian ink, one disciplined navy accent. */
+  --bg: #F6F7F8;
   --surface: #FFFFFF;
-  --surface-2: #E8F1F4;
-  --surface-hover: #F4F9FB;
-  --line: #D6E4EA;
-  --line-strong: #B4CAD5;
-  --ink: #0D1B2A;
-  --muted: #51697B;
-  --brand: #1F5BD8;
-  --brand-strong: #1749B0;
-  --brand-soft: #E3EDFC;
+  --surface-2: #EFF1F4;
+  --surface-hover: #F8F9FB;
+  --line: #E3E7ED;
+  --line-strong: #C7CFD9;
+  --ink: #101828;
+  --muted: #526071;
+  --brand: #1A3B70;
+  --brand-strong: #122B54;
+  --brand-soft: #EDF2F9;
   --brand-ink: #FFFFFF;
-  --accent: #1F5BD8;
-  --accent-hover: #1749B0;
-  --accent-soft: #E3EDFC;
+  --accent: #1A3B70;
+  --accent-hover: #122B54;
+  --accent-soft: #EDF2F9;
   --accent-ink: #FFFFFF;
-  --tide: #2EC4B6;
-  --tide-strong: #22A99D;
-  --tide-soft: #E2F7F4;
-  --tide-ink: #052B29;
+  --tide: #1E6B68;
+  --tide-strong: #165250;
+  --tide-soft: #ECF4F3;
+  --tide-ink: #FFFFFF;
   --danger: #B42318;
-  --danger-hover: #971D13;
-  --danger-soft: #FCECEA;
+  --danger-hover: #912018;
+  --danger-soft: #FEF3F2;
   --danger-ink: #FFFFFF;
-  --success: #147A52;
-  --success-soft: #E7F4EE;
-  --warning: #A05908;
-  --warning-soft: #FAF0DF;
-  --info: #51697B;
-  --info-soft: #E8F1F4;
-  --sidebar: #0D1B2A;
-  --sidebar-ink: #F2F8FB;
-  --sidebar-muted: #9FB6C6;
-  --sidebar-active: #1F5BD8;
-  --ring: #1F5BD8;
-  --hero-from: #0D1B2A;
-  --hero-to: #16356B;
-  --overlay: rgb(13 27 42 / 0.46);
-  --overlay-shadow: 0 14px 36px -18px rgb(13 27 42 / 0.30);
+  --success: #157347;
+  --success-soft: #EDF7F1;
+  --warning: #9A5508;
+  --warning-soft: #FBF4E9;
+  --info: #526071;
+  --info-soft: #EFF1F4;
+  --sidebar: #0F1722;
+  --sidebar-ink: #F3F5F8;
+  --sidebar-muted: #94A3B8;
+  --sidebar-active: #1D2A3C;
+  --ring: #1A3B70;
+  --hero-from: #0F1722;
+  --hero-to: #0F1722;
+  --overlay: rgb(15 23 34 / 0.44);
+  --overlay-shadow: 0 18px 40px -20px rgb(15 23 34 / 0.28);
   --switch-thumb: #FFFFFF;
   --shadow-soft: none;
   --shadow-lift: var(--overlay-shadow);
@@ -64,31 +64,30 @@
   --shadow-raised: none;
   --shadow-pop: var(--overlay-shadow);
   --shadow-inset: none;
-  --shadow-rgb: 13 27 42;
+  --shadow-rgb: 15 23 34;
   --hero-glow: transparent;
   --sidebar-glow: transparent;
-  --scroll-thumb: rgb(13 27 42 / 0.22);
-  /* Motion — one deceleration curve for state changes: things enter on an
-     exponential ease-out and resolve faster on the way out. Durations stay
-     short so the POS never waits on motion. */
+  --scroll-thumb: rgb(16 24 40 / 0.18);
+  /* Motion — silky exponential settling with crisp micro-spring response. */
   --motion-ease-decel: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-creamy: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-spring: cubic-bezier(0.22, 1.15, 0.36, 1);
   --motion-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  --motion-duration-instant: 80ms;
-  --motion-duration-fast: 110ms;
-  --motion-duration-enter: 240ms;
-  --motion-duration-base: 280ms;
-  --motion-duration-slow: 300ms;
-  --motion-stagger-step: 24ms;
-  --motion-stagger-max: 120ms;
-  /* Categorical data colors. Tide-led hues, kept separate from chrome and
-     semantic tokens so charts stay distinguishable on both surfaces. */
-  --chart-1: #1F5BD8;
-  --chart-2: #2EC4B6;
-  --chart-3: #D39B2A;
-  --chart-4: #D97757;
-  --chart-5: #5C9ED6;
-  --chart-6: #6F8AA3;
+  --motion-duration-instant: 75ms;
+  --motion-duration-fast: 130ms;
+  --motion-duration-enter: 200ms;
+  --motion-duration-base: 210ms;
+  --motion-duration-slow: 240ms;
+  --motion-stagger-step: 22ms;
+  --motion-stagger-max: 110ms;
+  /* Muted editorial data series colors for charts. */
+  --chart-1: #1A3B70;
+  --chart-2: #1E6B68;
+  --chart-3: #B7811E;
+  --chart-4: #B85A3F;
+  --chart-5: #4D7CA8;
+  --chart-6: #6E7E91;
 }
 
 .dark,
@@ -98,53 +97,53 @@
 .dark[data-theme='damask'],
 .dark[data-theme='slate'] {
   color-scheme: dark;
-  --bg: #07121C;
-  --surface: #0D1B2A;
-  --surface-2: #132638;
-  --surface-hover: #172D42;
-  --line: #1E3650;
-  --line-strong: #2B4A68;
-  --ink: #EAF4F8;
-  --muted: #93AABB;
-  --brand: #6C9BFF;
-  --brand-strong: #8FB4FF;
-  --brand-soft: #14294A;
-  --brand-ink: #06121F;
-  --accent: #6C9BFF;
-  --accent-hover: #8FB4FF;
-  --accent-soft: #14294A;
-  --accent-ink: #06121F;
-  --tide: #3FD3C5;
-  --tide-strong: #6BE3D8;
-  --tide-soft: #0F3033;
-  --tide-ink: #04211F;
-  --danger: #F2837A;
-  --danger-hover: #F79A93;
-  --danger-soft: #331714;
-  --danger-ink: #2A0B08;
-  --success: #4FC08D;
-  --success-soft: #10291E;
-  --warning: #E0A64A;
-  --warning-soft: #2B2112;
-  --info: #93AABB;
-  --info-soft: #132638;
-  --sidebar: #06111B;
-  --sidebar-ink: #F1F7FA;
-  --sidebar-muted: #8FA7B8;
-  --sidebar-active: #1F5BD8;
-  --ring: #6C9BFF;
-  --hero-from: #07121C;
-  --hero-to: #102B4D;
-  --overlay: rgb(0 0 0 / 0.62);
-  --overlay-shadow: 0 12px 32px -16px rgb(0 0 0 / 0.55);
-  --switch-thumb: #07121C;
-  --scroll-thumb: rgb(234 244 248 / 0.22);
-  --chart-1: #6C9BFF;
-  --chart-2: #3FD3C5;
-  --chart-3: #F0BE62;
-  --chart-4: #F0936F;
-  --chart-5: #7FC0EF;
-  --chart-6: #9BB2C4;
+  --bg: #0B0F15;
+  --surface: #121821;
+  --surface-2: #18202C;
+  --surface-hover: #1D2736;
+  --line: #232F40;
+  --line-strong: #334358;
+  --ink: #EFF3F8;
+  --muted: #97A4B5;
+  --brand: #7AA2EA;
+  --brand-strong: #96B7F2;
+  --brand-soft: #17243A;
+  --brand-ink: #08111F;
+  --accent: #7AA2EA;
+  --accent-hover: #96B7F2;
+  --accent-soft: #17243A;
+  --accent-ink: #08111F;
+  --tide: #48A8A4;
+  --tide-strong: #6AC2BE;
+  --tide-soft: #132A2B;
+  --tide-ink: #061D1C;
+  --danger: #F08078;
+  --danger-hover: #F59992;
+  --danger-soft: #2E1615;
+  --danger-ink: #240A08;
+  --success: #52BC88;
+  --success-soft: #11271C;
+  --warning: #DCA44C;
+  --warning-soft: #2A2012;
+  --info: #97A4B5;
+  --info-soft: #18202C;
+  --sidebar: #090D12;
+  --sidebar-ink: #EFF3F8;
+  --sidebar-muted: #8B99AB;
+  --sidebar-active: #182231;
+  --ring: #7AA2EA;
+  --hero-from: #0B0F15;
+  --hero-to: #0B0F15;
+  --overlay: rgb(0 0 0 / 0.64);
+  --overlay-shadow: 0 18px 40px -20px rgb(0 0 0 / 0.65);
+  --switch-thumb: #0B0F15;
+  --scroll-thumb: rgb(239 243 248 / 0.18);
+  --chart-1: #7AA2EA;
+  --chart-2: #48A8A4;
+  --chart-3: #DFB05C;
+  --chart-4: #DC896E;
+  --chart-5: #78AEDB;
+  --chart-6: #93A3B6;
 }
 
 @theme inline {
@@ -204,9 +203,9 @@
   --font-sans: "IBM Plex Sans Arabic", sans-serif;
   --font-display: "IBM Plex Sans Arabic", sans-serif;
 
-  /* Radii: controls 6px, cards 12px (rounded-full reserved for dots/switch). */
+  /* Radii: crisp architectural corners — 6px controls, 10px cards. */
   --radius-control: 6px;
-  --radius-card: 12px;
+  --radius-card: 10px;
 
   /* Type scale: 12 / 14 / 16 / 24, weights 400 / 500 / 600. */
   --text-xs: 12px;
@@ -276,24 +275,24 @@
   80% { transform: translateX(3px); }
 }
 @keyframes pop {
-  0% { transform: scale(0.9); opacity: 0; }
-  100% { transform: scale(1); opacity: 1; }
+  0% { transform: scale3d(0.94, 0.94, 1); opacity: 0; }
+  100% { transform: scale3d(1, 1, 1); opacity: 1; }
 }
 @keyframes roll-in {
-  from { opacity: 0; transform: translateY(10px) rotate(-0.5deg) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) rotate(0deg) scale(1); }
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale3d(0.996, 0.996, 1); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
 }
 @keyframes glide-up {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @keyframes drawer-in {
-  from { opacity: 0; transform: translateX(-24px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translate3d(-28px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @keyframes drawer-in-rtl {
-  from { opacity: 0; transform: translateX(24px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translate3d(28px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @keyframes float {
   0%, 100% { transform: translateY(0); }
@@ -304,12 +303,12 @@
   50% { opacity: 0.55; transform: scale(0.82); }
 }
 @keyframes fade-rise {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 5px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @keyframes dialog-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale3d(0.975, 0.975, 1); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
 }
 @keyframes chart-draw {
   from { stroke-dashoffset: var(--chart-length, 1); }
@@ -327,8 +326,14 @@
 /* Unlayered overrides (must stay unlayered: utilities live in a cascade
  * layer, so a layered rule would lose to `.tracking-wide` regardless of
  * specificity). Arabic is cursive: letter-spacing detaches glyphs. */
-[dir='rtl'] .tracking-wide {
+[dir='rtl'] .tracking-wide,
+[dir='rtl'] .tracking-tight {
   letter-spacing: normal;
+}
+
+/* Dark-mode optical compensation for Latin text only (never detach Arabic). */
+.dark [dir='ltr'] {
+  letter-spacing: 0.005em;
 }
 
 * {
@@ -444,16 +449,13 @@ table {
   unicode-bidi: isolate;
 }
 
-/* Flat surfaces only: decorative gradients and glows were retired with the
- * calm token set. The class names stay so existing markup keeps working. */
+/* Flat matte architectural surfaces: zero decorative gradients or glows. */
 .hero-pattern {
   background-color: var(--hero-from);
-  background-image: linear-gradient(135deg, var(--hero-from) 0%, var(--hero-to) 100%);
 }
 
 .sidebar-pattern {
   background-color: var(--sidebar);
-  background-image: radial-gradient(130% 60% at 100% 0%, rgb(46 196 182 / 0.16), transparent 62%);
 }
 
 .card-surface {
@@ -479,7 +481,7 @@ table {
     position: sticky;
     top: 0;
     z-index: 5;
-    background: var(--surface-2);
+    background: var(--surface);
   }
   main table thead th,
   [role="dialog"] table thead th {
@@ -496,13 +498,14 @@ table {
   main table tbody tr,
   [role="dialog"] table tbody tr {
     border: 0;
+    transition: background-color 110ms var(--motion-ease-standard);
   }
   main table tbody td,
   [role="dialog"] table tbody td {
-    height: 44px;
+    height: 42px;
     padding: 8px 12px;
-    font-size: 14px;
-    line-height: 22px;
+    font-size: 13.5px;
+    line-height: 20px;
     vertical-align: middle;
     border-top: 1px solid var(--line);
   }
@@ -521,6 +524,10 @@ table {
   }
 }
 
+.thin-scroll {
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+}
 .thin-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -549,12 +556,12 @@ table {
   border-radius: var(--radius-card);
 }
 
-/* Bounded frosted scrim: only dialog/drawer/palette backdrops, only 2px so
- * low-power POS machines do not pay for full-screen blur. */
+/* Bounded frosted scrim: only dialog/drawer/palette backdrops, only 3px so
+ * low-power POS machines stay at 60fps while overlays feel silky. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .bg-overlay {
-    -webkit-backdrop-filter: blur(2px);
-    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
   }
 }
 
@@ -564,11 +571,11 @@ table {
 @media (prefers-reduced-motion: no-preference) {
   :where(button, a, [role="button"], summary) {
     transition-duration: var(--motion-duration-fast);
-    transition-timing-function: var(--motion-ease-standard);
+    transition-timing-function: var(--motion-ease-creamy);
   }
   :where(button, a, [role="button"], summary):hover {
-    transition-duration: 160ms;
-    transition-timing-function: var(--motion-ease-decel);
+    transition-duration: 170ms;
+    transition-timing-function: var(--motion-ease-creamy);
   }
   :where(button, a, [role="button"], summary):active {
     transition-duration: var(--motion-duration-instant);
@@ -577,7 +584,8 @@ table {
 }
 
 .view-enter {
-  animation: roll-in var(--motion-duration-enter) var(--motion-ease-decel) both;
+  animation: roll-in var(--motion-duration-enter) var(--motion-ease-creamy) both;
+  will-change: transform, opacity;
 }
 
 .stagger-children > * {

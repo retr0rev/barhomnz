@@ -38,6 +38,7 @@ import { resolveRoute } from './routes.mjs';
 import { onRequest as authMiddleware } from './api/_middleware.ts';
 import { hashPassword } from './api/_lib/password.ts';
 import { normalizePathname } from './api/_lib/path.ts';
+import { normalizeLegacyAutoSypRate, syncSpTodayRate } from './api/_lib/autoRates.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -377,6 +378,7 @@ export async function startServer(options = {}) {
   const db = openDatabase(dbPath);
   await applyMigrations(db, log, dataDir);
   await ensureOwner(db, log);
+  await normalizeLegacyAutoSypRate(db, new Date(), log);
   log(`[db] ${dbPath}`);
 
   if (!existsSync(join(distDir, 'index.html'))) {
@@ -565,6 +567,32 @@ export async function startServer(options = {}) {
   backupTimer.unref?.();
   server.once('close', () => clearInterval(backupTimer));
   void runAutoBackupCheck('startup');
+
+  // Automatic USD→SYP exchange rate sync via sp-today.com (strictly capped at
+  // 3 requests per business day, spaced 8 hours apart while the app is open).
+  const runAutoRateCheck = async (reason) => {
+    try {
+      const result = await syncSpTodayRate({ db: env.DB, env, force: false, log });
+      if (!result.ok && result.code !== 'OFFLINE' && result.code !== 'NOT_CONFIGURED') {
+        log(`[fx-auto] ${reason}: ${result.code}`);
+      }
+    } catch (error) {
+      log(`[fx-auto] ${reason} failed: ${error?.message ?? error}`);
+    }
+  };
+  const FX_AUTO_CHECK_MS = 30 * 60 * 1000;
+  const fxStartupTimer = setTimeout(() => {
+    void runAutoRateCheck('startup');
+  }, 2_000);
+  fxStartupTimer.unref?.();
+  const fxTimer = setInterval(() => {
+    void runAutoRateCheck('scheduled');
+  }, FX_AUTO_CHECK_MS);
+  fxTimer.unref?.();
+  server.once('close', () => {
+    clearTimeout(fxStartupTimer);
+    clearInterval(fxTimer);
+  });
 
   watchParent(log);
 

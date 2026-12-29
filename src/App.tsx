@@ -124,10 +124,27 @@ export default function App() {
     }
   }, [setSessionUser])
 
+  const refreshRates = useAppStore((state) => state.refreshRates)
+
   // Boot the store once a session exists (and again after a fresh sign-in).
   useEffect(() => {
     if (session) void boot()
   }, [session, boot])
+
+  // Keep today's SYP rate fresh while the app stays open so server-side
+  // automatic sp-today.com syncs propagate to POS without reloading.
+  useEffect(() => {
+    if (!session) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void refreshRates()
+    }
+    const timer = window.setInterval(refresh, 30 * 60 * 1000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [session, refreshRates])
 
   // Document title follows the shop name.
   useEffect(() => {

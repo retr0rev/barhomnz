@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   BadgeDollarSign,
+  CloudDownload,
   Coins,
   RefreshCw,
   Scale,
@@ -30,9 +31,15 @@ import {
   Skeleton,
 } from '../kit'
 import {
+  ApiRequestError,
+  fetchAutoRateStatus,
   fetchRates,
   saveRate,
   saveSettings,
+  syncRateNow,
+  type AutoRateStatusDto,
+  type FxAutoCity,
+  type FxAutoPriceSide,
   type FxRateV2,
   type ParsedSettingsV2,
   type SettingsMap,
@@ -52,6 +59,7 @@ import {
 } from '../../lib/format'
 import { CURRENCIES, CURRENCY_META, UNIT_LABELS } from '../../lib/constants'
 import { cn } from '../../lib/cn'
+import { ToggleRow } from './ToggleRow'
 import { localDateStamp, settingsErrorMessage, type SettingsStrings } from './shared'
 
 type RateCurrency = 'SYP'
@@ -143,6 +151,10 @@ export function CurrenciesTab({
     settings.defaultCurrency,
   )
 
+  const [autoStatus, setAutoStatus] = useState<AutoRateStatusDto | null>(null)
+  const [autoSavingPref, setAutoSavingPref] = useState(false)
+  const [syncingNow, setSyncingNow] = useState(false)
+
   const [unitForm, setUnitForm] = useState<UnitForm>(() => unitFormFrom(settings, settingsRaw))
   const [unitErrors, setUnitErrors] = useState<UnitErrors>({})
   const [savingUnits, setSavingUnits] = useState(false)
@@ -151,8 +163,12 @@ export function CurrenciesTab({
     setLoading(true)
     setLoadError(false)
     try {
-      const response = await fetchRates()
+      const [response, auto] = await Promise.all([
+        fetchRates(),
+        fetchAutoRateStatus().catch(() => null),
+      ])
       setToday({ date: response.date, SYP: response.rates.SYP })
+      if (auto) setAutoStatus(auto)
     } catch {
       setLoadError(true)
     } finally {
@@ -254,10 +270,14 @@ export function CurrenciesTab({
         await refreshSettings()
       }
       if (toSave.length > 0) {
-        const response = await fetchRates().catch(() => null)
+        const [response, auto] = await Promise.all([
+          fetchRates().catch(() => null),
+          fetchAutoRateStatus().catch(() => null),
+        ])
         if (response) {
           setToday({ date: response.date, SYP: response.rates.SYP })
         }
+        if (auto) setAutoStatus(auto)
         await refreshRates()
       }
       toast.success(s.currencies.ratesSaved)
@@ -265,6 +285,68 @@ export function CurrenciesTab({
       toast.error(settingsErrorMessage(error, s, s.currencies.errRateSave))
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleAutoPrefChange(patch: {
+    fx_auto_enabled?: '0' | '1'
+    fx_auto_city?: FxAutoCity
+    fx_auto_price_side?: FxAutoPriceSide
+  }) {
+    if (autoSavingPref) return
+    setAutoSavingPref(true)
+    try {
+      await saveSettings(patch)
+      await refreshSettings()
+      const fresh = await fetchAutoRateStatus().catch(() => null)
+      if (fresh) setAutoStatus(fresh)
+      toast.success(s.currencies.autoPrefSaved)
+    } catch (error) {
+      toast.error(settingsErrorMessage(error, s, s.common.errSave))
+    } finally {
+      setAutoSavingPref(false)
+    }
+  }
+
+  async function handleSyncNow() {
+    if (syncingNow) return
+    setSyncingNow(true)
+    try {
+      const result = await syncRateNow()
+      setAutoStatus(result.status)
+      if (result.rate) {
+        setToday({
+          date: result.status.businessDate || today?.date || localDateStamp(),
+          SYP: result.rate,
+        })
+        await refreshRates()
+        toast.success(
+          fill(
+            result.changed ? s.currencies.autoSynced : s.currencies.autoUnchanged,
+            { rate: formatRateInput(result.rate.unitsPerUsd) },
+          ),
+        )
+      }
+    } catch (error) {
+      const fresh = await fetchAutoRateStatus().catch(() => null)
+      if (fresh) setAutoStatus(fresh)
+      if (error instanceof ApiRequestError) {
+        if (error.code === 'RATE_SYNC_LIMIT_REACHED') {
+          toast.info(s.currencies.autoLimitReached)
+        } else if (error.code === 'FX_AUTO_NOT_CONFIGURED') {
+          toast.error(s.currencies.autoNotConfigured)
+        } else if (error.code === 'FX_UPSTREAM_OFFLINE') {
+          toast.error(s.currencies.autoOfflineNote)
+        } else if (error.code === 'FX_INVALID_API_KEY') {
+          toast.error(s.currencies.autoErrInvalidKey)
+        } else {
+          toast.error(s.currencies.autoErrGeneric)
+        }
+      } else {
+        toast.error(s.currencies.autoOfflineNote)
+      }
+    } finally {
+      setSyncingNow(false)
     }
   }
 
@@ -468,6 +550,16 @@ export function CurrenciesTab({
                       ) : null}
                       <p className="text-xs text-muted">
                         {fill(s.currencies.lastUpdated, { value: lastUpdatedText })}
+                        {autoStatus?.todaySource ? (
+                          <>
+                            {' · '}
+                            <span>
+                              {autoStatus.todaySource === 'auto'
+                                ? s.currencies.sourceAuto
+                                : s.currencies.sourceManual}
+                            </span>
+                          </>
+                        ) : null}
                       </p>
                     </div>
                   </div>
@@ -507,6 +599,103 @@ export function CurrenciesTab({
             </div>
           </>
         )}
+      </Card>
+
+      {/* Automatic sync via sp-today.com (strictly max 3 requests/day, manual fallback always active) */}
+      <Card className="p-4 sm:p-6">
+        <CardHeader
+          title={s.currencies.autoTitle}
+          subtitle={s.currencies.autoSubtitle}
+          icon={<CloudDownload className="size-4" />}
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void handleSyncNow()}
+              loading={syncingNow}
+              disabled={
+                !autoStatus?.configured ||
+                (autoStatus !== null && autoStatus.usedToday >= autoStatus.maxPerDay)
+              }
+              icon={<RefreshCw className="size-3.5" />}
+            >
+              {s.currencies.autoSyncNow}
+            </Button>
+          }
+        />
+
+        <div className="mt-4 space-y-4">
+          <ToggleRow
+            id="fx-auto-enabled"
+            label={s.currencies.autoEnabledLabel}
+            hint={s.currencies.autoEnabledHint}
+            checked={autoStatus ? autoStatus.enabled : settingsRaw?.['fx_auto_enabled'] !== '0'}
+            disabled={autoSavingPref}
+            onChange={(next) => void handleAutoPrefChange({ fx_auto_enabled: next ? '1' : '0' })}
+          />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label={s.currencies.autoCityLabel} htmlFor="fx-auto-city">
+              <Select
+                id="fx-auto-city"
+                value={autoStatus?.city ?? 'damascus'}
+                disabled={autoSavingPref}
+                onChange={(event) =>
+                  void handleAutoPrefChange({ fx_auto_city: event.target.value as FxAutoCity })
+                }
+              >
+                <option value="damascus">{s.currencies.autoCityDamascus}</option>
+                <option value="alhasakah">{s.currencies.autoCityAlhasakah}</option>
+              </Select>
+            </Field>
+
+            <Field label={s.currencies.autoPriceSideLabel} htmlFor="fx-auto-price-side">
+              <Select
+                id="fx-auto-price-side"
+                value={autoStatus?.priceSide ?? 'sell'}
+                disabled={autoSavingPref}
+                onChange={(event) =>
+                  void handleAutoPrefChange({
+                    fx_auto_price_side: event.target.value as FxAutoPriceSide,
+                  })
+                }
+              >
+                <option value="sell">{s.currencies.autoPriceSell}</option>
+                <option value="buy">{s.currencies.autoPriceBuy}</option>
+                <option value="mid">{s.currencies.autoPriceMid}</option>
+              </Select>
+            </Field>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-3 text-xs text-muted">
+            <span className="num font-medium text-ink">
+              {fill(s.currencies.autoQuota, {
+                used: autoStatus?.usedToday ?? 0,
+                max: autoStatus?.maxPerDay ?? 3,
+              })}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {fill(s.currencies.autoLastSync, {
+                value: autoStatus?.lastSuccessAt
+                  ? formatDateTime(autoStatus.lastSuccessAt, lang)
+                  : s.currencies.autoNeverSynced,
+              })}
+            </span>
+          </div>
+
+          {autoStatus && !autoStatus.configured ? (
+            <p className="text-xs text-warning">{s.currencies.autoNotConfigured}</p>
+          ) : autoStatus && autoStatus.usedToday >= autoStatus.maxPerDay ? (
+            <p className="text-xs text-muted">{s.currencies.autoLimitReached}</p>
+          ) : autoStatus?.lastError === 'OFFLINE' ? (
+            <p className="text-xs text-warning">{s.currencies.autoOfflineNote}</p>
+          ) : autoStatus?.lastError === 'INVALID_API_KEY' ? (
+            <p className="text-xs text-danger">{s.currencies.autoErrInvalidKey}</p>
+          ) : autoStatus?.lastError ? (
+            <p className="text-xs text-warning">{s.currencies.autoErrGeneric}</p>
+          ) : null}
+        </div>
       </Card>
 
       <div className="flex items-start gap-3 rounded-card border border-line bg-surface-2/60 px-4 py-3 text-xs text-muted">

@@ -28,6 +28,7 @@ import { dbFromEnv } from './_lib/db';
 import type { Actor } from './_lib/auth';
 import { isRateAtLeastOne } from './_lib/pricing';
 import { businessDateInTz, storeTimezone } from './_lib/shiftMath';
+import { getAutoRateStatus, syncSpTodayRate } from './_lib/autoRates';
 
 interface RatesEnv {
   DB: DatabaseHandle;
@@ -163,4 +164,79 @@ export async function onRequestPost(context: RatesContext): Promise<Response> {
     unitsPerUsd,
   };
   return json(rate, 201);
+}
+
+/** `GET /api/rates/auto-status` — auto-sync config, daily quota, and today's SYP rate. */
+export async function onRequestGetAutoStatus(context: RatesContext): Promise<Response> {
+  const db = dbFromEnv(context.env);
+  const status = await getAutoRateStatus(db, context.env);
+  return json(status);
+}
+
+/** `POST /api/rates/sync` — fetch today's USD→SYP rate from sp-today.com (capped at 3/day). */
+export async function onRequestPostSync(context: RatesContext): Promise<Response> {
+  const db = dbFromEnv(context.env);
+  const result = await syncSpTodayRate({
+    db,
+    env: context.env,
+    force: true,
+  });
+
+  if (result.ok) {
+    if (result.skipped) {
+      return json({ synced: false, skipped: true, reason: result.reason, status: result.status });
+    }
+    return json({
+      synced: true,
+      changed: result.changed,
+      rate: result.rate,
+      quote: result.quote,
+      status: result.status,
+    });
+  }
+
+  switch (result.code) {
+    case 'DAILY_LIMIT_REACHED':
+      return fail(
+        'RATE_SYNC_LIMIT_REACHED',
+        429,
+        'Daily automatic exchange rate sync limit reached (3 requests/day). You can still enter the rate manually.',
+        { status: result.status },
+      );
+    case 'NOT_CONFIGURED':
+      return fail(
+        'FX_AUTO_NOT_CONFIGURED',
+        503,
+        'Automatic exchange rate sync is not configured on the server.',
+        { status: result.status },
+      );
+    case 'OFFLINE':
+      return fail(
+        'FX_UPSTREAM_OFFLINE',
+        503,
+        'Could not reach sp-today.com. Check your internet connection or enter the rate manually.',
+        { status: result.status },
+      );
+    case 'INVALID_API_KEY':
+      return fail(
+        'FX_INVALID_API_KEY',
+        502,
+        'sp-today.com rejected the configured API key.',
+        { status: result.status },
+      );
+    case 'UPSTREAM_RATE_LIMIT':
+      return fail(
+        'FX_UPSTREAM_RATE_LIMIT',
+        429,
+        'sp-today.com rate limit reached. Try again later or enter the rate manually.',
+        { status: result.status },
+      );
+    default:
+      return fail(
+        'FX_UPSTREAM_ERROR',
+        502,
+        'Could not read a valid USD→SYP rate from sp-today.com.',
+        { status: result.status },
+      );
+  }
 }

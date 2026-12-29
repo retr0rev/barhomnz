@@ -131,8 +131,8 @@ export default function DashboardPage() {
   )
 
   const currencyControl = (
-    <div className="flex items-center gap-2 rounded-card border border-line bg-surface p-2">
-      <span className="whitespace-nowrap ps-2 text-xs font-medium text-muted">{s.viewCurrencyLabel}</span>
+    <div className="flex items-center gap-2">
+      <span className="whitespace-nowrap text-xs font-medium text-muted">{s.viewCurrencyLabel}</span>
       <Segmented
         size="sm"
         value={viewCurrency}

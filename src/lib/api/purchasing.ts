@@ -150,6 +150,9 @@ export interface SupplierPaymentDto {
   clientRequestId: string
   voidedAt: string | null
   createdAt: string
+  shiftId?: number | null
+  offsetSaleId?: number | null
+  offsetReceiptNo?: string | null
 }
 
 export interface SupplierPaymentInput {

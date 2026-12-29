@@ -295,13 +295,13 @@ export function CommandPalette({
                             command.run()
                           }}
                           className={cn(
-                            'flex w-full items-center gap-3 rounded-control px-3 py-3 text-start transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            'flex w-full items-center gap-3 rounded-control px-3 py-3 text-start transition-[transform,background-color,color] duration-130 ease-[var(--motion-ease-creamy)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                             active ? 'bg-accent-soft' : 'hover:bg-surface-2',
                           )}
                         >
                           <span
                             className={cn(
-                              'flex size-8 shrink-0 items-center justify-center rounded-control',
+                              'flex size-8 shrink-0 items-center justify-center rounded-control transition-colors duration-130 ease-[var(--motion-ease-creamy)]',
                               active
                                 ? 'bg-accent text-accent-ink'
                                 : 'bg-surface-2 text-muted',

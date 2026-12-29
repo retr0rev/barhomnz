@@ -1365,13 +1365,36 @@ async function buildSupplierPaymentEntry(
   paymentId: number,
   createdByOpt: string | null,
 ): Promise<BuiltEntry | null> {
+  let hasOffsetCol = false;
+  try {
+    const { results: cols } = await db
+      .prepare('PRAGMA table_info(supplier_payments)')
+      .bind()
+      .all<{ name: string }>();
+    hasOffsetCol = cols.some((col) => col.name === 'offset_sale_id');
+  } catch {
+    hasOffsetCol = false;
+  }
+
   const row = await db
     .prepare(
-      `SELECT sp.id, sp.supplier_id, s.name AS supplier_name, sp.amount_usd_cents,
-              sp.method, sp.reference, sp.paid_at, sp.actor, sp.voided_at
-         FROM supplier_payments sp
-         JOIN suppliers s ON s.id = sp.supplier_id
-        WHERE sp.id = ?`,
+      hasOffsetCol
+        ? `SELECT sp.id, sp.supplier_id, s.name AS supplier_name, sp.amount_usd_cents,
+                  sp.method, sp.reference, sp.paid_at, sp.actor, sp.voided_at,
+                  sp.offset_sale_id, os.customer_id AS offset_customer_id,
+                  os.customer_name AS offset_customer_name,
+                  os.receipt_no AS offset_receipt_no
+             FROM supplier_payments sp
+             JOIN suppliers s ON s.id = sp.supplier_id
+             LEFT JOIN sales os ON os.id = sp.offset_sale_id
+            WHERE sp.id = ?`
+        : `SELECT sp.id, sp.supplier_id, s.name AS supplier_name, sp.amount_usd_cents,
+                  sp.method, sp.reference, sp.paid_at, sp.actor, sp.voided_at,
+                  NULL AS offset_sale_id, NULL AS offset_customer_id,
+                  NULL AS offset_customer_name, NULL AS offset_receipt_no
+             FROM supplier_payments sp
+             JOIN suppliers s ON s.id = sp.supplier_id
+            WHERE sp.id = ?`,
     )
     .bind(paymentId)
     .first<{
@@ -1384,6 +1407,10 @@ async function buildSupplierPaymentEntry(
       paid_at: string;
       actor: string | null;
       voided_at: string | null;
+      offset_sale_id: number | null;
+      offset_customer_id: number | null;
+      offset_customer_name: string | null;
+      offset_receipt_no: string | null;
     }>();
   if (!row || row.voided_at !== null) return null;
 
@@ -1391,7 +1418,20 @@ async function buildSupplierPaymentEntry(
   if (amount <= 0) return null;
   const supplierName = trimmedOrNull(row.supplier_name) ?? `#${row.supplier_id}`;
   const reference = trimmedOrNull(row.reference);
-  const paymentAccountKey = PAYMENT_ACCOUNT[row.method] ?? 'cash';
+  const isSaleOffset = row.offset_sale_id !== null && row.offset_sale_id !== undefined;
+
+  const creditLine: PostingLineInput = isSaleOffset
+    ? {
+        accountId: await systemAccountId(db, 'ar'),
+        creditUsdCents: amount,
+        partyType: 'customer',
+        partyId: row.offset_customer_id ?? null,
+        partyName: trimmedOrNull(row.offset_customer_name) ?? supplierName,
+      }
+    : {
+        accountId: await systemAccountId(db, PAYMENT_ACCOUNT[row.method] ?? 'cash'),
+        creditUsdCents: amount,
+      };
 
   const lines = aggregateLines([
     {
@@ -1401,15 +1441,18 @@ async function buildSupplierPaymentEntry(
       partyId: row.supplier_id,
       partyName: supplierName,
     },
-    { accountId: await systemAccountId(db, paymentAccountKey), creditUsdCents: amount },
+    creditLine,
   ]);
   if (lines.length === 0) return null;
+  const offsetRef = trimmedOrNull(row.offset_receipt_no) ?? reference ?? String(row.id);
   return {
     entryDate: String(row.paid_at ?? '').slice(0, 10),
-    description: `سند دفع مورد ${reference ?? row.id} — ${supplierName}`,
+    description: isSaleOffset
+      ? `مقاصة فاتورة بيع ${offsetRef} — ${supplierName}`
+      : `سند دفع مورد ${reference ?? row.id} — ${supplierName}`,
     sourceType: 'supplier_payment',
     sourceId: row.id,
-    sourceRef: reference ?? String(row.id),
+    sourceRef: isSaleOffset ? offsetRef : (reference ?? String(row.id)),
     createdBy: createdByOpt ?? trimmedOrNull(row.actor) ?? 'system',
     lines,
   };

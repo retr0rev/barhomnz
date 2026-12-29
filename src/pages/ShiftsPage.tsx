@@ -1,4 +1,4 @@
-﻿import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import {
   Banknote,
   HandCoins,
@@ -592,34 +592,31 @@ export default function ShiftsPage() {
 
               {open ? (
                 <>
-                  <div className="hero-pattern relative overflow-hidden rounded-card p-4 text-sidebar-ink sm:p-6">
-                    <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
+                  <div className="rounded-card border border-line bg-surface p-5 sm:p-6">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-2 rounded-control bg-sidebar-ink/10 px-3 py-1 text-xs font-medium">
-                            <span
-                              className="size-1.5 rounded-full bg-sidebar-ink"
-                              aria-hidden="true"
-                            />
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-semibold text-success">
                             {s.heroOpenBadge}
                           </span>
-                          <span className="text-xs text-sidebar-muted">
+                          <span className="text-muted/60" aria-hidden="true">·</span>
+                          <span className="text-muted">
                             {fill(s.heroStartedBy, {
                               relative: formatRelativeTime(open.openedAt, lang),
                               by: open.openedBy ?? s.unknownUser,
                             })}
                           </span>
                         </div>
-                        <p className="mt-4 text-xs text-sidebar-muted">{s.heroSalesLabel}</p>
-                        <p className="num mt-1 font-display text-2xl font-semibold">
+                        <p className="mt-4 text-xs font-medium text-muted">{s.heroSalesLabel}</p>
+                        <p className="num mt-1 font-display text-2xl font-semibold tracking-tight text-ink">
                           {formatMoney(salesTotalUsdCents, 'USD', lang)}
                         </p>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-sidebar-muted">
+                        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                           <span>{invoiceCountLabel(salesCount, lang, s)}</span>
                           <span aria-hidden="true">·</span>
                           <span>
                             {s.refundsLabel}:{' '}
-                            <span className="num">{formatNumber(refundsCount, 0, 0, lang)}</span> (
+                            <span className="num font-medium text-ink">{formatNumber(refundsCount, 0, 0, lang)}</span> (
                             <span className="num">
                               {formatMoney(refundsTotalUsdCents, 'USD', lang)}
                             </span>
@@ -628,7 +625,7 @@ export default function ShiftsPage() {
                           <span aria-hidden="true">·</span>
                           <span>
                             {s.expensesLabel}:{' '}
-                            <span className="num">
+                            <span className="num font-medium text-ink">
                               {formatMoney(expensesTotalUsdCents, 'USD', lang)}
                             </span>
                           </span>

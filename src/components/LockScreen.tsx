@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Delete, Globe, Lock, Moon, ShieldCheck, Sun } from 'lucide-react'
+import { Delete, Globe, Lock, Moon, Sun } from 'lucide-react'
 import { toast } from 'sonner'
 import { verifyPin } from '../lib/auth'
 import { useAppStore } from '../store/useAppStore'
@@ -104,15 +104,12 @@ export function LockScreen() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-bg text-ink" dir={dir}>
-      <header className="flex items-center justify-between gap-4 p-4 sm:p-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <BrandMark size={40} />
-          <div className="min-w-0">
-            <p className="truncate font-display text-lg font-semibold leading-6">
-              {s.app.name}
-            </p>
-            <p className="truncate text-xs text-muted">{s.app.tagline}</p>
-          </div>
+      <header className="flex h-14 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <BrandMark size={30} />
+          <span className="truncate font-display text-sm font-semibold text-ink whitespace-nowrap">
+            {s.app.name}
+          </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
@@ -120,7 +117,7 @@ export function LockScreen() {
             onClick={toggleLang}
             aria-label={s.lock.langToggleLabel}
             title={s.lock.langToggleLabel}
-            className="flex h-10 items-center gap-2 rounded-control px-3 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+            className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-control px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink"
           >
             <Globe className="size-4" />
             {s.lock.langToggle}
@@ -130,7 +127,7 @@ export function LockScreen() {
             onClick={toggleTheme}
             aria-label={s.lock.themeToggleAria}
             title={theme === 'dark' ? s.topbar.themeToLight : s.topbar.themeToDark}
-            className="flex size-10 items-center justify-center rounded-control text-muted transition hover:bg-surface-2 hover:text-ink"
+            className="flex size-9 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-ink"
           >
             {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
@@ -226,15 +223,13 @@ export function LockScreen() {
                 loading={verifying}
                 disabled={disabled || pin.length < 4}
                 className="mt-4 w-full"
-                icon={<ShieldCheck className="size-4" />}
               >
                 {s.lock.enterStore}
               </Button>
             </form>
           </div>
 
-          <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-muted">
-            <Lock className="size-3.5 shrink-0" />
+          <p className="mt-4 text-center text-xs text-muted">
             {s.lock.pinProtectedNote}
           </p>
         </div>

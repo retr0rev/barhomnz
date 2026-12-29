@@ -481,13 +481,15 @@ export async function computeShiftTotals(
   }
 
   // v4.1 supplier payments attached to the shift (non-voided, USD base).
+  // Contra sale-to-purchase offsets (`offset_sale_id IS NOT NULL`) never touch
+  // physical drawers and are always excluded.
   let supplierPaymentRows: ShiftSupplierPaymentDbRow[] = [];
   try {
     const supplierPaymentResult = await db
       .prepare(
         `SELECT method, amount_usd_cents
            FROM supplier_payments
-          WHERE shift_id = ? AND voided_at IS NULL
+          WHERE shift_id = ? AND voided_at IS NULL AND offset_sale_id IS NULL
           ORDER BY id ASC`,
       )
       .bind(shiftId)
@@ -495,7 +497,28 @@ export async function computeShiftTotals(
     supplierPaymentRows = supplierPaymentResult.results as ShiftSupplierPaymentDbRow[];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (!/no such table|no such column|unexpected query/i.test(message)) throw error;
+    if (/no such column/i.test(message)) {
+      try {
+        const legacyResult = await db
+          .prepare(
+            `SELECT method, amount_usd_cents
+               FROM supplier_payments
+              WHERE shift_id = ? AND voided_at IS NULL
+              ORDER BY id ASC`,
+          )
+          .bind(shiftId)
+          .all();
+        supplierPaymentRows = legacyResult.results as ShiftSupplierPaymentDbRow[];
+      } catch (legacyError) {
+        const legacyMessage =
+          legacyError instanceof Error ? legacyError.message : String(legacyError);
+        if (!/no such table|no such column|unexpected query/i.test(legacyMessage)) {
+          throw legacyError;
+        }
+      }
+    } else if (!/no such table|unexpected query/i.test(message)) {
+      throw error;
+    }
   }
 
   // v5.0 posted payroll runs paid from this shift's drawer (USD base). Only

@@ -128,6 +128,7 @@ export default function CustomersPage() {
         email: supplier.email,
         address: supplier.address,
         notes: supplier.notes,
+        linkedSupplierId: supplier.id,
       },
     })
   }
@@ -398,6 +399,20 @@ export default function CustomersPage() {
                       >
                         <td className="px-4 py-3 align-top">
                           <div className="font-semibold text-ink">{customer.name}</div>
+                          {customer.matchedSupplierId ? (
+                            <div className="mt-0.5 text-xs text-accent">
+                              {lang === 'ar'
+                                ? `مورد: ${customer.matchedSupplierName ?? customer.name}`
+                                : `Supplier: ${customer.matchedSupplierName ?? customer.name}`}
+                              {(customer.supplierUnpaidUsdCents ?? 0) > 0 ? (
+                                <span className="num text-muted">
+                                  {' · '}
+                                  {lang === 'ar' ? 'فواتير شراء غير مدفوعة' : 'Unpaid purchases'}{' '}
+                                  {formatMoney(customer.supplierUnpaidUsdCents ?? 0, 'USD', lang)}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
                           <div className="mt-1 space-y-1 text-xs text-muted">
                             {contactLines.length > 0 ? (
                               contactLines.map((line, index) => (

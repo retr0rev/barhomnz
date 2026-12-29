@@ -247,6 +247,18 @@ export interface SaleDto {
   cashier?: string | null;
   /** Effective payments; legacy rows synthesize a single payment from legacy columns. */
   payments?: SalePaymentDto[];
+  /** Contra offsets applied from this sale against unpaid supplier purchase invoices. */
+  supplierOffsets?: SaleSupplierOffsetDto[];
+}
+
+/** One contra-offset allocation deducting a sale amount from an unpaid purchase invoice. */
+export interface SaleSupplierOffsetDto {
+  supplierPaymentId: number;
+  supplierId: number;
+  supplierName: string;
+  purchaseId: number;
+  invoiceRef: string | null;
+  amountUsdCents: number;
 }
 
 /** One receipt line for print/PDF rendering (Task 4/13 shape). */
@@ -558,6 +570,13 @@ export interface CustomerDto {
   /** v5.0 credit terms & limit (additive). */
   creditLimitUsdCents?: number | null;
   paymentTermDays?: number;
+  /** Optional explicit link to a supplier record. */
+  linkedSupplierId?: number | null;
+  /** Effective matched supplier (explicit link or exact normalized name match). */
+  matchedSupplierId?: number | null;
+  matchedSupplierName?: string | null;
+  /** Sum of unpaid purchase balances owed to the matched supplier (USD cents). */
+  supplierUnpaidUsdCents?: number;
 }
 
 /** One debt-collection payment against a customer's credit balance. */
