@@ -10,8 +10,8 @@ name: Release
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (the key's password)
 
 on:
-  push:5.3.3
-    tags:
+  push:
+    tags: 5.3.3
       - 'v*'
   workflow_dispatch:
 
